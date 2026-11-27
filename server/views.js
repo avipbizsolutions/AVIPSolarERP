@@ -1,0 +1,119 @@
+'use strict';
+const esc = (v) => String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const inr = (v) => '₹' + Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const dmy = (v) => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}:\d{2}))?/); if (!m) return ''; return `${m[3]}-${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+m[2] - 1]}-${m[1]}`; };
+const qs = (o) => Object.entries(o).filter(([, v]) => v !== '' && v !== undefined && v !== null).map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');
+
+const CSS = `:root{--p:#4a2a85;--pl:#efe9f9;--ink:#1f1a2b;--mut:#6b6478;--line:#e4dfee;--bg:#f6f4fa;--ok:#1b7f4c;--warn:#a15c00;--bad:#b3261e}
+*{box-sizing:border-box}body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);margin:0;font-size:15px;line-height:1.45}
+a{color:var(--p)}header{background:var(--p);color:#fff;padding:10px 20px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+header b{font-size:17px}header nav{display:flex;gap:4px;flex-wrap:wrap;flex:1}header nav a{color:#e6dcf7;text-decoration:none;padding:6px 12px;border-radius:8px}
+header nav a.on,header nav a:hover{background:rgba(255,255,255,.16);color:#fff}header .who{font-size:13px;color:#e6dcf7}header .who a{color:#fff}
+main{max-width:1280px;margin:0 auto;padding:18px 20px 60px}h1{font-size:22px;margin:4px 0 2px}h2{font-size:16px;margin:26px 0 8px}
+.sub{color:var(--mut);font-size:13px;margin:0 0 14px}.pills{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 16px;align-items:center}
+.pills a{padding:6px 13px;border-radius:999px;background:#fff;border:1px solid var(--line);text-decoration:none;color:var(--ink);font-size:13px}.pills a.on{background:var(--p);color:#fff;border-color:var(--p)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.card small{color:var(--mut);display:block;font-size:12.5px}.card b{font-size:22px;display:block;margin-top:2px;font-variant-numeric:tabular-nums}.card i{font-style:normal;color:var(--mut);font-size:12.5px}
+.tw{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:auto}table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{padding:8px 11px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--pl);font-weight:600;white-space:nowrap;position:sticky;top:0}
+tr:last-child td{border-bottom:0}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}tfoot td{font-weight:600;background:#faf8fd}
+.tag{display:inline-block;padding:1px 9px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}.Pending{background:#fff3dc;color:var(--warn)}.Approved{background:#e3ecfb;color:#1d4f9c}
+.Reimbursed,.Paid{background:#e1f3e8;color:var(--ok)}.Rejected{background:#fbe4e2;color:var(--bad)}
+form.f{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:0 0 14px}form.f label{font-size:12px;color:var(--mut);display:flex;flex-direction:column;gap:3px}
+input,select,button{font:inherit;padding:7px 10px;border:1px solid #cfc7de;border-radius:9px;background:#fff;color:var(--ink)}button,.btn{background:var(--p);color:#fff;border-color:var(--p);cursor:pointer;text-decoration:none;padding:7px 14px;border-radius:9px;display:inline-block}
+.btn.o{background:#fff;color:var(--p)}.note{background:#fff8e6;border:1px solid #f0dca8;border-radius:12px;padding:10px 14px;margin:0 0 14px;font-size:13.5px}.note.bad{background:#fdeceb;border-color:#f3c3bf}
+.mut{color:var(--mut)}.login{display:grid;place-items:center;min-height:100vh;padding:20px}.login main{background:#fff;border-radius:18px;padding:32px 34px;max-width:380px;width:100%;box-shadow:0 6px 24px rgba(74,42,133,.12)}
+.login h1{color:var(--p)}.login label{display:block;font-size:13px;color:var(--mut);margin:14px 0 4px}.login input{width:100%;font-size:17px}.login button{width:100%;margin-top:20px;font-size:16px;padding:10px}
+.err{color:var(--bad);font-size:14px;margin:12px 0 0}.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:18px}
+@media(max-width:640px){main{padding:14px 12px 50px}th,td{padding:7px 8px}}`;
+
+const head = (title) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${esc(title)} · AVIP Solar ERP</title><style>${CSS}</style></head>`;
+
+function layout(o) {
+  const tabs = [['/', 'Expense'], ['/expense/claims', 'Claims'], ['/expense/advances', 'Advances']];
+  const s = o.sync || {};
+  let note = '';
+  if (!o.connected) note = `<div class="note bad"><b>Not connected to the Expense sheet yet.</b> The office has one key to add; until then these pages stay empty.</div>`;
+  else if (!s.good) note = `<div class="note bad"><b>No copy of the Expense sheet has arrived yet.</b>${s.last ? ' Last try: ' + esc(s.last.message) : ' The first copy is on its way; refresh in a minute.'}</div>`;
+  else if (s.last && !s.last.ok) note = `<div class="note">The latest copy from the Expense sheet failed (${esc(s.last.message)}). Showing the copy of ${esc(dmy(s.good.at))} ${esc(String(s.good.at).slice(11, 16))}.</div>`;
+  const foot = s.good ? `Copied from the Expense sheet at ${esc(String(s.good.at).slice(11, 16))} on ${esc(dmy(s.good.at))} · ${esc(s.good.message)} · refreshed every 5 minutes · read-only` : '';
+  return `${head(o.title)}<body><header><b>AVIP Solar ERP</b><nav>${tabs.map(([h, t]) => `<a href="${h}" class="${o.tab === h ? 'on' : ''}">${t}</a>`).join('')}</nav>
+<span class="who">${esc(o.user.name)} · ${esc(o.user.role === 'Admin' ? 'Founder' : o.user.role === 'Approver' ? 'Manager' : o.user.role)} · <form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf" value="${esc(o.user.csrf)}"><button style="background:none;border:0;color:#fff;text-decoration:underline;padding:0">Log out</button></form></span></header>
+<main>${note}${o.body}<p class="sub" style="margin-top:26px">${foot}</p></main></body></html>`;
+}
+
+const loginPage = (err, mobile) => `${head('Log in')}<body class="login"><main><h1>AVIP Solar ERP</h1><p class="sub">Founders, managers and accounts. Use your team app mobile number and PIN.</p>
+<form method="post" action="/login" autocomplete="off"><label for="m">Mobile number</label><input id="m" name="mobile" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" required value="${esc(mobile || '')}" autofocus>
+<label for="p">PIN</label><input id="p" name="pin" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" required autocomplete="off">
+<button>Log in</button>${err ? `<p class="err">${esc(err)}</p>` : ''}</form></main></body></html>`;
+
+const pills = (base, per, extra) => `<div class="pills">${[['month', 'This month'], ['last', 'Last month'], ['30', 'Last 30 days'], ['fy', 'Financial year'], ['all', 'All time']]
+  .map(([k, t]) => `<a class="${per.key === k ? 'on' : ''}" href="${base}?${qs(Object.assign({}, extra, { p: k }))}">${t}</a>`).join('')}${per.key === 'custom' ? `<a class="on">${esc(per.label)}</a>` : ''}</div>`;
+
+function overviewPage(d) {
+  const st = (name) => d.ov.status.find((x) => x.s === name) || { n: 0, amt: 0 };
+  const spent = ['Pending', 'Approved', 'Reimbursed'].reduce((a, k) => a + Number(st(k).amt || 0), 0);
+  const count = ['Pending', 'Approved', 'Reimbursed'].reduce((a, k) => a + Number(st(k).n || 0), 0);
+  const tot = (k) => d.bal.reduce((a, r) => a + (r.hidden ? 0 : r[k]), 0);
+  const link = (extra) => `/expense/claims?${qs(Object.assign({ p: d.per.key === 'custom' ? '' : d.per.key, from: d.per.key === 'custom' ? d.per.from : '', to: d.per.key === 'custom' ? d.per.to : '' }, extra))}`;
+  const inPeriod = new Map(d.ov.members.map((m) => [d.norm(m.member), m]));
+  const people = d.bal.filter((r) => inPeriod.has(d.norm(r.name)) || r.given || r.pending || r.toReimburse);
+  const catMax = Math.max(1, ...d.ov.cats.map((c) => Number(c.amt)));
+  return `<h1>Expense</h1><p class="sub">${esc(d.per.label)}${d.per.key !== 'all' ? ' · ' + esc(dmy(d.per.from)) + ' to ' + esc(dmy(d.per.to)) : ''} · by date of expense</p>${pills('/', d.per, {})}
+<div class="cards">
+<div class="card"><small>Claimed (not rejected)</small><b>${inr(spent)}</b><i>${count} claims</i></div>
+<div class="card"><small>Waiting for approval</small><b>${inr(st('Pending').amt)}</b><i><a href="${link({ status: 'Pending' })}">${st('Pending').n} claims</a></i></div>
+<div class="card"><small>Approved, not yet settled</small><b>${inr(st('Approved').amt)}</b><i><a href="${link({ status: 'Approved' })}">${st('Approved').n} claims</a></i></div>
+<div class="card"><small>Reimbursed</small><b>${inr(st('Reimbursed').amt)}</b><i>${st('Reimbursed').n} claims</i></div>
+<div class="card"><small>Rejected</small><b>${inr(st('Rejected').amt)}</b><i>${st('Rejected').n} claims</i></div>
+<div class="card"><small>Claims without a bill photo</small><b>${d.ov.noBill}</b><i>own-bike travel left out</i></div></div>
+<h2>Position today (all time)</h2><div class="cards">
+<div class="card"><small>To pay to the team now</small><b>${inr(tot('toReimburse'))}</b><i>approved, paid from own money</i></div>
+<div class="card"><small>Advance lying with the team</small><b>${inr(tot('balance'))}</b><i>given ${inr(tot('given'))} · used ${inr(tot('adjusted'))}</i></div>
+<div class="card"><small>Waiting for approval</small><b>${inr(tot('pending'))}</b><i>all dates</i></div></div>
+<div class="grid2"><div><h2>By person</h2><div class="tw"><table><thead><tr><th>Person</th><th class="n">Claims</th><th class="n">Claimed</th><th class="n">To pay now</th><th class="n">Advance balance</th></tr></thead><tbody>
+${people.map((r) => { const m = inPeriod.get(d.norm(r.name)) || { n: 0, amt: 0 }; return `<tr><td><a href="${link({ member: r.name })}">${esc(r.name)}</a><br><span class="mut">${esc(r.team)}</span></td><td class="n">${m.n}</td><td class="n">${inr(m.amt)}</td><td class="n">${r.toReimburse ? inr(r.toReimburse) : '–'}</td><td class="n">${r.hidden ? '–' : r.given ? inr(r.balance) : '–'}</td></tr>`; }).join('') || '<tr><td colspan="5" class="mut">Nothing in this period.</td></tr>'}
+</tbody></table></div><p class="sub" style="margin-top:6px">Claims and Claimed are for the period; To pay now and Advance balance are as of today.</p></div>
+<div><h2>By category</h2><div class="tw"><table><thead><tr><th>Category</th><th class="n">Claims</th><th class="n">Amount</th><th style="width:30%"></th></tr></thead><tbody>
+${d.ov.cats.map((c) => `<tr><td><a href="${link({ category: c.category })}">${esc(c.category || '(none)')}</a></td><td class="n">${c.n}</td><td class="n">${inr(c.amt)}</td><td><div style="height:9px;border-radius:5px;background:var(--p);width:${Math.max(2, Math.round(100 * Number(c.amt) / catMax))}%"></div></td></tr>`).join('') || '<tr><td colspan="4" class="mut">Nothing in this period.</td></tr>'}
+</tbody></table></div></div></div>${d.ov.undated ? `<p class="sub">${d.ov.undated} claim(s) in the sheet have no readable date; they appear only under All time.</p>` : ''}`;
+}
+
+function claimsPage(d) {
+  const f = d.f, base = { p: d.per.key === 'custom' ? '' : d.per.key, from: d.per.key === 'custom' ? d.per.from : '', to: d.per.key === 'custom' ? d.per.to : '' };
+  const sel = (name, list, cur, any) => `<select name="${name}"><option value="">${any}</option>${list.map((v) => `<option${v === cur ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
+  const total = d.rows.reduce((a, r) => a + (r.status === 'Rejected' ? 0 : Number(r.amount)), 0);
+  return `<h1>Claims</h1><p class="sub">${esc(d.per.label)} · ${d.rows.length} claims · ${inr(total)} (rejected left out)${d.rows.length >= 5000 ? ' · showing the first 5,000' : ''}</p>${pills('/expense/claims', d.per, f)}
+<form class="f" method="get" action="/expense/claims"><label>From<input type="date" name="from" value="${esc(d.per.key === 'all' ? '' : d.per.from)}"></label><label>To<input type="date" name="to" value="${esc(d.per.key === 'all' ? '' : d.per.to)}"></label>
+<label>Person${sel('member', d.ch.members, f.member, 'Everyone')}</label><label>Status${sel('status', ['Pending', 'Approved', 'Reimbursed', 'Rejected'], f.status, 'Any')}</label>
+<label>Category${sel('category', d.ch.categories, f.category, 'Any')}</label><label>Paid from${sel('paidBy', ['Self', 'Advance'], f.paidBy, 'Any')}</label>
+<label>Search<input name="q" value="${esc(f.q)}" placeholder="site, purpose, claim no."></label><button>Show</button>
+<a class="btn o" href="/expense/claims.csv?${qs(Object.assign({}, base, f))}">Download CSV</a></form>
+<div class="tw"><table><thead><tr><th>Date</th><th>Person</th><th>Category</th><th>Purpose</th><th>Site</th><th class="n">KM</th><th class="n">Amount</th><th>Paid from</th><th>Status</th><th>Approved by</th><th>Bill</th></tr></thead><tbody>
+${d.rows.map((r) => `<tr><td style="white-space:nowrap">${esc(dmy(r.date))}</td><td>${esc(r.member)}</td><td>${esc(r.category)}${r.bike ? '<br><span class="mut">' + esc(r.bike) + '</span>' : ''}</td><td>${esc(r.description)}${r.remarks ? '<br><span class="mut">' + esc(r.remarks) + '</span>' : ''}</td><td>${esc(r.site)}${r.district ? '<br><span class="mut">' + esc(r.district) + '</span>' : ''}</td>
+<td class="n">${r.km === null ? '' : r.km}${r.gps_km !== null ? '<br><span class="mut">GPS ' + r.gps_km + '</span>' : ''}</td><td class="n">${inr(r.amount)}</td><td>${esc(r.paid_by)}</td><td><span class="tag ${esc(r.status)}">${esc(r.status)}</span>${r.reimbursed_on ? '<br><span class="mut">' + esc(dmy(r.reimbursed_on)) + '</span>' : ''}</td><td>${esc(r.approved_by)}</td><td>${r.has_bill ? 'Yes' : '<span class="mut">No</span>'}</td></tr>`).join('') || '<tr><td colspan="11" class="mut">No claims match.</td></tr>'}
+</tbody></table></div>`;
+}
+
+function advancesPage(d) {
+  return `<h1>Advances</h1><p class="sub">Balances as of today.${d.limited ? ' Founders’ advances are not shown.' : ''}</p>
+<div class="tw"><table><thead><tr><th>Person</th><th class="n">Advance given</th><th class="n">Used in approved claims</th><th class="n">Balance with person</th><th class="n">Advance claims waiting</th></tr></thead><tbody>
+${d.bal.filter((r) => r.given || r.advPending).map((r) => `<tr><td>${esc(r.name)}<br><span class="mut">${esc(r.team)}</span></td><td class="n">${inr(r.given)}</td><td class="n">${inr(r.adjusted)}</td><td class="n"><b>${inr(r.balance)}</b></td><td class="n">${r.advPending ? inr(r.advPending) : '–'}</td></tr>`).join('') || '<tr><td colspan="5" class="mut">No advances yet.</td></tr>'}
+</tbody></table></div>
+<h2>Advances given</h2><div class="tw"><table><thead><tr><th>Date</th><th>No.</th><th>Person</th><th class="n">Amount</th><th>Paid via</th><th>Reference</th><th>Purpose</th><th>Given by</th></tr></thead><tbody>
+${d.adv.given.map((a) => `<tr><td style="white-space:nowrap">${esc(dmy(a.date))}</td><td>${esc(a.adv_id)}</td><td>${esc(a.member)}</td><td class="n">${inr(a.amount)}</td><td>${esc(a.via)}</td><td>${esc(a.pay_ref)}</td><td>${esc(a.purpose)}</td><td>${esc(a.given_by)}</td></tr>`).join('') || '<tr><td colspan="8" class="mut">None.</td></tr>'}
+</tbody></table></div>
+<h2>Advance requests</h2><div class="tw"><table><thead><tr><th>Asked on</th><th>Person</th><th class="n">Amount</th><th>Purpose</th><th>Needed by</th><th>Status</th><th>Approved by</th><th>Paid</th></tr></thead><tbody>
+${d.adv.reqs.map((r) => `<tr><td style="white-space:nowrap">${esc(dmy(r.requested_on))}</td><td>${esc(r.member)}</td><td class="n">${inr(r.amount)}</td><td>${esc(r.purpose)}</td><td>${esc(dmy(r.needed_by))}</td><td><span class="tag ${esc(r.status)}">${esc(r.status)}</span></td><td>${esc(r.approved_by)}</td><td>${r.paid_on ? esc(dmy(r.paid_on)) + ' · ' + esc(r.paid_by) + (r.pay_ref ? '<br><span class="mut">' + esc(r.pay_ref) + '</span>' : '') : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="mut">None.</td></tr>'}
+</tbody></table></div>`;
+}
+
+function csv(rows) {
+  const cols = [['claim_id', 'Claim ID'], ['date', 'Date'], ['member', 'Team Member'], ['emp_id', 'Employee ID'], ['team', 'Team'], ['category', 'Category'], ['description', 'Purpose'], ['site', 'Customer / Site'], ['district', 'District'],
+    ['km', 'KM'], ['gps_km', 'GPS KM'], ['bike', 'Bike'], ['amount', 'Amount'], ['pay_mode', 'Payment Mode'], ['paid_by', 'Paid From'], ['status', 'Status'], ['approved_by', 'Approved By'], ['approved_on', 'Approved On'],
+    ['reimbursed_on', 'Reimbursed On'], ['reimbursed_via', 'Reimbursed Via'], ['pay_ref', 'Payment Reference'], ['remarks', 'Remarks'], ['has_bill', 'Bill Photo']];
+  const cell = (v) => { let t = v === null || v === undefined ? '' : String(v); if (/^[=+\-@\t\r]/.test(t) && isNaN(Number(t))) t = "'" + t; return /[",\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+  return '﻿' + [cols.map((c) => c[1]).join(',')].concat(rows.map((r) => cols.map(([k]) => cell(k === 'has_bill' ? (r[k] ? 'Yes' : 'No') : r[k])).join(','))).join('\r\n') + '\r\n';
+}
+
+module.exports = { layout, loginPage, overviewPage, claimsPage, advancesPage, csv, esc };

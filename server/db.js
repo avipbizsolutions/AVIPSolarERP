@@ -1,0 +1,42 @@
+'use strict';
+// MySQL: one pool, table names behind T() so the self-test can use its own throw-away tables.
+const mysql = require('mysql2/promise');
+
+const PREFIX = process.env.TABLE_PREFIX || '';
+const T = (name) => '`' + PREFIX + name + '`';
+
+const pool = mysql.createPool({
+  host: '127.0.0.1', port: 3306,
+  user: process.env.DB_USER, password: process.env.DB_PASSWORD, database: process.env.DB_NAME,
+  connectionLimit: 5, charset: 'utf8mb4', dateStrings: true, decimalNumbers: true,
+});
+
+const TABLES = {
+  people: `emp_id VARCHAR(40) PRIMARY KEY, name VARCHAR(120) NOT NULL, team VARCHAR(80), expense_role VARCHAR(40)`,
+  exp_claims: `claim_id VARCHAR(90) PRIMARY KEY, sheet_row INT, date DATE NULL, member VARCHAR(120), emp_id VARCHAR(40), team VARCHAR(80),
+    category VARCHAR(120), description TEXT, site VARCHAR(200), district VARCHAR(200), km DECIMAL(10,1) NULL, amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+    pay_mode VARCHAR(40), paid_by VARCHAR(40), status VARCHAR(40), approved_by VARCHAR(120), approved_on DATETIME NULL,
+    reimbursed_on DATE NULL, reimbursed_via VARCHAR(40), pay_ref VARCHAR(120), remarks TEXT, submitted_on DATETIME NULL,
+    bike VARCHAR(120), via VARCHAR(40), gps_km DECIMAL(10,1) NULL, has_bill TINYINT NOT NULL DEFAULT 0, raw JSON,
+    KEY (date), KEY (member), KEY (status)`,
+  exp_advances: `adv_id VARCHAR(90) PRIMARY KEY, sheet_row INT, date DATE NULL, member VARCHAR(120), amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+    via VARCHAR(40), pay_ref VARCHAR(120), purpose TEXT, given_by VARCHAR(120), remarks TEXT, raw JSON, KEY (member)`,
+  exp_adv_requests: `req_id VARCHAR(90) PRIMARY KEY, sheet_row INT, requested_on DATETIME NULL, member VARCHAR(120), emp_id VARCHAR(40), team VARCHAR(80),
+    amount DECIMAL(12,2) NOT NULL DEFAULT 0, purpose TEXT, needed_by DATE NULL, pay_via VARCHAR(40), status VARCHAR(40), approved_by VARCHAR(120),
+    approved_on DATETIME NULL, remarks TEXT, paid_on DATETIME NULL, paid_by VARCHAR(120), pay_ref VARCHAR(120), adv_id VARCHAR(90), raw JSON, KEY (member)`,
+  sync_log: `id BIGINT AUTO_INCREMENT PRIMARY KEY, source VARCHAR(40) NOT NULL, at DATETIME NOT NULL, ok TINYINT NOT NULL, row_count INT NOT NULL DEFAULT 0, message VARCHAR(500), KEY (source, id)`,
+  sessions: `id CHAR(64) PRIMARY KEY, user JSON NOT NULL, expires DATETIME NOT NULL, KEY (expires)`,
+};
+
+async function migrate() {
+  for (const [name, cols] of Object.entries(TABLES)) {
+    await pool.query(`CREATE TABLE IF NOT EXISTS ${T(name)} (${cols}) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+  }
+}
+async function dropAll() { // self-test only: refuses to touch the real tables
+  if (!PREFIX) throw new Error('dropAll needs TABLE_PREFIX');
+  for (const name of Object.keys(TABLES)) await pool.query(`DROP TABLE IF EXISTS ${T(name)}`);
+}
+async function all(name, order) { const [rows] = await pool.query(`SELECT * FROM ${T(name)}` + (order ? ' ORDER BY ' + order : '')); return rows; }
+
+module.exports = { pool, T, migrate, dropAll, all, TABLES };

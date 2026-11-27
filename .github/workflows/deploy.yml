@@ -25,11 +25,20 @@ jobs:
       DB_NAME: ${{ secrets.ERP_DB_NAME }}
       DB_USER: ${{ secrets.ERP_DB_USER }}
       DB_PASSWORD: ${{ secrets.ERP_DB_PASSWORD }}
+      EXP_SYNC: ${{ secrets.EXPENSE_SYNC_KEY }}
       SITE: erp.avipsolar.in
     steps:
       - uses: actions/checkout@v4
       - name: Syntax check
-        run: node --check server/index.js
+        run: for f in server/*.js; do node --check "$f"; done
+      - name: Expense app address
+        run: |
+          # the Expense office script's address and app key are public in the Expense repository; the sync key is a secret
+          B=https://raw.githubusercontent.com/avipbizsolutions/AVIPSolarExpense/main
+          EP=$(curl -fsSL "$B/config.json" | grep -o 'https://script.google.com/macros/s/[A-Za-z0-9_-]*/exec' | head -1)
+          AK=$(curl -fsSL "$B/apps-script/Code.gs" | sed -n "s/^const SHARED_KEY = '\([^']*\)';.*/\1/p" | head -1)
+          [ -n "$EP" ] && [ -n "$AK" ] || { echo "::error::Could not read the Expense app address."; exit 1; }
+          echo "EXP_EP=$EP" >> "$GITHUB_ENV"; echo "EXP_AK=$AK" >> "$GITHUB_ENV"
       - name: Send and restart
         run: |
           mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/k && chmod 600 ~/.ssh/k
@@ -39,7 +48,8 @@ jobs:
           $SSH "$USER_NAME@$HOST" "mkdir -p $APP"
           rsync -az --delete --exclude node_modules --exclude .env -e "$SSH" server/ "$USER_NAME@$HOST:$APP/"
           {
-            printf 'export DBP=%q DBN=%q DBU=%q SITE=%q VER=%q\n' "$DB_PASSWORD" "$DB_NAME" "$DB_USER" "$SITE" "${GITHUB_SHA::7}"
+            EXP_SYNC=$(printf '%s' "$EXP_SYNC" | tr -d '[:space:]')
+            printf 'export DBP=%q DBN=%q DBU=%q SITE=%q VER=%q EEP=%q EAK=%q ESK=%q\n' "$DB_PASSWORD" "$DB_NAME" "$DB_USER" "$SITE" "${GITHUB_SHA::7}" "$EXP_EP" "$EXP_AK" "$EXP_SYNC"
             cat <<'REMOTE'
           set -e
           export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" >/dev/null 2>&1
@@ -59,7 +69,9 @@ jobs:
           fi
           PORT=$(cat "$HOME/.erp-port"); echo "app port: $PORT"
           umask 077
-          printf 'PORT=%s\nDB_NAME=%s\nDB_USER=%s\nDB_PASSWORD=%s\nAPP_VERSION=%s\n' "$PORT" "$DBN" "$DBU" "$DBP" "$VER" > .env
+          printf 'PORT=%s\nDB_NAME=%s\nDB_USER=%s\nDB_PASSWORD=%s\nAPP_VERSION=%s\nEXPENSE_ENDPOINT=%s\nEXPENSE_APP_KEY=%s\nEXPENSE_SYNC_KEY=%s\n' "$PORT" "$DBN" "$DBU" "$DBP" "$VER" "$EEP" "$EAK" "$ESK" > .env
+          [ -n "$ESK" ] && echo "expense sync key: set" || echo "::warning::EXPENSE_SYNC_KEY is not set: the dashboard will open but stay empty."
+          node selftest.js
           "$PM2" delete avip-erp >/dev/null 2>&1 || true
           "$PM2" start index.js --name avip-erp --time >/dev/null
           "$PM2" save >/dev/null
@@ -68,6 +80,7 @@ jobs:
           ( (crontab -l 2>/dev/null | grep -v 'pm2 resurrect'; echo "$LINE") | crontab - ) && echo "reboot start: set" || echo "::warning::Could not set the start-after-reboot line (crontab not allowed)."
           sleep 3
           echo "local health: $(curl -s -m 8 http://127.0.0.1:$PORT/health)"
+          if [ -n "$ESK" ]; then sleep 25; echo "after first copy: $(curl -s -m 8 http://127.0.0.1:$PORT/health)"; "$PM2" logs avip-erp --nostream --lines 8 2>/dev/null | grep -i 'failed' | tail -3 || true; fi
           REMOTE
           } | $SSH "$USER_NAME@$HOST" bash -s
       - name: Check the public address

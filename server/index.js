@@ -1,9 +1,8 @@
 'use strict';
-// AVIP Solar ERP server. Stage 0: proves the server, the database and the web address work.
+// AVIP Solar ERP server. Stage 1: a read-only copy of the Expense app's data with a web dashboard.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const mysql = require('mysql2/promise');
 
 // settings come from .env beside this file (written by the deploy; never in the repository)
 const envFile = path.join(__dirname, '.env');
@@ -13,45 +12,105 @@ if (fs.existsSync(envFile)) {
     if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2];
   }
 }
+const db = require('./db');
+const sync = require('./sync');
+const auth = require('./auth');
+const ex = require('./expense');
+const v = require('./views');
+
 const PORT = Number(process.env.PORT) || 3210;
 const VERSION = process.env.APP_VERSION || 'dev';
 const started = Date.now();
-
-const pool = mysql.createPool({
-  host: '127.0.0.1', port: 3306,
-  user: process.env.DB_USER, password: process.env.DB_PASSWORD, database: process.env.DB_NAME,
-  connectionLimit: 5, timezone: '+05:30', charset: 'utf8mb4',
-});
+const connected = () => !!(process.env.EXPENSE_ENDPOINT && process.env.EXPENSE_APP_KEY && process.env.EXPENSE_SYNC_KEY);
+let ready = false;
 
 async function health() {
-  const out = { ok: true, version: VERSION, upMinutes: Math.round((Date.now() - started) / 60000), database: false };
-  try { await pool.query('select 1'); out.database = true; } catch (_) { out.ok = false; }
+  const out = { ok: true, version: VERSION, upMinutes: Math.round((Date.now() - started) / 60000), database: false, tables: ready, expense: 'not connected' };
+  try {
+    await db.pool.query('select 1'); out.database = true;
+    if (ready && connected()) { const s = await sync.lastSync('expense'); out.expense = s.last ? (s.last.ok ? 'ok ' : 'failed ') + s.last.at : 'waiting'; }
+  } catch (_) { out.ok = false; }
   return out;
 }
 
-const page = (h) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><title>AVIP Solar ERP</title>
-<style>body{font-family:system-ui,sans-serif;background:#f4f2f8;color:#1f1a2b;margin:0;display:grid;place-items:center;min-height:100vh}
-main{background:#fff;border-radius:18px;padding:36px 40px;max-width:440px;box-shadow:0 6px 24px rgba(74,42,133,.12)}
-h1{color:#4a2a85;margin:0 0 6px;font-size:26px}p{margin:8px 0;line-height:1.5}.ok{color:#1b7f4c;font-weight:600}.bad{color:#b3261e;font-weight:600}small{color:#6b6478}</style></head>
-<body><main><h1>AVIP Solar ERP</h1><p>The server is being set up. The dashboard will open here.</p>
-<p>Server: <span class="ok">running</span><br>Database: <span class="${h.database ? 'ok">connected' : 'bad">not connected'}</span></p>
-<small>Version ${h.version}</small></main></body></html>`;
+const SEC = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
+  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  'Strict-Transport-Security': 'max-age=15552000' };
+const send = (res, code, body, type, extra) => { res.writeHead(code, Object.assign({ 'Content-Type': type || 'text/html; charset=utf-8' }, SEC, extra || {})); res.end(body); };
+const go = (res, to, cookie) => { res.writeHead(303, Object.assign({ Location: to }, SEC, cookie ? { 'Set-Cookie': cookie } : {})); res.end(); };
+
+function form(req) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.on('data', (c) => { body += c; if (body.length > 4000) { reject(new Error('too large')); req.destroy(); } });
+    req.on('end', () => resolve(Object.fromEntries(new URLSearchParams(body))));
+    req.on('error', reject);
+  });
+}
+// a form may only be posted from our own pages
+const sameSite = (req) => { const o = req.headers.origin; if (!o) return true; try { return new URL(o).host === req.headers.host; } catch (_) { return false; } };
+const clip = (s, n) => String(s || '').trim().slice(0, n);
 
 http.createServer(async (req, res) => {
-  const url = (req.url || '/').split('?')[0];
+  let url;
+  try { url = new URL(req.url || '/', 'http://x'); } catch (_) { return send(res, 400, 'Bad request', 'text/plain'); }
+  const p = url.pathname, q = Object.fromEntries(url.searchParams);
   try {
-    if (url === '/health') {
-      const h = await health();
-      res.writeHead(h.ok ? 200 : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-      return res.end(JSON.stringify(h));
+    if (p === '/health') { const h = await health(); return send(res, h.ok ? 200 : 503, JSON.stringify(h), 'application/json'); }
+    if (p === '/robots.txt') return send(res, 200, 'User-agent: *\nDisallow: /\n', 'text/plain');
+    if (!ready) return send(res, 503, 'Starting. Try again in a minute.', 'text/plain');
+
+    if (p === '/login' && req.method === 'POST') {
+      if (!sameSite(req)) return send(res, 403, 'Not allowed', 'text/plain');
+      const f = await form(req), mobile = String(f.mobile || '').replace(/\D/g, '').slice(-10), pin = String(f.pin || '').trim();
+      const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+      if (auth.tooMany(ip)) return send(res, 429, v.loginPage('Too many tries. Wait 10 minutes.', mobile));
+      if (mobile.length !== 10 || !/^\d{4}$/.test(pin)) return send(res, 400, v.loginPage('Enter your 10-digit mobile number and 4-digit PIN.', mobile));
+      try { return go(res, '/', await auth.start(await auth.checkPin(mobile, pin))); }
+      catch (e) { return send(res, 401, v.loginPage(e.message, mobile)); }
     }
-    if (url === '/') {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY' });
-      return res.end(page(await health()));
+    const user = await auth.current(req);
+    if (p === '/login') return user ? go(res, '/') : send(res, 200, v.loginPage());
+    if (!user) return go(res, '/login');
+    if (p === '/logout' && req.method === 'POST') {
+      const f = await form(req);
+      if (!sameSite(req) || f.csrf !== user.csrf) return send(res, 403, 'Not allowed', 'text/plain');
+      return go(res, '/login', await auth.end(req));
     }
-    res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('Not found');
+    if (req.method !== 'GET') return send(res, 405, 'Not allowed', 'text/plain');
+
+    const limited = user.role === 'Approver'; // managers do not see founders' advances
+    const hideFounders = (list) => (limited ? list.map((r) => (r.role === 'Admin' ? Object.assign(r, { hidden: true, given: 0, adjusted: 0, balance: 0, advPending: 0 }) : r)) : list);
+    const page = async (tab, title, body) => send(res, 200, v.layout({ tab, title, body, user, connected: connected(), sync: await sync.lastSync('expense') }));
+    const per = ex.period(q);
+    const f = { member: clip(q.member, 120), status: clip(q.status, 40), category: clip(q.category, 120), paidBy: clip(q.paidBy, 40), q: clip(q.q, 80) };
+
+    if (p === '/') return page('/', 'Expense', v.overviewPage({ per, ov: await ex.overview(per), bal: hideFounders(await ex.balances()), norm: ex.norm }));
+    if (p === '/expense/claims') return page(p, 'Claims', v.claimsPage({ per, f, rows: await ex.claims(per, f), ch: await ex.claimChoices() }));
+    if (p === '/expense/claims.csv') {
+      return send(res, 200, v.csv(await ex.claims(per, f)), 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="avip-expense-claims-${ex.today()}.csv"` });
+    }
+    if (p === '/expense/advances') {
+      const bal = hideFounders(await ex.balances()), adv = await ex.advances();
+      if (limited) {
+        const founders = new Set(bal.filter((r) => r.hidden).map((r) => ex.norm(r.name)));
+        adv.given = adv.given.filter((a) => !founders.has(ex.norm(a.member))); adv.reqs = adv.reqs.filter((a) => !founders.has(ex.norm(a.member)));
+      }
+      return page(p, 'Advances', v.advancesPage({ bal: bal.filter((r) => !r.hidden), adv, limited }));
+    }
+    return send(res, 404, 'Not found', 'text/plain');
   } catch (e) {
-    res.writeHead(500, { 'Content-Type': 'text/plain' }); res.end('Server error');
+    console.error(new Date().toISOString(), p, e && e.message);
+    return send(res, 500, 'Server error', 'text/plain');
   }
 }).listen(PORT, '127.0.0.1', () => console.log(`AVIP Solar ERP ${VERSION} listening on 127.0.0.1:${PORT}`));
+
+(async function boot() {
+  for (let i = 0; i < 20 && !ready; i++) {
+    try { await db.migrate(); ready = true; } catch (e) { console.error('database not ready:', e.message); await new Promise((r) => setTimeout(r, 5000)); }
+  }
+  if (!ready) return;
+  let busy = false;
+  const pull = async () => { if (busy) return; busy = true; try { const r = await sync.pullExpense(); if (r.connected && !r.ok) console.error('expense copy failed:', r.error); } finally { busy = false; } };
+  pull(); setInterval(pull, 5 * 60000);
+})();
