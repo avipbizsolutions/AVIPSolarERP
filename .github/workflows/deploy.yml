@@ -1,0 +1,81 @@
+name: Deploy server
+
+# Sends server/ to the VPS (site user only, no root), installs its packages, restarts it and checks /health.
+
+on:
+  push:
+    branches: [main]
+    paths: ["server/**", ".github/workflows/deploy.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      HOST: ${{ secrets.ERP_SSH_HOST }}
+      USER_NAME: ${{ secrets.ERP_SSH_USER }}
+      KEY: ${{ secrets.ERP_SSH_KEY }}
+      DB_NAME: ${{ secrets.ERP_DB_NAME }}
+      DB_USER: ${{ secrets.ERP_DB_USER }}
+      DB_PASSWORD: ${{ secrets.ERP_DB_PASSWORD }}
+      SITE: erp.avipsolar.in
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax check
+        run: node --check server/index.js
+      - name: Send and restart
+        run: |
+          mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/k && chmod 600 ~/.ssh/k
+          HOST=$(printf '%s' "$HOST" | tr -d '[:space:]'); USER_NAME=$(printf '%s' "$USER_NAME" | tr -d '[:space:]')
+          SSH="ssh -i $HOME/.ssh/k -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20"
+          APP="htdocs/$SITE/app"
+          $SSH "$USER_NAME@$HOST" "mkdir -p $APP"
+          rsync -az --delete --exclude node_modules --exclude .env -e "$SSH" server/ "$USER_NAME@$HOST:$APP/"
+          {
+            printf 'export DBP=%q DBN=%q DBU=%q SITE=%q VER=%q\n' "$DB_PASSWORD" "$DB_NAME" "$DB_USER" "$SITE" "${GITHUB_SHA::7}"
+            cat <<'REMOTE'
+          set -e
+          export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" >/dev/null 2>&1
+          cd "$HOME/htdocs/$SITE/app"
+          npm ci --omit=dev --no-audit --no-fund 2>&1 | tail -2
+          PM2="$PWD/node_modules/.bin/pm2"
+          # the port the web server forwards to: found once, then remembered
+          if [ ! -s "$HOME/.erp-port" ]; then
+            "$PM2" delete avip-erp >/dev/null 2>&1 || true
+            node find-port.js & sleep 3
+            for u in "https://$SITE/" "http://$SITE/"; do
+              P=$(curl -sk -m 10 "$u" | sed -n 's/^ERPPORT=\([0-9]*\)$/\1/p'); [ -n "$P" ] && break
+            done
+            kill %1 2>/dev/null || true
+            [ -n "$P" ] || { echo "::error::Could not find the app port: the address did not reach this server."; exit 1; }
+            echo "$P" > "$HOME/.erp-port"
+          fi
+          PORT=$(cat "$HOME/.erp-port"); echo "app port: $PORT"
+          umask 077
+          printf 'PORT=%s\nDB_NAME=%s\nDB_USER=%s\nDB_PASSWORD=%s\nAPP_VERSION=%s\n' "$PORT" "$DBN" "$DBU" "$DBP" "$VER" > .env
+          "$PM2" delete avip-erp >/dev/null 2>&1 || true
+          "$PM2" start index.js --name avip-erp --time >/dev/null
+          "$PM2" save >/dev/null
+          # start again after a server reboot
+          LINE="@reboot . \$HOME/.nvm/nvm.sh >/dev/null 2>&1; $PM2 resurrect >/dev/null 2>&1"
+          ( (crontab -l 2>/dev/null | grep -v 'pm2 resurrect'; echo "$LINE") | crontab - ) && echo "reboot start: set" || echo "::warning::Could not set the start-after-reboot line (crontab not allowed)."
+          sleep 3
+          echo "local health: $(curl -s -m 8 http://127.0.0.1:$PORT/health)"
+          REMOTE
+          } | $SSH "$USER_NAME@$HOST" bash -s
+      - name: Check the public address
+        run: |
+          sleep 2
+          code=$(curl -s -m 15 -o /tmp/h -w '%{http_code}' "https://$SITE/health" || true)
+          echo "https://$SITE/health -> $code $(cat /tmp/h 2>/dev/null)"
+          [ "$code" = "200" ] || { echo "::error::The public address did not answer correctly."; exit 1; }
+      - name: Remove the key
+        if: always()
+        run: rm -f ~/.ssh/k

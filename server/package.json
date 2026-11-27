@@ -1,0 +1,10 @@
+{
+  "name": "avip-solar-erp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AVIP Solar ERP server: one API for the team apps and the web dashboard",
+  "main": "index.js",
+  "scripts": { "start": "node index.js" },
+  "engines": { "node": ">=22" },
+  "dependencies": { "mysql2": "^3.11.0", "pm2": "^5.4.2" }
+}
