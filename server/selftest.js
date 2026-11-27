@@ -12,6 +12,8 @@ const db = require('./db'), sync = require('./sync'), ex = require('./expense'),
   const c = await sync.importExpense(data);
   await sync.importExpense(data); // a second copy replaces the first: nothing doubles
   const H = data.claims.headers, col = (r, h) => r[H.indexOf(h) + 1];
+  // a sheet row with only a date and nothing else is not a claim
+  data.claims.rows = data.claims.rows.filter((r) => String(col(r, 'Team Member')).trim() !== '' || String(col(r, 'Amount (₹)')).trim() !== '');
   const [[t]] = await db.pool.query(`SELECT COUNT(*) n, SUM(amount) amt FROM ${db.T('exp_claims')}`);
   assert.strictEqual(t.n, data.claims.rows.length, 'claim count');
   assert.strictEqual(c.claims, t.n);
