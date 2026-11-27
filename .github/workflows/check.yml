@@ -1,0 +1,53 @@
+name: Check server
+
+# Read-only: confirms the deploy key logs in, and reports Node, the database and the app port.
+# Changes nothing on the server.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      HOST: ${{ secrets.ERP_SSH_HOST }}
+      USER_NAME: ${{ secrets.ERP_SSH_USER }}
+      KEY: ${{ secrets.ERP_SSH_KEY }}
+      DB_NAME: ${{ secrets.ERP_DB_NAME }}
+      DB_USER: ${{ secrets.ERP_DB_USER }}
+      DB_PASSWORD: ${{ secrets.ERP_DB_PASSWORD }}
+    steps:
+      - name: Secrets present?
+        run: |
+          miss=""
+          for n in HOST USER_NAME KEY DB_NAME DB_USER DB_PASSWORD; do [ -n "${!n}" ] || miss="$miss $n"; done
+          [ -z "$miss" ] || { echo "::error::Missing secrets:$miss"; exit 1; }
+          echo "all six secrets are set"
+      - name: Log in and look
+        run: |
+          mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/k && chmod 600 ~/.ssh/k
+          HOST=$(printf '%s' "$HOST" | tr -d '[:space:]'); USER_NAME=$(printf '%s' "$USER_NAME" | tr -d '[:space:]')
+          {
+            printf 'export MYSQL_PWD=%q DBN=%q DBU=%q\n' "$DB_PASSWORD" "$DB_NAME" "$DB_USER"
+            cat <<'REMOTE'
+          echo "== login ok as $(whoami), home $HOME"
+          echo "== os: $(. /etc/os-release; echo $PRETTY_NAME)"
+          export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" >/dev/null 2>&1
+          echo "== node: $(node -v 2>&1) npm: $(npm -v 2>&1)"
+          echo "== htdocs:"; ls -la "$HOME/htdocs" 2>&1 | head -8
+          echo "== site folder:"; ls -la "$HOME/htdocs/erp.avipsolar.in" 2>&1 | head -12
+          echo "== disk:"; df -h "$HOME" | tail -1
+          echo "== memory:"; free -m | sed -n 2p
+          echo "== database:"; mysql -h 127.0.0.1 -u "$DBU" "$DBN" -N -e "select concat('connected, ', version(), ', tables: ', (select count(*) from information_schema.tables where table_schema=database()))" 2>&1 | head -3
+          echo "== app port (from the web server config, if readable):"; grep -rhs "proxy_pass" /etc/nginx/sites-enabled/erp.avipsolar.in.conf 2>&1 | head -3 || true
+          echo "== listening ports 3000-3999:"; (ss -ltn 2>/dev/null | awk '{print $4}' | grep -E ':3[0-9]{3}$' | sort -u | tr '\n' ' ') || true; echo
+          echo "== pm2: $(command -v pm2 || echo not installed)"
+          echo "== crontab allowed: $(crontab -l >/dev/null 2>&1 && echo yes || echo 'empty or no')"
+          REMOTE
+          } | ssh -i ~/.ssh/k -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 "$USER_NAME@$HOST" bash -s
+      - name: Remove the key
+        if: always()
+        run: rm -f ~/.ssh/k
