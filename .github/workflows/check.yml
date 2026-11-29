@@ -46,6 +46,10 @@ jobs:
           echo "== listening ports 3000-3999:"; (ss -ltn 2>/dev/null | awk '{print $4}' | grep -E ':3[0-9]{3}$' | sort -u | tr '\n' ' ') || true; echo
           echo "== pm2: $(command -v pm2 || echo not installed)"
           echo "== crontab allowed: $(crontab -l >/dev/null 2>&1 && echo yes || echo 'empty or no')"
+          echo "== health: $(curl -s -m 8 http://127.0.0.1:$(cat $HOME/.erp-port)/health)"
+          echo "== changes waiting for the sheet / sent:"; mysql -h 127.0.0.1 -u "$DBU" "$DBN" -N -e "select sent, count(*), max(seq), max(at) from mirror_outbox group by sent" 2>&1 | head -4
+          echo "== claims on the server: $(mysql -h 127.0.0.1 -u "$DBU" "$DBN" -N -e "select concat(count(*), ' rows, newest submitted ', max(submitted_on)) from exp_claims" 2>&1)"
+          echo "== app log (last lines):"; "$HOME/htdocs/erp.avipsolar.in/app/node_modules/.bin/pm2" logs avip-erp --nostream --lines 12 2>/dev/null | tail -14 || true
           REMOTE
           } | ssh -i ~/.ssh/k -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 "$USER_NAME@$HOST" bash -s
       - name: Remove the key
