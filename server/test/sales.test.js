@@ -8,7 +8,7 @@ const dir = process.env.SALES_SCRIPTS;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sales-files-'));
 const store = rt.fileStore(tmp, 'https://erp.avipsolar.in');
 const sheets = {}, journal = [];
-const display = (sheet, col, v) => rt.formatDate(v, 'Asia/Kolkata', sheet === 'Site Visits' && (col === 3 || col === 35) ? 'dd-MMM-yyyy' : 'M/d/yyyy H:mm:ss');
+const display = (sheet, col, v) => rt.sheetDate(v);
 const ctx = rt.makeContext(sheets, { props: {}, drive: store.DriveApp, http: () => { throw new Error('no web in test'); }, journal, display });
 for (const f of ['AuthClient.gs', 'ErpBridge.gs', 'Code.gs']) rt.load(ctx, path.join(dir, f));
 const people = {
@@ -50,7 +50,7 @@ assert.ok(ask('exec', 'followup', { number: 'AVQ-VK-1', customer: 'Ramesh Kumar'
 // team view: managers only; dates as the sheet shows them; PAN and Aadhaar never leave
 assert.strictEqual(ask('exec', 'team', {}).ok, false);
 r = ask('mgr', 'team', {});
-assert.ok(r.ok && r.visits.length === 1 && r.visits[0]['Visit Date'] === '30-Nov-2026' && r.visits[0]['Next Follow-up'] === '02-Dec-2026' && r.visits[0]['Final Price'] === '205000', JSON.stringify(r.visits[0]));
+assert.ok(r.ok && r.visits.length === 1 && r.visits[0]['Visit Date'] === '11/30/2026' && r.visits[0]['Next Follow-up'] === '12/2/2026' && r.visits[0]['Final Price'] === '205000', JSON.stringify(r.visits[0]));
 assert.ok(!('PAN' in r.visits[0]) && !('Aadhaar (last 4)' in r.visits[0]) && /^\d+\/\d+\/\d{4} \d+:\d\d:\d\d$/.test(r.visits[0]['Received']));
 // converted with an installation date → Installation app, with the report link
 ask('exec', 'file', { number: 'AVQ-VK-1', customer: 'Ramesh Kumar', name: 'Site-Visit-AVQ-VK-1.pdf', mime: 'application/pdf', data: 'AAAA' });

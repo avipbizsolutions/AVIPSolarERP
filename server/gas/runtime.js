@@ -80,6 +80,12 @@ class Sheet {
   }
 }
 
+/** A date cell as Google Sheets shows it by default (the visit log sheet): 10/25/2026, or 11/10/2026 13:59:04 when it has a time. */
+function sheetDate(v) {
+  const d = new Date(Math.round(v.getTime() / 1000) * 1000);
+  return formatDate(d, 'Asia/Kolkata', (d.getTime() + 19800000) % 86400000 === 0 ? 'M/d/yyyy' : 'M/d/yyyy H:mm:ss');
+}
+
 /** Java-style date patterns, for the few the script uses. India time has no summer time: a fixed +05:30. */
 function formatDate(d, tz, f) {
   const off = tz === 'Asia/Kolkata' || tz === 'Asia/Calcutta' ? 19800000 : 0;
@@ -272,4 +278,4 @@ function exportOf(sheets, people) {
 const encodeRow = (row) => row.map((v) => (v instanceof Date ? { d: v.getTime() } : blank(v) ? '' : v));
 const decodeRow = (row) => row.map((v) => (v && typeof v === 'object' && 'd' in v ? new Date(v.d) : v));
 
-module.exports = { Sheet, Range, makeContext, load, post, formatDate, httpSync, photoStore, fileStore, exportOf, encodeRow, decodeRow };
+module.exports = { Sheet, Range, makeContext, load, post, formatDate, sheetDate, httpSync, photoStore, fileStore, exportOf, encodeRow, decodeRow };

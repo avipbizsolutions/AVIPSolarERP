@@ -31,7 +31,7 @@ const say = (m) => console.log('sales rehearsal: ' + m);
 
   // the office script itself on the real data
   const sheets = {}; for (const s of dump.sheets) sheets[s.name] = new rt.Sheet(s.name, s.rows.map(rt.decodeRow));
-  const display = (sheet, col, v) => rt.formatDate(v, 'Asia/Kolkata', sheet === 'Site Visits' && (col === 3 || col === 35) ? 'dd-MMM-yyyy' : 'M/d/yyyy H:mm:ss');
+  const display = (sheet, col, v) => rt.sheetDate(v);
   const journal = [];
   const ctx = rt.makeContext(sheets, { props: {}, drive: rt.fileStore('/tmp/erp-rehearsal-files', 'https://erp.avipsolar.in').DriveApp, http: rt.httpSync, journal, display });
   for (const f of ['AuthClient.gs', 'ErpBridge.gs', 'Code.gs']) rt.load(ctx, path.join(__dirname, 'gas/sales', f));

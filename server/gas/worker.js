@@ -16,8 +16,8 @@ const DIR = workerData.scriptDir;
 let sheets = {}, ctx = null, journal = [];
 const photos = SALES ? null : rt.photoStore(workerData.photoDir, (id) => bridge.askSync(rt.httpSync, 'erpPhoto', { id }));
 const files = SALES ? rt.fileStore(workerData.fileDir, 'https://erp.avipsolar.in') : null;
-// how the visit log sheet shows its dates (the app's team view reads them as shown)
-const salesDisplay = (sheet, col, v) => rt.formatDate(v, 'Asia/Kolkata', sheet === 'Site Visits' && (col === 3 || col === 35) ? 'dd-MMM-yyyy' : 'M/d/yyyy H:mm:ss');
+// how the visit log sheet shows its dates (the app's team view reads them as shown): checked against the real sheet by the practice run
+const salesDisplay = (sheet, col, v) => rt.sheetDate(v);
 
 async function loadAll() {
   const [rows] = await pool.query(`SELECT sheet, row_no, cells FROM ${T(ROWS)} ORDER BY sheet, row_no`);
