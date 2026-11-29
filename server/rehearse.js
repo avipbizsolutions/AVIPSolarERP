@@ -58,5 +58,18 @@ const warn = (m) => console.log('::warning::rehearsal: ' + m);
   console.log(`rehearsal: office script on the server read ${claims.length} claims, ${advs.length} advances, ${people.length} people · balances equal to the dashboard: ${diffs ? 'NO (' + diffs + ')' : 'yes'}`);
   const today = ctx.rows('Expense Log').length && JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ key: process.env.EXPENSE_APP_KEY, kind: 'home', token: 'x', v: 999999 }) } }).text);
   console.log(`rehearsal: a request without login is refused: ${today && today.ok === false ? 'yes (' + String(today.error).slice(0, 60) + ')' : 'NO'}`);
+  console.log(`rehearsal: latest app release seen from the server: 1.0.${ctx.requiredVersion_() || '?'}`);
+
+  // the way back into the sheet: one cell is written with the value it already has
+  const set = dump.sheets.find((s) => s.name === 'Settings');
+  if (set && typeof set.rows[0][0] === 'string') {
+    const seq = state.mirrorSeq + 1;
+    const m = await bridge.ask('erpMirror', { batches: [{ seq, ops: [{ s: 'Settings', set: [[1, 1, set.rows[0][0]]] }] }] });
+    const again = await bridge.ask('erpMirror', { batches: [{ seq, ops: [{ s: 'Settings', set: [[1, 1, set.rows[0][0]]] }] }] });
+    const after = (await bridge.ask('erpDump', {}, 300000)).sheets.find((s) => s.name === 'Settings');
+    const fine = m.applied === 1 && again.applied === 0 && JSON.stringify(after.rows) === JSON.stringify(set.rows);
+    console.log(`rehearsal: writing into the sheet works, a repeat is ignored, nothing changed: ${fine ? 'yes' : 'NO'}`);
+    if (!fine) warn('sheet write test: ' + JSON.stringify([m.applied, again.applied]));
+  }
   process.exit(0);
 })().catch((e) => { warn(e.message); process.exit(0); });
