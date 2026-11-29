@@ -67,6 +67,10 @@ assert.strictEqual(sheets['Routes'].getLastRow(), 2);
 assert.strictEqual(ask('mgr', 'routeReport', {}).ok, false);
 assert.ok(ask('boss', 'routeReport', {}).ok);
 assert.strictEqual(ask('exec', 'docs', {}).count, 1);
+// removed visits are told to every phone with "me"
+assert.deepStrictEqual(ask('exec', 'me', {}).deletedVisits, []);
+sheets['Deleted Visits'] = new rt.Sheet('Deleted Visits', [['Deleted On', 'Deleted By', 'Visit No'], [new Date(), 'Boss', 'AVQ-OLD-1'], [new Date(), 'Boss', 'AVQ-OLD-2']]);
+assert.deepStrictEqual(ask('exec', 'me', {}).deletedVisits, ['AVQ-OLD-1', 'AVQ-OLD-2']);
 // every change was journalled for the sheet; a second identical save writes nothing new except the times
 const before = journal.length; assert.ok(before > 50);
 assert.ok(journal.every((j) => j.s && (j.del || (j.set && j.set.length === 3))));
