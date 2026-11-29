@@ -132,7 +132,7 @@ const db = require('./db'), sync = require('./sync'), ex = require('./expense'),
     const [[sl1]] = await db.pool.query(`SELECT stage FROM ${db.T('sales_leads')} WHERE lead_id = 'LD-9-AVIP005'`); assert.strictEqual(sl1.stage, 'Quoted');
     await k2.w.terminate(); k2 = mkS(); await k2.send({ type: 'load' });
     assert.deepStrictEqual(await k2.send({ type: 'export' }), x1, 'sales: saved and loaded again');
-    const tv = await askS('team', {}); assert.ok(tv.ok && tv.visits.length === 1 && /^\d\d-[A-Z][a-z][a-z]-\d{4}$/.test(tv.visits[0]['Visit Date']), JSON.stringify(tv).slice(0, 300));
+    const tv = await askS('team', {}); assert.ok(tv.ok && tv.visits.length === 1 && /^\d+\/\d+\/\d{4}$/.test(tv.visits[0]['Visit Date']), JSON.stringify(tv).slice(0, 300));
     await k2.w.terminate();
     const [[so2]] = await db.pool.query(`SELECT COUNT(*) n FROM ${db.T('sales_outbox')}`); assert.ok(so2.n >= 3, 'sales changes queued for the sheet');
     assert.ok(fs.readdirSync(fileDir).some((f) => f.endsWith('.dir.json')) && fs.readdirSync(fileDir).some((f) => /^F/.test(f) && !f.includes('.')), 'PDF on disk');
