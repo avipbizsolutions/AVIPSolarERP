@@ -109,6 +109,35 @@ const db = require('./db'), sync = require('./sync'), ex = require('./expense'),
   assert.ok(shtml[1].includes('Ramesh &lt;b&gt;') && !shtml[0].includes('href="/expense/claims"'), 'escaped; no Expense tabs for a sales manager');
   assert.ok(v.leadsCsv(lrows).split('\r\n').length === 4 && v.visitsCsv(vrows).includes('AV-001'));
   for (const k of ['month', 'last', '30', 'fy']) await sl.overview(ex.period({ p: k }));
+
+  // ---- Sales office script in its worker: an empty book, a lead, a visit and a PDF, saved and loaded again
+  {
+    const fileDir = require('os').tmpdir() + '/erp-selftest-files-' + process.pid;
+    const su = { id: 'AVIP005', name: 'Vicky Kumar', mobile: '8102915898', role: 'Manager', roles: { sales: 'Manager', expense: 'Member' } };
+    const mkS = () => { const w = new Worker(path.join(__dirname, 'gas/worker.js'), { workerData: { app: 'sales', scriptDir: path.join(__dirname, 'gas/sales'), fileDir, testUser: su } }); let n = 0; const wait = new Map();
+      w.on('message', (m) => { const f = wait.get(m.id); wait.delete(m.id); m.error ? f[1](new Error(m.error)) : f[0](m.result); });
+      return { w, send: (m) => new Promise((res, rej) => { const id = ++n; wait.set(id, [res, rej]); w.postMessage(Object.assign({ id }, m)); }) }; };
+    const SKEY = (fs.readFileSync(path.join(__dirname, 'gas/sales/Code.gs'), 'utf8').match(/const SHARED_KEY = '([^']+)'/) || [])[1];
+    await db.pool.query(`DELETE FROM ${db.T('sales_rows')}`);
+    let k2 = mkS();
+    const askS = async (kind, body) => JSON.parse((await k2.send({ type: 'post', body: JSON.stringify(Object.assign({ key: SKEY, kind, token: 't' }, body)) })).text);
+    await k2.send({ type: 'load' });
+    let a = await askS('leadSave', { lead: { id: 'LD-9-AVIP005', name: 'Self Test', mobile: '9000000009', stage: 'New', createdAt: Date.now() } }); assert.ok(a.ok, 'lead: ' + a.error);
+    a = await askS('visit', { number: 'AVQ-ST-1', visitDate: ex.today(), customer: 'Self Test', mobile: '9000000009', system: '3 kW', kwp: 3, finalPrice: 200000, leadStatus: 'Open', leadId: 'LD-9-AVIP005' }); assert.ok(a.ok, 'visit: ' + a.error);
+    a = await askS('file', { number: 'AVQ-ST-1', customer: 'Self Test', name: 'Quotation-AVQ-ST-1.pdf', mime: 'application/pdf', data: Buffer.from('%PDF').toString('base64') }); assert.ok(a.ok, 'file: ' + a.error);
+    const x1 = await k2.send({ type: 'export' });
+    assert.deepStrictEqual(await ss.importSales(x1), { leads: 1, visits: 1, calls: 0 });
+    const [[sv1]] = await db.pool.query(`SELECT has_quote, final_price, visit_date FROM ${db.T('sales_visits')} WHERE visit_no = 'AVQ-ST-1'`);
+    assert.ok(sv1.has_quote === 1 && Number(sv1.final_price) === 200000 && sv1.visit_date === ex.today(), JSON.stringify(sv1));
+    const [[sl1]] = await db.pool.query(`SELECT stage FROM ${db.T('sales_leads')} WHERE lead_id = 'LD-9-AVIP005'`); assert.strictEqual(sl1.stage, 'Quoted');
+    await k2.w.terminate(); k2 = mkS(); await k2.send({ type: 'load' });
+    assert.deepStrictEqual(await k2.send({ type: 'export' }), x1, 'sales: saved and loaded again');
+    const tv = await askS('team', {}); assert.ok(tv.ok && tv.visits.length === 1 && /^\d\d-[A-Z][a-z][a-z]-\d{4}$/.test(tv.visits[0]['Visit Date']), JSON.stringify(tv).slice(0, 300));
+    await k2.w.terminate();
+    const [[so2]] = await db.pool.query(`SELECT COUNT(*) n FROM ${db.T('sales_outbox')}`); assert.ok(so2.n >= 3, 'sales changes queued for the sheet');
+    assert.ok(fs.readdirSync(fileDir).some((f) => f.endsWith('.dir.json')) && fs.readdirSync(fileDir).some((f) => /^F/.test(f) && !f.includes('.')), 'PDF on disk');
+    fs.rmSync(fileDir, { recursive: true, force: true });
+  }
   await db.dropAll();
   console.log(`self-test passed: ${t.n} claims, ${c.advances} advances, ${c.requests} requests, ${bal.length} people`);
   process.exit(0);

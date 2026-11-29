@@ -37,7 +37,7 @@ function layout(o) {
   else if (!s.good) note = `<div class="note bad"><b>No copy of the ${src} has arrived yet.</b>${s.last ? ' Last try: ' + esc(s.last.message) : ' The first copy is on its way; refresh in a minute.'}</div>`;
   else if (s.last && !s.last.ok) note = `<div class="note">The latest copy from the ${src} failed (${esc(s.last.message)}). Showing the copy of ${esc(dmy(s.good.at))} ${esc(String(s.good.at).slice(11, 16))}.</div>`;
   if (o.live && o.mirror && (o.mirror.error || o.mirror.waiting > 20)) note += `<div class="note">The copy into the Google Sheet is behind (${o.mirror.waiting} change(s) waiting${o.mirror.error ? ': ' + esc(o.mirror.error) : ''}). Nothing is lost: the figures here are right and the sheet catches up by itself.</div>`;
-  const foot = o.live ? (s.good ? `Live data from the Expense app · updated ${esc(String(s.good.at).slice(11, 16))} on ${esc(dmy(s.good.at))} · ${esc(s.good.message)}` : '')
+  const foot = o.live ? (s.good ? `Live data from the ${o.sales ? 'Sales' : 'Expense'} app · updated ${esc(String(s.good.at).slice(11, 16))} on ${esc(dmy(s.good.at))} · ${esc(s.good.message)}` : '')
     : s.good ? `Copied from the ${src} at ${esc(String(s.good.at).slice(11, 16))} on ${esc(dmy(s.good.at))} · ${esc(s.good.message)} · refreshed every 5 minutes · read-only` : '';
   const role = o.user.role === 'Admin' ? 'Founder' : o.user.role === 'Approver' ? 'Manager' : o.user.role === 'Accounts' ? 'Accounts' : 'Sales manager';
   return `${head(o.title)}<body><header><b>AVIP Solar ERP</b><nav>${tabs.map(([h, t]) => `<a href="${h}" class="${o.tab === h ? 'on' : ''}">${t}</a>`).join('')}</nav>

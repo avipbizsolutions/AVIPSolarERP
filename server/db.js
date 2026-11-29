@@ -30,6 +30,8 @@ const TABLES = {
   gas_rows: `sheet VARCHAR(80) NOT NULL, row_no INT NOT NULL, cells JSON NOT NULL, PRIMARY KEY (sheet, row_no)`,
   mirror_outbox: `seq BIGINT AUTO_INCREMENT PRIMARY KEY, ops JSON NOT NULL, sent TINYINT NOT NULL DEFAULT 0, at DATETIME NOT NULL, KEY (sent, seq)`,
   settings: `k VARCHAR(60) PRIMARY KEY, v TEXT`,
+  sales_rows: `sheet VARCHAR(80) NOT NULL, row_no INT NOT NULL, cells JSON NOT NULL, PRIMARY KEY (sheet, row_no)`,
+  sales_outbox: `seq BIGINT AUTO_INCREMENT PRIMARY KEY, ops JSON NOT NULL, sent TINYINT NOT NULL DEFAULT 0, at DATETIME NOT NULL, KEY (sent, seq)`,
   // Sales app: a readable copy of the visit log sheet (PAN and Aadhaar digits are never copied)
   sales_leads: `lead_id VARCHAR(60) PRIMARY KEY, sheet_row INT, created DATETIME NULL, customer VARCHAR(160), mobile VARCHAR(20), area VARCHAR(200), monthly_bill VARCHAR(40),
     source VARCHAR(80), referred_by VARCHAR(160), type VARCHAR(60), finance VARCHAR(60), notes TEXT, stage VARCHAR(40), lost_reason VARCHAR(200), executive VARCHAR(120), exec_mobile VARCHAR(20),

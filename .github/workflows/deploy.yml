@@ -12,7 +12,7 @@ on:
         description: "deploy = only update the server. The other two move the Expense data and are done on an agreed day."
         type: choice
         default: deploy
-        options: [deploy, move-expense-to-server, move-expense-back-to-sheet]
+        options: [deploy, move-expense-to-server, move-expense-back-to-sheet, move-sales-to-server, move-sales-back-to-sheet]
 
 concurrency:
   group: deploy
@@ -53,6 +53,9 @@ jobs:
           SAK=$(curl -fsSL "$S/apps-script/Code.gs" | sed -n "s/^const SHARED_KEY = '\([^']*\)';.*/\1/p" | head -1)
           [ -n "$SEP" ] && [ -n "$SAK" ] || { echo "::error::Could not read the Sales app address."; exit 1; }
           echo "SAL_EP=$SEP" >> "$GITHUB_ENV"; echo "SAL_AK=$SAK" >> "$GITHUB_ENV"
+          mkdir -p server/gas/sales
+          for f in Code.gs AuthClient.gs ErpBridge.gs; do curl -fsSL "$S/apps-script/$f" -o "server/gas/sales/$f"; done
+          grep -q 'function erpBridge_' server/gas/sales/ErpBridge.gs && grep -q 'function saveVisit' server/gas/sales/Code.gs
           # the Expense office script itself: after the move the same code runs on this server
           mkdir -p server/gas/expense
           curl -fsSL "$B/apps-script/Code.gs" -o server/gas/expense/Code.gs
@@ -90,13 +93,16 @@ jobs:
           umask 077
           printf 'PORT=%s\nDB_NAME=%s\nDB_USER=%s\nDB_PASSWORD=%s\nAPP_VERSION=%s\nEXPENSE_ENDPOINT=%s\nEXPENSE_APP_KEY=%s\nEXPENSE_SYNC_KEY=%s\nSALES_ENDPOINT=%s\nSALES_APP_KEY=%s\nSALES_SYNC_KEY=%s\n' "$PORT" "$DBN" "$DBU" "$DBP" "$VER" "$EEP" "$EAK" "$ESK" "$SEP" "$SAK" "$SSK" > .env
           [ -n "$ESK" ] && echo "expense sync key: set" || echo "::warning::EXPENSE_SYNC_KEY is not set: the dashboard will open but stay empty."
-          mkdir -p "$HOME/erp-data/expense-photos"
+          mkdir -p "$HOME/erp-data/expense-photos" "$HOME/erp-data/sales-files"
           [ -n "$SSK" ] && echo "sales sync key: set" || echo "::warning::SALES_SYNC_KEY is not set: the Sales pages will open but stay empty."
           node selftest.js
           node rehearse.js || true
+          node rehearse-sales.js || true
           case "$ACTION" in
-            move-expense-to-server) node cutover.js on ;;
-            move-expense-back-to-sheet) node cutover.js off ;;
+            move-expense-to-server) node cutover.js on expense ;;
+            move-expense-back-to-sheet) node cutover.js off expense ;;
+            move-sales-to-server) node cutover.js on sales ;;
+            move-sales-back-to-sheet) node cutover.js off sales ;;
           esac
           "$PM2" delete avip-erp >/dev/null 2>&1 || true
           "$PM2" start index.js --name avip-erp --time >/dev/null

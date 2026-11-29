@@ -1,0 +1,75 @@
+'use strict';
+// The Sales office script on this server's runtime, start to finish, without Google or a database.
+// Run: SALES_SCRIPTS=/path/to/AVIPQuotationMaker/apps-script node test/sales.test.js
+process.env.TZ = 'Asia/Kolkata';
+const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path');
+const rt = require('../gas/runtime');
+const dir = process.env.SALES_SCRIPTS;
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sales-files-'));
+const store = rt.fileStore(tmp, 'https://erp.avipsolar.in');
+const sheets = {}, journal = [];
+const display = (sheet, col, v) => rt.formatDate(v, 'Asia/Kolkata', sheet === 'Site Visits' && (col === 3 || col === 35) ? 'dd-MMM-yyyy' : 'M/d/yyyy H:mm:ss');
+const ctx = rt.makeContext(sheets, { props: {}, drive: store.DriveApp, http: () => { throw new Error('no web in test'); }, journal, display });
+for (const f of ['AuthClient.gs', 'ErpBridge.gs', 'Code.gs']) rt.load(ctx, path.join(dir, f));
+const people = {
+  exec: { id: 'AVIP005', name: 'Vicky Kumar', mobile: '8102915898', role: 'Executive', roles: { sales: 'Executive', expense: 'Member' } },
+  mgr: { id: 'AVIP002', name: 'Sikesh Kumar', mobile: '8102915892', role: 'Manager', roles: { sales: 'Manager', expense: 'Approver' } },
+  boss: { id: 'AVIP001', name: 'Atul Ujjawal', mobile: '7739876289', role: 'Manager', roles: { sales: 'Manager', expense: 'Admin' } },
+};
+ctx.authCall_ = (app, kind, body) => { const u = people[body.token]; if (kind === 'verify' && u) return { user: u, mustSetPin: false }; throw new Error('Please log in again.'); };
+let pushed = null; ctx.pushToInstallCheck = (d, date, pdf) => { pushed = { no: d.number, date, pdf }; };
+ctx.listDocs = () => ({ ok: true, documents: [{ title: 'Datasheet' }], count: 1 });
+const KEY = (fs.readFileSync(path.join(dir, 'Code.gs'), 'utf8').match(/const SHARED_KEY = '([^']+)'/) || [])[1];
+const ask = (who, kind, body) => rt.post(ctx, Object.assign({ key: KEY, kind, token: who }, body));
+
+assert.strictEqual(ask('nobody', 'leads', {}).ok, false);
+assert.ok(ask('exec', 'me', {}).user.name === 'Vicky Kumar');
+assert.ok(ask('exec', 'officer', { installId: 'i1', appVersion: '2.1' }).ok);
+// a lead, then its site visit, quotation PDF, a call, and the conversion
+const now = Date.now();
+let r = ask('exec', 'leadSave', { lead: { id: 'LD-1-AVIP005', name: 'Ramesh Kumar', mobile: '9876543210', area: 'Danapur', source: 'Referral', stage: 'New', createdAt: now, nextAt: now + 86400000, nextNote: 'Call', history: [{ id: 'h1', at: now, by: 'Vicky', kind: 'note', text: 'met' }] } });
+assert.ok(r.ok && r.lead.stage === 'New', JSON.stringify(r));
+assert.strictEqual(ask('exec', 'leads', {}).leads.length, 1);
+const visit = { number: 'AVQ-VK-1', visitDate: '2026-11-30', customer: 'Ramesh Kumar', mobile: '9876543210', address: 'Danapur', district: 'Patna', pincode: '801503', pan: 'ABCDE1234F', aadhaarLast4: '1234',
+  systemType: 'On-grid', system: '3 kW Smart', kwp: 3, price: 210000, discount: 5000, finalPrice: 205000, leadStatus: 'Open', followUp: '2026-12-02', followUpNote: 'call', leadId: 'LD-1-AVIP005', appVersion: '2.1' };
+assert.ok(ask('exec', 'visit', visit).ok);
+assert.strictEqual(ask('exec', 'leads', {}).leads[0].stage, 'Quoted', 'the visit moves the lead on');
+r = ask('exec', 'file', { number: 'AVQ-VK-1', customer: 'Ramesh Kumar', name: 'Quotation-AVQ-VK-1.pdf', mime: 'application/pdf', data: Buffer.from('%PDF-1').toString('base64') });
+assert.ok(r.ok);
+const V = sheets['Site Visits'], H = V.data[0], cellOf = (h) => V.data[1][H.indexOf(h)];
+assert.ok(/^https:\/\/erp\.avipsolar\.in\/f\/F[-\w]{20,}$/.test(cellOf('Quotation PDF')), cellOf('Quotation PDF'));
+const fid = cellOf('Quotation PDF').split('/f/')[1];
+assert.ok(store.has(fid) && store.meta(fid).mime === 'application/pdf' && fs.readFileSync(store.at(fid), 'utf8') === '%PDF-1');
+// the same PDF made again replaces the first
+ask('exec', 'file', { number: 'AVQ-VK-1', customer: 'Ramesh Kumar', name: 'Quotation-AVQ-VK-1.pdf', mime: 'application/pdf', data: Buffer.from('%PDF-2').toString('base64') });
+assert.ok(!store.has(fid) && cellOf('Quotation PDF').split('/f/')[1] !== fid);
+ask('exec', 'file', { number: 'AVQ-VK-1', customer: 'Ramesh Kumar', name: 'voice_1.m4a', mime: 'audio/mp4', data: 'AAAA' });
+assert.ok(/\/d\/D[0-9a-f]{40}$/.test(cellOf('Voice Notes')));
+assert.strictEqual(store.list(cellOf('Voice Notes').split('/d/')[1]).files.length, 2, 'folder lists the PDF and the voice note');
+assert.ok(ask('exec', 'followup', { number: 'AVQ-VK-1', customer: 'Ramesh Kumar', mobile: '9876543210', callDate: '2026-11-30 10:00', outcome: 'Interested', note: 'x', nextDate: '2026-12-02', leadStatus: 'Open' }).ok);
+// team view: managers only; dates as the sheet shows them; PAN and Aadhaar never leave
+assert.strictEqual(ask('exec', 'team', {}).ok, false);
+r = ask('mgr', 'team', {});
+assert.ok(r.ok && r.visits.length === 1 && r.visits[0]['Visit Date'] === '30-Nov-2026' && r.visits[0]['Next Follow-up'] === '02-Dec-2026' && r.visits[0]['Final Price'] === '205000', JSON.stringify(r.visits[0]));
+assert.ok(!('PAN' in r.visits[0]) && !('Aadhaar (last 4)' in r.visits[0]) && /^\d+\/\d+\/\d{4} \d+:\d\d:\d\d$/.test(r.visits[0]['Received']));
+// converted with an installation date → Installation app, with the report link
+ask('exec', 'file', { number: 'AVQ-VK-1', customer: 'Ramesh Kumar', name: 'Site-Visit-AVQ-VK-1.pdf', mime: 'application/pdf', data: 'AAAA' });
+assert.ok(ask('exec', 'visit', Object.assign({}, visit, { leadStatus: 'Converted', notes: 'Installation wanted: 2026-12-10' })).ok);
+assert.ok(pushed && pushed.no === 'AVQ-VK-1' && pushed.date === '2026-12-10' && /\/f\/F/.test(pushed.pdf), JSON.stringify(pushed));
+assert.strictEqual(V.getLastRow(), 2, 'the visit is updated, not added twice');
+assert.strictEqual(ask('exec', 'leads', {}).leads[0].stage, 'Booked');
+assert.ok(cellOf('Quotation PDF') && cellOf('Site Report PDF'), 'file links survive an update of the visit');
+// route pings: one row per person per day, founders read them
+const t0 = Math.floor(Date.now() / 1000);
+assert.strictEqual(ask('exec', 'routePing', { points: [[25.6, 85.1, t0], [25.61, 85.11, t0 + 60]] }).total, 2);
+assert.strictEqual(ask('exec', 'routePing', { points: [[25.62, 85.12, t0 + 120]] }).total, 3);
+assert.strictEqual(sheets['Routes'].getLastRow(), 2);
+assert.strictEqual(ask('mgr', 'routeReport', {}).ok, false);
+assert.ok(ask('boss', 'routeReport', {}).ok);
+assert.strictEqual(ask('exec', 'docs', {}).count, 1);
+// every change was journalled for the sheet; a second identical save writes nothing new except the times
+const before = journal.length; assert.ok(before > 50);
+assert.ok(journal.every((j) => j.s && (j.del || (j.set && j.set.length === 3))));
+assert.strictEqual(ask('x', 'erpDump', { syncKey: 'k'.repeat(30) }).ok, false, 'bridge kinds are refused on the server');
+fs.rmSync(tmp, { recursive: true, force: true });
+console.log('sales tests passed');

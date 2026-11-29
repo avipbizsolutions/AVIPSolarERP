@@ -24,12 +24,16 @@ class Range {
     }
     return out;
   }
-  getDisplayValues() { return this.getValues().map((r) => r.map((v) => (v instanceof Date ? formatDate(v, 'Asia/Kolkata', 'yyyy-MM-dd HH:mm:ss') : String(v)))); }
+  // what a person would see in the sheet: each app says how its date columns are shown
+  getDisplayValues() {
+    const show = this.sh.display;
+    return this.getValues().map((r) => r.map((v, j) => (v instanceof Date ? (show ? show(this.sh.name, this.c + j, v) : formatDate(v, 'Asia/Kolkata', 'yyyy-MM-dd HH:mm:ss')) : String(v))));
+  }
   getValue() { return this.getValues()[0][0]; }
   setValue(v) { this.sh.set(this.r, this.c, v); return this; }
   setValues(vals) { vals.forEach((row, i) => row.forEach((v, j) => this.sh.set(this.r + i, this.c + j, v))); return this; }
   setFormula(f) { return this.setValue(f); }
-  setNumberFormat() { return this; } setFontWeight() { return this; } setBackground() { return this; } setFontColor() { return this; }
+  setNumberFormat() { return this; } setFontWeight() { return this; } setBackground() { return this; } setFontColor() { return this; } setFontSize() { return this; }
 }
 
 class Sheet {
@@ -50,7 +54,17 @@ class Sheet {
     this.dirty.add(r);
   }
   getName() { return this.name; }
-  getRange(r, c, nr, nc) { return new Range(this, r, c, nr, nc); }
+  getRange(r, c, nr, nc) {
+    if (typeof r !== 'string') return new Range(this, r, c, nr, nc);
+    // 'B2', 'A15:A39' or a whole column 'C:C'
+    const m = r.replace(/\$/g, '').match(/^([A-Z]+)(\d*)(?::([A-Z]+)(\d*))?$/i);
+    if (!m) throw new Error('Bad range ' + r);
+    const col = (t) => t.toUpperCase().split('').reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0);
+    const c1 = col(m[1]), r1 = m[2] ? Number(m[2]) : 1, c2 = m[3] ? col(m[3]) : c1, r2 = m[3] ? (m[4] ? Number(m[4]) : Math.max(this.getLastRow(), r1)) : (m[2] ? r1 : Math.max(this.getLastRow(), 1));
+    return new Range(this, r1, c1, r2 - r1 + 1, c2 - c1 + 1);
+  }
+  clear() { this.data.forEach((row, i) => row.forEach((v, j) => { if (!blank(v)) this.set(i + 1, j + 1, ''); })); return this; }
+  setColumnWidths() { return this; }
   getLastRow() { for (let i = this.data.length - 1; i >= 0; i--) if (this.data[i].some((v) => !blank(v))) return i + 1; return 0; }
   getLastColumn() { let n = 0; for (const row of this.data) for (let j = row.length - 1; j >= n; j--) if (!blank(row[j])) { n = j + 1; break; } return n; }
   getMaxRows() { return 1000000; }
@@ -71,8 +85,9 @@ function formatDate(d, tz, f) {
   const off = tz === 'Asia/Kolkata' || tz === 'Asia/Calcutta' ? 19800000 : 0;
   const x = new Date(d.getTime() + off), p = (n, w) => String(n).padStart(w || 2, '0');
   const H = x.getUTCHours();
-  return f.replace(/yyyy|MM|dd|HH|hh|mm|ss|a/g, (t) => ({ yyyy: p(x.getUTCFullYear(), 4), MM: p(x.getUTCMonth() + 1), dd: p(x.getUTCDate()), HH: p(H), hh: p(H % 12 === 0 ? 12 : H % 12),
-    mm: p(x.getUTCMinutes()), ss: p(x.getUTCSeconds()), a: H < 12 ? 'AM' : 'PM' }[t]));
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return f.replace(/yyyy|MMM|MM|M|dd|d|HH|H|hh|h|mm|ss|a/g, (t) => ({ yyyy: p(x.getUTCFullYear(), 4), MMM: MON[x.getUTCMonth()], MM: p(x.getUTCMonth() + 1), M: String(x.getUTCMonth() + 1), dd: p(x.getUTCDate()), d: String(x.getUTCDate()),
+    HH: p(H), H: String(H), hh: p(H % 12 === 0 ? 12 : H % 12), h: String(H % 12 === 0 ? 12 : H % 12), mm: p(x.getUTCMinutes()), ss: p(x.getUTCSeconds()), a: H < 12 ? 'AM' : 'PM' }[t]));
 }
 
 /** A blocking web request (the script is written that way). Runs in the worker, never in the web thread. */
@@ -141,6 +156,55 @@ function photoStore(dir, fetchOld) {
 }
 
 /**
+ * Files in named folders on this server (the Sales app's quotation PDFs, site reports, voice notes and videos):
+ * what the office script used Google Drive for. Each file and folder gets a link on this site.
+ */
+function fileStore(dir, base) {
+  const safe = (id) => { id = String(id || ''); if (!/^[-\w]{20,80}$/.test(id)) throw new Error('No such file'); return id; };
+  const at = (id) => path.join(dir, safe(id));
+  const json = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { return d; } };
+  const put = (f, o) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(f + '.tmp', typeof o === 'string' || Buffer.isBuffer(o) ? o : JSON.stringify(o)); fs.renameSync(f + '.tmp', f); };
+  const folderId = (name) => 'D' + crypto.createHash('sha256').update(String(name)).digest('hex').slice(0, 40);
+  const index = (fid) => json(at(fid) + '.dir.json', null);
+  const meta = (id) => json(at(id) + '.json', {});
+  const has = (id) => { try { return fs.statSync(at(id)).isFile(); } catch (_) { return false; } };
+  const iter = (list) => { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; };
+  const fileObj = (id) => ({
+    getId: () => id, getName: () => meta(id).name || id, getUrl: () => base + '/f/' + id, getSize: () => fs.statSync(at(id)).size, getLastUpdated: () => new Date(meta(id).at || 0),
+    getBlob: () => { const m = meta(id); return { getBytes: () => fs.readFileSync(at(id)), getContentType: () => m.mime || 'application/octet-stream', getName: () => m.name || id }; },
+    setTrashed(on) {
+      if (!on) return this;
+      const m = meta(id), ix = m.folder && index(m.folder);
+      if (ix) { ix.files = ix.files.filter((x) => x !== id); put(at(m.folder) + '.dir.json', ix); }
+      fs.mkdirSync(path.join(dir, 'trash'), { recursive: true });
+      for (const e of ['', '.json']) { try { fs.renameSync(at(id) + e, path.join(dir, 'trash', id + e)); } catch (_) {} }
+      return this;
+    },
+  });
+  const folderObj = (name) => {
+    const fid = folderId(name);
+    if (!index(fid)) put(at(fid) + '.dir.json', { name: String(name), files: [] });
+    return {
+      getId: () => fid, getName: () => String(name), getUrl: () => base + '/d/' + fid,
+      getFoldersByName: (sub) => iter(index(folderId(name + '/' + sub)) ? [folderObj(name + '/' + sub)] : []),
+      createFolder: (sub) => folderObj(name + '/' + sub),
+      getFilesByName: (n) => iter(index(fid).files.filter((id) => has(id) && meta(id).name === n).map(fileObj)),
+      getFiles: () => iter(index(fid).files.filter(has).map(fileObj)), getFolders: () => iter([]),
+      createFile: (blob) => {
+        const id = 'F' + crypto.randomBytes(24).toString('base64url');
+        put(at(id), toBuf(blob.getBytes())); put(at(id) + '.json', { mime: blob.mime || blob.getContentType(), name: blob.name || blob.getName(), folder: fid, at: Date.now() });
+        const ix = index(fid); ix.files.push(id); put(at(fid) + '.dir.json', ix);
+        return fileObj(id);
+      },
+    };
+  };
+  return {
+    has, at, meta, index, list: (fid) => { const ix = index(safe(fid)); return ix ? { name: ix.name, files: ix.files.filter(has).map((id) => Object.assign({ id }, meta(id))) } : null; },
+    DriveApp: { getFoldersByName: (n) => iter([folderObj(n)]), createFolder: (n) => folderObj(n), getFolderById: () => { throw new Error('not on this server'); }, getFileById: (id) => { if (!has(id)) throw new Error('No such file'); return fileObj(id); }, Access: {}, Permission: {} },
+  };
+}
+
+/**
  * The world the script runs in. sheets: { name: Sheet }. opt: { props, photos (photoStore), http, journal (array that collects changes) }.
  * Called with only (sheets, extra) it behaves like the test mock, so the Expense app's test suite runs against it.
  */
@@ -149,7 +213,7 @@ function makeContext(sheets, opt) {
   const props = opt.props || {};
   const cache = new Map();
   const files = [];
-  const newSheet = (n) => { const sh = new Sheet(n); sh.journal = opt.journal || null; sheets[n] = sh; return sh; };
+  const newSheet = (n) => { const sh = new Sheet(n); sh.journal = opt.journal || null; sh.display = opt.display || null; sheets[n] = sh; return sh; };
   const book = { getSheetByName: (n) => sheets[n] || null, insertSheet: newSheet, getSheets: () => Object.values(sheets), getId: () => 'ERP', getSpreadsheetTimeZone: () => 'Asia/Kolkata' };
   const testFolder = { getFoldersByName: () => ({ hasNext: () => false }), createFolder: () => testFolder, getId: () => 'FOLDER', getUrl: () => 'https://drive/folder',
     createFile: (blob) => { const f = { name: blob.name, getUrl: () => 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0' + files.length + '/view', getId: () => 'F' + files.length, setSharing() {} }; files.push(f); return f; } };
@@ -163,7 +227,7 @@ function makeContext(sheets, opt) {
       remove: (k) => { cache.delete(k); } }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {}, tryLock: () => true }) },
     ContentService: { createTextOutput: (t) => ({ text: t, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
-    DriveApp: opt.photos ? opt.photos.DriveApp : { getFolderById: () => testFolder, getFoldersByName: () => ({ hasNext: () => false }), createFolder: () => testFolder, Access: {}, Permission: {} },
+    DriveApp: opt.drive ? opt.drive : opt.photos ? opt.photos.DriveApp : { getFolderById: () => testFolder, getFoldersByName: () => ({ hasNext: () => false }), createFolder: () => testFolder, Access: {}, Permission: {} },
     ScriptApp: { getOAuthToken: () => { throw new Error('not on Google'); } },
     Utilities: {
       DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'UTF-8' },
@@ -179,8 +243,8 @@ function makeContext(sheets, opt) {
     _props: props, _files: files,
     Date, JSON, Math, String, Number, Object, Array, Error, isFinite, parseInt, parseFloat, RegExp, Buffer,
   };
-  for (const sh of Object.values(sheets)) sh.journal = opt.journal || null;
-  if (!opt.props && !opt.photos) Object.assign(ctx, opt); // test use: (sheets, extra)
+  for (const sh of Object.values(sheets)) { sh.journal = opt.journal || null; sh.display = opt.display || null; }
+  if (!opt.props && !opt.photos && !opt.drive) Object.assign(ctx, opt); // test use: (sheets, extra)
   vm.createContext(ctx);
   return ctx;
 }
@@ -208,4 +272,4 @@ function exportOf(sheets, people) {
 const encodeRow = (row) => row.map((v) => (v instanceof Date ? { d: v.getTime() } : blank(v) ? '' : v));
 const decodeRow = (row) => row.map((v) => (v && typeof v === 'object' && 'd' in v ? new Date(v.d) : v));
 
-module.exports = { Sheet, Range, makeContext, load, post, formatDate, httpSync, photoStore, exportOf, encodeRow, decodeRow };
+module.exports = { Sheet, Range, makeContext, load, post, formatDate, httpSync, photoStore, fileStore, exportOf, encodeRow, decodeRow };

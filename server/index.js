@@ -29,9 +29,11 @@ async function health() {
     if (ready && connected()) { const s = await sync.lastSync('expense'); out.expense = s.last ? (s.last.ok ? 'ok ' : 'failed ') + s.last.at : 'waiting'; }
     if (ready && bridge.sales.ready()) { const s = await sync.lastSync('sales'); out.sales = s.last ? (s.last.ok ? 'ok ' : 'failed ') + s.last.at + ' ' + s.last.message : 'waiting'; }
     if (ready) {
-      out.expenseMaster = gas.isMaster() ? (gas.isLoaded() ? 'server' : 'server, not loaded') : 'sheet';
+      out.expenseMaster = gas.expense.isMaster() ? (gas.expense.isLoaded() ? 'server' : 'server, not loaded') : 'sheet';
       try { out.photos = JSON.parse((await db.setting('photos_state')) || 'null'); } catch (_) {}
-      if (gas.isMaster()) { out.sheetCopy = await gas.mirrorState(); if (!gas.isLoaded()) out.ok = false; }
+      if (gas.expense.isMaster()) { out.sheetCopy = await gas.expense.mirrorState(); if (!gas.expense.isLoaded()) out.ok = false; }
+      out.salesMaster = gas.sales.isMaster() ? (gas.sales.isLoaded() ? 'server' : 'server, not loaded') : 'sheet';
+      if (gas.sales.isMaster()) { out.salesSheetCopy = await gas.sales.mirrorState(); if (!gas.sales.isLoaded()) out.ok = false; }
     }
   } catch (_) { out.ok = false; }
   return out;
@@ -77,7 +79,14 @@ http.createServer(async (req, res) => {
       if (req.method !== 'POST') return send(res, 200, JSON.stringify({ ok: true, app: 'AVIP Solar Expense' }), 'application/json');
       let body;
       try { body = await raw(req, 40 * 1024 * 1024); } catch (_) { return send(res, 413, JSON.stringify({ ok: false, error: 'Too large. Send fewer or smaller photos.' }), 'application/json'); }
-      return send(res, 200, await gas.post(body), 'application/json');
+      return send(res, 200, await gas.expense.post(body), 'application/json');
+    }
+    // the same for the Sales app (bigger messages: quotation PDFs, voice notes, short videos)
+    if (p === '/api/sales') {
+      if (req.method !== 'POST') return send(res, 200, JSON.stringify({ ok: true, app: 'AVIP Solar Sales' }), 'application/json');
+      let body;
+      try { body = await raw(req, 40 * 1024 * 1024); } catch (_) { return send(res, 413, JSON.stringify({ ok: false, error: 'Too large to send.' }), 'application/json'); }
+      return send(res, 200, await gas.sales.post(body), 'application/json');
     }
 
     if (p === '/login' && req.method === 'POST') {
@@ -102,7 +111,7 @@ http.createServer(async (req, res) => {
     const limited = user.role === 'Approver'; // managers do not see founders' advances
     const hideFounders = (list) => (limited ? list.map((r) => (r.role === 'Admin' ? Object.assign(r, { hidden: true, given: 0, adjusted: 0, balance: 0, advPending: 0 }) : r)) : list);
     const page = async (tab, title, body) => send(res, 200, v.layout({ tab, title, body, user, connected: connected(), sync: await sync.lastSync('expense'),
-      live: gas.isMaster(), mirror: gas.isMaster() ? await gas.mirrorState() : null }));
+      live: gas.expense.isMaster(), mirror: gas.expense.isMaster() ? await gas.expense.mirrorState() : null }));
 
     if (p.startsWith('/expense') && !user.expense) return send(res, 403, 'The Expense pages are for founders, managers and accounts.', 'text/plain');
     // a bill or odometer photo of a claim (copied to this server; old ones arrive from Google Drive over time)
@@ -118,9 +127,27 @@ http.createServer(async (req, res) => {
     }
     const per = ex.period(q);
 
+    // a file (/f/…) or a visit's folder (/d/…) saved by the Sales app: quotation, site report, voice notes
+    if (p.startsWith('/f/') || p.startsWith('/d/')) {
+      if (!user.sales) return send(res, 403, 'These files are for founders and sales managers.', 'text/plain');
+      const id = p.slice(3);
+      if (!/^[-\w]{20,80}$/.test(id)) return send(res, 404, 'Not found', 'text/plain');
+      if (p.startsWith('/d/')) {
+        const d = gas.files.list(id);
+        if (!d) return send(res, 404, 'Not found', 'text/plain');
+        return send(res, 200, v.layout({ tab: '/sales/visits', title: 'Files', user, sales: true, connected: true, sync: await sync.lastSync('sales'), live: gas.sales.isMaster(),
+          body: `<h1>Files</h1><p class="sub">${v.esc(d.name.split('/').pop())}</p><div class="tw"><table><thead><tr><th>File</th><th>Saved</th></tr></thead><tbody>${d.files.map((f) => `<tr><td><a href="/f/${f.id}" target="_blank" rel="noopener">${v.esc(f.name)}</a></td><td>${v.esc(new Date((f.at || 0) + 19800000).toISOString().slice(0, 16).replace('T', ' '))}</td></tr>`).join('') || '<tr><td colspan="2" class="mut">No files.</td></tr>'}</tbody></table></div>` }));
+      }
+      if (!gas.files.has(id)) return send(res, 404, 'Not found', 'text/plain');
+      const m = gas.files.meta(id), mime = String(m.mime || ''), ok = /^(application\/pdf|audio\/(mp4|mpeg|aac|ogg)|video\/mp4|image\/(jpeg|png|webp))$/.test(mime);
+      return send(res, 200, fs.readFileSync(gas.files.at(id)), ok ? mime : 'application/octet-stream',
+        { 'Cache-Control': 'private, max-age=3600', 'Content-Disposition': `${ok ? 'inline' : 'attachment'}; filename="${String(m.name || 'file').replace(/[^-\w. ]/g, '_')}"`, 'Content-Security-Policy': "default-src 'none'; sandbox" });
+    }
+
     if (p === '/sales' || p.startsWith('/sales/')) {
       if (!user.sales) return send(res, 403, 'The Sales pages are for founders and sales managers.', 'text/plain');
-      const spage = async (title, body) => send(res, 200, v.layout({ tab: p, title, body, user, sales: true, connected: bridge.sales.ready(), sync: await sync.lastSync('sales') }));
+      const spage = async (title, body) => send(res, 200, v.layout({ tab: p, title, body, user, sales: true, connected: bridge.sales.ready(), sync: await sync.lastSync('sales'),
+        live: gas.sales.isMaster(), mirror: gas.sales.isMaster() ? await gas.sales.mirrorState() : null }));
       const isDay = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? x : '');
       if (p === '/sales') return spage('Sales', v.salesPage({ per, ov: await sl.overview(per), STAGES: sl.STAGES, OPEN: sl.OPEN }));
       if (p === '/sales/leads' || p === '/sales/leads.csv') {
@@ -167,9 +194,9 @@ http.createServer(async (req, res) => {
   if (!ready) return;
   let busy = false;
   gas.boot();
-  const pull = async () => { if (busy || gas.isMaster()) return; busy = true; try { const r = await sync.pullExpense(); if (r.connected && !r.ok) console.error('expense copy failed:', r.error); } finally { busy = false; } };
+  const pull = async () => { if (busy || gas.expense.isMaster()) return; busy = true; try { const r = await sync.pullExpense(); if (r.connected && !r.ok) console.error('expense copy failed:', r.error); } finally { busy = false; } };
   setTimeout(pull, 4000); setInterval(pull, 5 * 60000);
   let busyS = false;
-  const pullS = async () => { if (busyS) return; busyS = true; try { const r = await syncSales.pullSales(); if (r.connected && !r.ok) console.error('sales copy failed:', r.error); } finally { busyS = false; } };
+  const pullS = async () => { if (busyS || gas.sales.isMaster()) return; busyS = true; try { const r = await syncSales.pullSales(); if (r.connected && !r.ok) console.error('sales copy failed:', r.error); } finally { busyS = false; } };
   setTimeout(pullS, 8000); setInterval(pullS, 5 * 60000);
 })();
