@@ -32,6 +32,7 @@ jobs:
       DB_USER: ${{ secrets.ERP_DB_USER }}
       DB_PASSWORD: ${{ secrets.ERP_DB_PASSWORD }}
       EXP_SYNC: ${{ secrets.EXPENSE_SYNC_KEY }}
+      SAL_SYNC: ${{ secrets.SALES_SYNC_KEY }}
       ACTION: ${{ inputs.action || 'deploy' }}
       SITE: erp.avipsolar.in
     steps:
@@ -46,6 +47,12 @@ jobs:
           AK=$(curl -fsSL "$B/apps-script/Code.gs" | sed -n "s/^const SHARED_KEY = '\([^']*\)';.*/\1/p" | head -1)
           [ -n "$EP" ] && [ -n "$AK" ] || { echo "::error::Could not read the Expense app address."; exit 1; }
           echo "EXP_EP=$EP" >> "$GITHUB_ENV"; echo "EXP_AK=$AK" >> "$GITHUB_ENV"
+          # the Sales app's visit log sheet: address and app key from the Sales repository
+          S=https://raw.githubusercontent.com/avipbizsolutions/AVIPQuotationMaker/main
+          SEP=$(curl -fsSL "$S/config.json" | grep -o 'https://script.google.com/macros/s/[A-Za-z0-9_-]*/exec' | head -1)
+          SAK=$(curl -fsSL "$S/apps-script/Code.gs" | sed -n "s/^const SHARED_KEY = '\([^']*\)';.*/\1/p" | head -1)
+          [ -n "$SEP" ] && [ -n "$SAK" ] || { echo "::error::Could not read the Sales app address."; exit 1; }
+          echo "SAL_EP=$SEP" >> "$GITHUB_ENV"; echo "SAL_AK=$SAK" >> "$GITHUB_ENV"
           # the Expense office script itself: after the move the same code runs on this server
           mkdir -p server/gas/expense
           curl -fsSL "$B/apps-script/Code.gs" -o server/gas/expense/Code.gs
@@ -60,8 +67,8 @@ jobs:
           $SSH "$USER_NAME@$HOST" "mkdir -p $APP"
           rsync -az --delete --exclude node_modules --exclude .env -e "$SSH" server/ "$USER_NAME@$HOST:$APP/"
           {
-            EXP_SYNC=$(printf '%s' "$EXP_SYNC" | tr -d '[:space:]')
-            printf 'export DBP=%q DBN=%q DBU=%q SITE=%q VER=%q EEP=%q EAK=%q ESK=%q ACTION=%q\n' "$DB_PASSWORD" "$DB_NAME" "$DB_USER" "$SITE" "${GITHUB_SHA::7}" "$EXP_EP" "$EXP_AK" "$EXP_SYNC" "$ACTION"
+            EXP_SYNC=$(printf '%s' "$EXP_SYNC" | tr -d '[:space:]'); SAL_SYNC=$(printf '%s' "$SAL_SYNC" | tr -d '[:space:]')
+            printf 'export DBP=%q DBN=%q DBU=%q SITE=%q VER=%q EEP=%q EAK=%q ESK=%q ACTION=%q SEP=%q SAK=%q SSK=%q\n' "$DB_PASSWORD" "$DB_NAME" "$DB_USER" "$SITE" "${GITHUB_SHA::7}" "$EXP_EP" "$EXP_AK" "$EXP_SYNC" "$ACTION" "$SAL_EP" "$SAL_AK" "$SAL_SYNC"
             cat <<'REMOTE'
           set -e
           export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" >/dev/null 2>&1
@@ -81,9 +88,10 @@ jobs:
           fi
           PORT=$(cat "$HOME/.erp-port"); echo "app port: $PORT"
           umask 077
-          printf 'PORT=%s\nDB_NAME=%s\nDB_USER=%s\nDB_PASSWORD=%s\nAPP_VERSION=%s\nEXPENSE_ENDPOINT=%s\nEXPENSE_APP_KEY=%s\nEXPENSE_SYNC_KEY=%s\n' "$PORT" "$DBN" "$DBU" "$DBP" "$VER" "$EEP" "$EAK" "$ESK" > .env
+          printf 'PORT=%s\nDB_NAME=%s\nDB_USER=%s\nDB_PASSWORD=%s\nAPP_VERSION=%s\nEXPENSE_ENDPOINT=%s\nEXPENSE_APP_KEY=%s\nEXPENSE_SYNC_KEY=%s\nSALES_ENDPOINT=%s\nSALES_APP_KEY=%s\nSALES_SYNC_KEY=%s\n' "$PORT" "$DBN" "$DBU" "$DBP" "$VER" "$EEP" "$EAK" "$ESK" "$SEP" "$SAK" "$SSK" > .env
           [ -n "$ESK" ] && echo "expense sync key: set" || echo "::warning::EXPENSE_SYNC_KEY is not set: the dashboard will open but stay empty."
           mkdir -p "$HOME/erp-data/expense-photos"
+          [ -n "$SSK" ] && echo "sales sync key: set" || echo "::warning::SALES_SYNC_KEY is not set: the Sales pages will open but stay empty."
           node selftest.js
           node rehearse.js || true
           case "$ACTION" in

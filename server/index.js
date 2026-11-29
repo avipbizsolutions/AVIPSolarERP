@@ -12,6 +12,9 @@ const auth = require('./auth');
 const ex = require('./expense');
 const v = require('./views');
 const gas = require('./gas');
+const sl = require('./sales');
+const syncSales = require('./sync-sales');
+const bridge = require('./gas/bridge');
 
 const PORT = Number(process.env.PORT) || 3210;
 const VERSION = process.env.APP_VERSION || 'dev';
@@ -24,6 +27,7 @@ async function health() {
   try {
     await db.pool.query('select 1'); out.database = true;
     if (ready && connected()) { const s = await sync.lastSync('expense'); out.expense = s.last ? (s.last.ok ? 'ok ' : 'failed ') + s.last.at : 'waiting'; }
+    if (ready && bridge.sales.ready()) { const s = await sync.lastSync('sales'); out.sales = s.last ? (s.last.ok ? 'ok ' : 'failed ') + s.last.at + ' ' + s.last.message : 'waiting'; }
     if (ready) {
       out.expenseMaster = gas.isMaster() ? (gas.isLoaded() ? 'server' : 'server, not loaded') : 'sheet';
       try { out.photos = JSON.parse((await db.setting('photos_state')) || 'null'); } catch (_) {}
@@ -100,6 +104,7 @@ http.createServer(async (req, res) => {
     const page = async (tab, title, body) => send(res, 200, v.layout({ tab, title, body, user, connected: connected(), sync: await sync.lastSync('expense'),
       live: gas.isMaster(), mirror: gas.isMaster() ? await gas.mirrorState() : null }));
 
+    if (p.startsWith('/expense') && !user.expense) return send(res, 403, 'The Expense pages are for founders, managers and accounts.', 'text/plain');
     // a bill or odometer photo of a claim (copied to this server; old ones arrive from Google Drive over time)
     if (p === '/expense/photo') {
       const [[c]] = await db.pool.query(`SELECT raw FROM ${db.T('exp_claims')} WHERE claim_id = ?`, [clip(q.claim, 90)]);
@@ -112,6 +117,27 @@ http.createServer(async (req, res) => {
       return send(res, 200, fs.readFileSync(gas.photos.file(id)), /^image\/(jpeg|png|webp)$/.test(mime) ? mime : 'application/octet-stream', { 'Cache-Control': 'private, max-age=3600' });
     }
     const per = ex.period(q);
+
+    if (p === '/sales' || p.startsWith('/sales/')) {
+      if (!user.sales) return send(res, 403, 'The Sales pages are for founders and sales managers.', 'text/plain');
+      const spage = async (title, body) => send(res, 200, v.layout({ tab: p, title, body, user, sales: true, connected: bridge.sales.ready(), sync: await sync.lastSync('sales') }));
+      const isDay = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? x : '');
+      if (p === '/sales') return spage('Sales', v.salesPage({ per, ov: await sl.overview(per), STAGES: sl.STAGES, OPEN: sl.OPEN }));
+      if (p === '/sales/leads' || p === '/sales/leads.csv') {
+        const lf = { from: isDay(q.from), to: isDay(q.to), stage: clip(q.stage, 40), exec: clip(q.exec, 120), source: clip(q.source, 80), q: clip(q.q, 80) };
+        const rows = await sl.leads(lf);
+        if (p.endsWith('.csv')) return send(res, 200, v.leadsCsv(rows), 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="avip-leads-${ex.today()}.csv"` });
+        return spage('Leads', v.leadsPage({ f: lf, rows, ch: await sl.choices(), STAGES: sl.STAGES, OPEN: sl.OPEN, today: ex.today() }));
+      }
+      if (p === '/sales/visits' || p === '/sales/visits.csv') {
+        const vf = { from: isDay(q.from), to: isDay(q.to), status: clip(q.status, 40), exec: clip(q.exec, 120), q: clip(q.q, 80) };
+        const rows = await sl.visits(vf);
+        if (p.endsWith('.csv')) return send(res, 200, v.visitsCsv(rows), 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="avip-site-visits-${ex.today()}.csv"` });
+        return spage('Site visits', v.visitsPage({ f: vf, rows, ch: await sl.choices(), today: ex.today() }));
+      }
+      return send(res, 404, 'Not found', 'text/plain');
+    }
+    if (!user.expense) return p === '/' ? go(res, '/sales') : send(res, 403, 'The Expense pages are for founders, managers and accounts.', 'text/plain');
     const f = { member: clip(q.member, 120), status: clip(q.status, 40), category: clip(q.category, 120), paidBy: clip(q.paidBy, 40), q: clip(q.q, 80) };
 
     if (p === '/') return page('/', 'Expense', v.overviewPage({ per, ov: await ex.overview(per), bal: hideFounders(await ex.balances()), norm: ex.norm }));
@@ -143,4 +169,7 @@ http.createServer(async (req, res) => {
   gas.boot();
   const pull = async () => { if (busy || gas.isMaster()) return; busy = true; try { const r = await sync.pullExpense(); if (r.connected && !r.ok) console.error('expense copy failed:', r.error); } finally { busy = false; } };
   setTimeout(pull, 4000); setInterval(pull, 5 * 60000);
+  let busyS = false;
+  const pullS = async () => { if (busyS) return; busyS = true; try { const r = await syncSales.pullSales(); if (r.connected && !r.ok) console.error('sales copy failed:', r.error); } finally { busyS = false; } };
+  setTimeout(pullS, 8000); setInterval(pullS, 5 * 60000);
 })();

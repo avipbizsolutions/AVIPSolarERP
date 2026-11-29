@@ -42,7 +42,7 @@ const db = require('./db'), sync = require('./sync'), ex = require('./expense'),
   const rows = await ex.claims(all, { member: '', status: '', category: '', paidBy: '', q: '' });
   assert.strictEqual(rows.length, t.n);
   assert.ok((await ex.claims(all, { member: '', status: 'Pending', category: '', paidBy: '', q: "100%_'x" })).length === 0);
-  const user = { name: 'Test', role: 'Admin', csrf: 'x' };
+  const user = { name: 'Test', role: 'Admin', csrf: 'x', expense: true, sales: true };
   const adv = await ex.advances();
   const html = [v.overviewPage({ per: all, ov, bal, norm: ex.norm }), v.claimsPage({ per: all, f: { member: '', status: '', category: '', paidBy: '', q: '<b>' }, rows, ch: await ex.claimChoices() }), v.advancesPage({ bal, adv })]
     .map((body) => v.layout({ tab: '/', title: 'T', body, user, connected: true, sync: await_sync }));
@@ -87,6 +87,28 @@ const db = require('./db'), sync = require('./sync'), ex = require('./expense'),
   const di = ops.findIndex((b) => b.some((o) => o.s === 'Expense Log' && o.del > 1));
   assert.ok(wi >= 0 && di > wi, 'the sheet gets the claim, then its removal, in that order');
   fs.rmSync(photoDir, { recursive: true, force: true });
+
+  // ---- Sales: the copy of the visit log sheet and its pages
+  const sl = require('./sales'), ss = require('./sync-sales');
+  const sc = await ss.importSales(require('./test/sales-dump.json'));
+  assert.deepStrictEqual(sc, { leads: 3, visits: 2, calls: 1 });
+  await ss.importSales(require('./test/sales-dump.json'));
+  const [[pv]] = await db.pool.query(`SELECT COUNT(*) n FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name IN ('pan','aadhaar')`, ['selftest_sales_visits']);
+  assert.strictEqual(pv.n, 0, 'no PAN or Aadhaar column');
+  const so = await sl.overview(all);
+  assert.strictEqual(so.newLeads, 3); assert.strictEqual(Number(so.v.n), 2); assert.strictEqual(Number(so.v.conv), 1); assert.strictEqual(Number(so.v.conv_value), 450000);
+  assert.strictEqual(so.due.n, 1, 'one follow-up due'); assert.strictEqual(so.lateActions, 1, 'one missed next action');
+  assert.strictEqual(so.people.find((x) => x.name === 'Vicky Kumar').visits, 1);
+  const lrows = await sl.leads({ stage: 'Open', exec: '', source: '', from: '', to: '', q: '' }); assert.strictEqual(lrows.length, 2);
+  assert.strictEqual((await sl.leads({ stage: '', exec: '', source: '', from: '', to: '', q: '91234' })).length, 1, 'mobile kept as 10 digits');
+  const vrows = await sl.visits({ status: 'Due', exec: '', from: '', to: '', q: '' }); assert.strictEqual(vrows.length, 1);
+  const suser = { name: 'T', role: '', salesRole: 'Manager', sales: true, expense: false, csrf: 'x' };
+  const shtml = [v.salesPage({ per: all, ov: so, STAGES: sl.STAGES, OPEN: sl.OPEN }), v.leadsPage({ f: { from: '', to: '', stage: '', exec: '', source: '', q: '' }, rows: await sl.leads({}), ch: await sl.choices(), STAGES: sl.STAGES, OPEN: sl.OPEN, today: ex.today() }),
+    v.visitsPage({ f: { from: '', to: '', status: '', exec: '', q: '' }, rows: await sl.visits({}), ch: await sl.choices(), today: ex.today() })].map((body) => v.layout({ tab: '/sales', title: 'T', body, user: suser, sales: true, connected: true, sync: await_sync }));
+  assert.ok(shtml.every((h) => h.includes('</html>') && !h.includes('undefined') && !h.includes('NaN')), 'sales pages');
+  assert.ok(shtml[1].includes('Ramesh &lt;b&gt;') && !shtml[0].includes('href="/expense/claims"'), 'escaped; no Expense tabs for a sales manager');
+  assert.ok(v.leadsCsv(lrows).split('\r\n').length === 4 && v.visitsCsv(vrows).includes('AV-001'));
+  for (const k of ['month', 'last', '30', 'fy']) await sl.overview(ex.period({ p: k }));
   await db.dropAll();
   console.log(`self-test passed: ${t.n} claims, ${c.advances} advances, ${c.requests} requests, ${bal.length} people`);
   process.exit(0);

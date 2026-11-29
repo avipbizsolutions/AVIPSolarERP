@@ -27,8 +27,9 @@ async function checkPin(mobile, pin) {
   }
   if (data.mustSetPin) throw new Error('Set your own PIN in the AVIP Solar Expense app first, then log in here.');
   const u = data.user || {};
-  if (!ALLOWED.includes(u.role)) throw new Error('The dashboard is for founders, managers and accounts only.');
-  return { id: String(u.id || ''), name: String(u.name || ''), role: u.role, team: String(u.team || '') };
+  const salesRole = String((u.roles && u.roles.sales) || '');
+  if (!ALLOWED.includes(u.role) && salesRole !== 'Manager') throw new Error('The dashboard is for founders, managers and accounts only.');
+  return { id: String(u.id || ''), name: String(u.name || ''), role: String(u.role || ''), team: String(u.team || ''), salesRole };
 }
 
 async function start(user) {
@@ -47,7 +48,11 @@ async function current(req) {
   const id = sidOf(req); if (!id) return null;
   const [[row]] = await pool.query(`SELECT user FROM ${T('sessions')} WHERE id = ? AND expires > UTC_TIMESTAMP()`, [id]);
   if (!row) return null;
-  return typeof row.user === 'string' ? JSON.parse(row.user) : row.user;
+  const u = typeof row.user === 'string' ? JSON.parse(row.user) : row.user;
+  // what this person may open: Expense pages for founders, managers (approvers) and accounts; Sales pages for founders and sales managers
+  u.expense = ALLOWED.includes(u.role);
+  u.sales = u.role === 'Admin' || u.salesRole === 'Manager';
+  return u;
 }
 async function end(req) {
   const id = sidOf(req); if (id) await pool.query(`DELETE FROM ${T('sessions')} WHERE id = ?`, [id]);

@@ -30,6 +30,16 @@ const TABLES = {
   gas_rows: `sheet VARCHAR(80) NOT NULL, row_no INT NOT NULL, cells JSON NOT NULL, PRIMARY KEY (sheet, row_no)`,
   mirror_outbox: `seq BIGINT AUTO_INCREMENT PRIMARY KEY, ops JSON NOT NULL, sent TINYINT NOT NULL DEFAULT 0, at DATETIME NOT NULL, KEY (sent, seq)`,
   settings: `k VARCHAR(60) PRIMARY KEY, v TEXT`,
+  // Sales app: a readable copy of the visit log sheet (PAN and Aadhaar digits are never copied)
+  sales_leads: `lead_id VARCHAR(60) PRIMARY KEY, sheet_row INT, created DATETIME NULL, customer VARCHAR(160), mobile VARCHAR(20), area VARCHAR(200), monthly_bill VARCHAR(40),
+    source VARCHAR(80), referred_by VARCHAR(160), type VARCHAR(60), finance VARCHAR(60), notes TEXT, stage VARCHAR(40), lost_reason VARCHAR(200), executive VARCHAR(120), exec_mobile VARCHAR(20),
+    next_action VARCHAR(200), next_action_at DATETIME NULL, visit_at DATETIME NULL, visit_no VARCHAR(60), updated DATETIME NULL, created_by VARCHAR(120), KEY (stage), KEY (executive), KEY (created)`,
+  sales_visits: `visit_no VARCHAR(60) PRIMARY KEY, sheet_row INT, received DATETIME NULL, visit_date DATE NULL, executive VARCHAR(120), exec_mobile VARCHAR(20), customer VARCHAR(160), whatsapp VARCHAR(20),
+    address TEXT, district VARCHAR(120), funding VARCHAR(60), system_type VARCHAR(60), system_name VARCHAR(200), kwp DECIMAL(8,2) NULL, list_price DECIMAL(12,2) NULL, discount DECIMAL(12,2) NULL, final_price DECIMAL(12,2) NULL,
+    lead_status VARCHAR(40), next_followup DATE NULL, followup_note TEXT, calls INT NULL, last_call TEXT, has_quote TINYINT NOT NULL DEFAULT 0, has_report TINYINT NOT NULL DEFAULT 0, site_notes TEXT,
+    KEY (visit_date), KEY (executive), KEY (lead_status)`,
+  sales_followups: `id BIGINT AUTO_INCREMENT PRIMARY KEY, received DATETIME NULL, call_time VARCHAR(60), visit_no VARCHAR(60), executive VARCHAR(120), customer VARCHAR(160), result VARCHAR(120), note TEXT,
+    next_followup DATE NULL, lead_status VARCHAR(40), KEY (visit_no), KEY (received)`,
 };
 
 async function migrate() {
