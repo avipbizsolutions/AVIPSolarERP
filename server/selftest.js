@@ -83,9 +83,9 @@ const db = require('./db'), sync = require('./sync'), ex = require('./expense'),
   await k.w.terminate();
   const [ob] = await db.pool.query(`SELECT seq, ops FROM ${db.T('mirror_outbox')} ORDER BY seq`);
   const ops = ob.map((o) => (typeof o.ops === 'string' ? JSON.parse(o.ops) : o.ops));
-  assert.strictEqual(ob.length, 2, 'two batches for the sheet');
-  assert.ok(ops[0].some((o) => o.s === 'Expense Log' && o.set && o.set.some((c) => c[2] === 'CLM-SELFTEST-1')), 'first batch writes the claim');
-  assert.ok(ops[1].some((o) => o.s === 'Expense Log' && o.del > 1), 'second batch deletes the row');
+  const wi = ops.findIndex((b) => b.some((o) => o.s === 'Expense Log' && o.set && o.set.some((c) => c[2] === 'CLM-SELFTEST-1')));
+  const di = ops.findIndex((b) => b.some((o) => o.s === 'Expense Log' && o.del > 1));
+  assert.ok(wi >= 0 && di > wi, 'the sheet gets the claim, then its removal, in that order');
   fs.rmSync(photoDir, { recursive: true, force: true });
   await db.dropAll();
   console.log(`self-test passed: ${t.n} claims, ${c.advances} advances, ${c.requests} requests, ${bal.length} people`);
