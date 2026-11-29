@@ -3,6 +3,7 @@
 // through the Expense office script). The PIN is never stored here; only a random session id is.
 const crypto = require('crypto');
 const { pool, T } = require('./db');
+const bridge = require('./gas/bridge');
 
 const ALLOWED = ['Admin', 'Approver', 'Accounts'];
 const HOURS = 12;
@@ -17,15 +18,13 @@ function tooMany(ip) {
 }
 
 async function checkPin(mobile, pin) {
-  const url = process.env.EXPENSE_ENDPOINT, key = process.env.EXPENSE_APP_KEY;
-  if (!url || !key) throw new Error('Login is not connected yet. Please tell the office.');
   let data;
-  try {
-    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow',
-      body: JSON.stringify({ key, kind: 'login', v: 999999, mobile, pin, appVersion: 'erp-web' }), signal: AbortSignal.timeout(45000) });
-    data = JSON.parse(await res.text());
-  } catch (_) { throw new Error('The login service did not answer. Try again in a minute.'); }
-  if (!data.ok) throw new Error(String(data.error || 'Login failed.').slice(0, 200));
+  try { data = (await bridge.ask('erpAuth', { authKind: 'login', body: { mobile, pin, appVersion: 'erp-web' } }, 45000)).auth; }
+  catch (e) {
+    // the login service's own words (wrong PIN, locked, not registered) are shown as they are
+    if (/PIN|mobile|login|access|Locked|registered/i.test(e.message) && !/not set up|did not answer/.test(e.message)) throw new Error(String(e.message).slice(0, 200));
+    throw new Error('The login service did not answer. Try again in a minute.');
+  }
   if (data.mustSetPin) throw new Error('Set your own PIN in the AVIP Solar Expense app first, then log in here.');
   const u = data.user || {};
   if (!ALLOWED.includes(u.role)) throw new Error('The dashboard is for founders, managers and accounts only.');

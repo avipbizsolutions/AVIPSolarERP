@@ -90,4 +90,4 @@ async function lastSync(source) {
   return { good: good || null, last: last || null };
 }
 
-module.exports = { importExpense, pullExpense, lastSync };
+module.exports = { importExpense, pullExpense, lastSync, log };

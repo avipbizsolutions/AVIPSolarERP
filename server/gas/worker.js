@@ -1,0 +1,105 @@
+'use strict';
+// One worker runs the Expense office script. Requests are handled one at a time (that is the lock),
+// against the sheet held in memory; every change is saved to MySQL before the phone gets its answer.
+process.env.TZ = 'Asia/Kolkata';
+const { parentPort, workerData } = require('worker_threads');
+const path = require('path');
+const rt = require('./runtime');
+const bridge = require('./bridge');
+const { pool, T } = require('../db');
+
+const DIR = workerData.scriptDir;
+let sheets = {}, ctx = null, journal = [];
+const photos = rt.photoStore(workerData.photoDir, (id) => bridge.askSync(rt.httpSync, 'erpPhoto', { id }));
+
+async function loadAll() {
+  const [rows] = await pool.query(`SELECT sheet, row_no, cells FROM ${T('gas_rows')} ORDER BY sheet, row_no`);
+  sheets = {};
+  for (const r of rows) {
+    const sh = sheets[r.sheet] || (sheets[r.sheet] = new rt.Sheet(r.sheet));
+    while (sh.data.length < r.row_no - 1) sh.data.push([]);
+    sh.data.push(rt.decodeRow(typeof r.cells === 'string' ? JSON.parse(r.cells) : r.cells));
+  }
+  journal = [];
+  ctx = rt.makeContext(sheets, { props: {}, photos, http: rt.httpSync, journal });
+  rt.load(ctx, path.join(DIR, 'AuthClient.gs'));
+  rt.load(ctx, path.join(DIR, 'Code.gs'));
+  // the login service is asked through the office script on Google, which holds its key
+  ctx.authCall_ = (app, kind, body) => {
+    for (let attempt = 0; ; attempt++) {
+      try { return bridge.askSync(rt.httpSync, 'erpAuth', { authKind: kind, body: body || {} }).auth; }
+      catch (e) { if (attempt === 1 || !/Request failed|did not answer/.test(e.message)) throw e; }
+    }
+  };
+  if (workerData.testUser) { // self-test only: no real login service
+    const u = workerData.testUser;
+    ctx.authCall_ = (app, kind) => (kind === 'users' ? { users: [u] } : kind === 'verify' ? { user: u, mustSetPin: false } : (() => { throw new Error('not in self-test'); })());
+  }
+  return Object.keys(sheets).length;
+}
+
+/** Changes of one request → one mirror batch: neighbouring cell writes of a tab are grouped, deletes keep their place. */
+function batchOf(list) {
+  const ops = [];
+  for (const j of list) {
+    const last = ops[ops.length - 1];
+    if (j.del) ops.push({ s: j.s, del: j.del });
+    else if (last && last.set && last.s === j.s) last.set.push(j.set);
+    else ops.push({ s: j.s, set: [j.set] });
+  }
+  return ops;
+}
+
+async function save() {
+  const list = journal.splice(0, journal.length);
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    for (const sh of Object.values(sheets)) {
+      if (sh.reshapedFrom) { // a row was removed: rows below it moved up
+        await conn.query(`DELETE FROM ${T('gas_rows')} WHERE sheet = ? AND row_no >= ?`, [sh.name, sh.reshapedFrom]);
+        for (let r = sh.reshapedFrom; r <= sh.data.length; r++) sh.dirty.add(r);
+      }
+      const rows = [...sh.dirty].filter((r) => r <= sh.data.length).map((r) => [sh.name, r, JSON.stringify(rt.encodeRow(sh.data[r - 1]))]);
+      for (let i = 0; i < rows.length; i += 200) {
+        await conn.query(`INSERT INTO ${T('gas_rows')} (sheet, row_no, cells) VALUES ? ON DUPLICATE KEY UPDATE cells = VALUES(cells)`, [rows.slice(i, i + 200)]);
+      }
+    }
+    if (list.length) await conn.query(`INSERT INTO ${T('mirror_outbox')} (ops, at) VALUES (?, UTC_TIMESTAMP())`, [JSON.stringify(batchOf(list))]);
+    await conn.commit();
+    for (const sh of Object.values(sheets)) { sh.dirty.clear(); sh.reshapedFrom = 0; }
+  } catch (e) { await conn.rollback(); throw e; } finally { conn.release(); }
+  return list.length;
+}
+const changed = () => journal.length > 0 || Object.values(sheets).some((sh) => sh.dirty.size || sh.reshapedFrom);
+
+async function handle(m) {
+  if (m.type === 'load') return { sheets: await loadAll() };
+  if (!ctx) throw new Error('not loaded');
+  if (m.type === 'export') {
+    let people = [];
+    try { people = ctx.authUsers_('expense').map((p) => ({ id: p.id, name: p.name, team: p.team, role: p.role })); } catch (_) {}
+    return rt.exportOf(sheets, people);
+  }
+  if (m.type === 'post') {
+    let text;
+    try { text = ctx.doPost({ postData: { contents: m.body } }).text; }
+    catch (e) { text = JSON.stringify({ ok: false, error: 'Something went wrong. Try again.' }); }
+    let wrote = false;
+    if (changed()) {
+      try { wrote = (await save()) > 0 || true; }
+      catch (e) { // nothing may be answered as done unless it is saved: go back to what the database holds
+        console.error('save failed:', e.message);
+        try { await loadAll(); } catch (_) { ctx = null; }
+        return { text: JSON.stringify({ ok: false, error: 'The office server could not save this. Try again in a minute.' }), wrote: false };
+      }
+    }
+    return { text, wrote };
+  }
+  throw new Error('unknown message');
+}
+
+let chain = Promise.resolve();
+parentPort.on('message', (m) => {
+  chain = chain.then(() => handle(m)).then((result) => parentPort.postMessage({ id: m.id, result }), (e) => parentPort.postMessage({ id: m.id, error: String((e && e.message) || e) }));
+});

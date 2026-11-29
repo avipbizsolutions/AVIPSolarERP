@@ -26,6 +26,10 @@ const TABLES = {
     approved_on DATETIME NULL, remarks TEXT, paid_on DATETIME NULL, paid_by VARCHAR(120), pay_ref VARCHAR(120), adv_id VARCHAR(90), raw JSON, KEY (member)`,
   sync_log: `id BIGINT AUTO_INCREMENT PRIMARY KEY, source VARCHAR(40) NOT NULL, at DATETIME NOT NULL, ok TINYINT NOT NULL, row_count INT NOT NULL DEFAULT 0, message VARCHAR(500), KEY (source, id)`,
   sessions: `id CHAR(64) PRIMARY KEY, user JSON NOT NULL, expires DATETIME NOT NULL, KEY (expires)`,
+  // Stage 2: the Expense office script runs on this server; its "sheet" lives here, row by row
+  gas_rows: `sheet VARCHAR(80) NOT NULL, row_no INT NOT NULL, cells JSON NOT NULL, PRIMARY KEY (sheet, row_no)`,
+  mirror_outbox: `seq BIGINT AUTO_INCREMENT PRIMARY KEY, ops JSON NOT NULL, sent TINYINT NOT NULL DEFAULT 0, at DATETIME NOT NULL, KEY (sent, seq)`,
+  settings: `k VARCHAR(60) PRIMARY KEY, v TEXT`,
 };
 
 async function migrate() {
@@ -39,4 +43,10 @@ async function dropAll() { // self-test only: refuses to touch the real tables
 }
 async function all(name, order) { const [rows] = await pool.query(`SELECT * FROM ${T(name)}` + (order ? ' ORDER BY ' + order : '')); return rows; }
 
-module.exports = { pool, T, migrate, dropAll, all, TABLES };
+async function setting(k, v) {
+  if (v === undefined) { const [[r]] = await pool.query(`SELECT v FROM ${T('settings')} WHERE k = ?`, [k]); return r ? r.v : null; }
+  await pool.query(`INSERT INTO ${T('settings')} (k, v) VALUES (?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v)`, [k, String(v)]);
+  return v;
+}
+
+module.exports = { pool, T, migrate, dropAll, all, setting, TABLES };

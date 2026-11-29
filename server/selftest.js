@@ -3,7 +3,7 @@
 // throw-away tables (selftest_…), checks the numbers and builds every page. The real tables are not touched.
 process.env.TABLE_PREFIX = 'selftest_';
 const fs = require('fs'), path = require('path'), assert = require('assert');
-for (const line of fs.readFileSync(path.join(__dirname, '.env'), 'utf8').split('\n')) { const m = line.match(/^([A-Z_]+)=(.*)$/); if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2]; }
+require('./env');
 const db = require('./db'), sync = require('./sync'), ex = require('./expense'), v = require('./views');
 
 (async () => {
@@ -50,6 +50,43 @@ const db = require('./db'), sync = require('./sync'), ex = require('./expense'),
   assert.ok(!html[1].includes('value="<b>"'), 'escaping');
   assert.ok(v.csv(rows).split('\r\n').length === rows.length + 2, 'csv');
   for (const k of ['month', 'last', '30', 'fy']) { const p = ex.period({ p: k }); assert.ok(p.from <= p.to); await ex.overview(p); }
+
+  // ---- Stage 2: the office script in its worker, saving to the database
+  const { Worker } = require('worker_threads');
+  const dump = require('./test/expense-dump.json');
+  const gr = []; for (const sh of dump.sheets) sh.rows.forEach((r, i) => gr.push([sh.name, i + 1, JSON.stringify(r)]));
+  await db.pool.query(`INSERT INTO ${db.T('gas_rows')} (sheet, row_no, cells) VALUES ?`, [gr]);
+  const photoDir = require('os').tmpdir() + '/erp-selftest-photos-' + process.pid;
+  const testUser = { id: 'AVIP005', name: 'Vicky Kumar', mobile: '8102915898', team: 'Sales', designation: '', role: 'Member', roles: { expense: 'Member' } };
+  const mk = () => { const w = new Worker(path.join(__dirname, 'gas/worker.js'), { workerData: { scriptDir: path.join(__dirname, 'gas/expense'), photoDir, testUser } }); let n = 0; const wait = new Map();
+    w.on('message', (m) => { const f = wait.get(m.id); wait.delete(m.id); m.error ? f[1](new Error(m.error)) : f[0](m.result); });
+    return { w, send: (m) => new Promise((res, rej) => { const id = ++n; wait.set(id, [res, rej]); w.postMessage(Object.assign({ id }, m)); }) }; };
+  const KEY = (fs.readFileSync(path.join(__dirname, 'gas/expense/Code.gs'), 'utf8').match(/const SHARED_KEY = '([^']+)'/) || [])[1];
+  let k = mk();
+  const ask = async (kind, body) => { const r = await k.send({ type: 'post', body: JSON.stringify(Object.assign({ key: KEY, kind, token: 't', v: 999999 }, body)) }); return Object.assign(JSON.parse(r.text), { _wrote: r.wrote }); };
+  assert.strictEqual((await k.send({ type: 'load' })).sheets, dump.sheets.length, 'sheets loaded');
+  const e1 = await k.send({ type: 'export' });
+  const h = await ask('home', {}); assert.ok(h.ok, 'home: ' + h.error);
+  const day = ex.today(), jpg = Buffer.from('a small test photo').toString('base64');
+  const s1 = await ask('submitClaim', { claim: { id: 'CLM-SELFTEST-1', date: day, category: 'Site Labour', description: 'Self-test', amount: 120, paidBy: 'Self', paymentMode: 'UPI', site: 'Test' }, photo: { mime: 'image/jpeg', data: jpg } });
+  assert.ok(s1.ok && s1._wrote, 'submit: ' + s1.error);
+  const e2 = await k.send({ type: 'export' });
+  assert.strictEqual(e2.claims.rows.length, e1.claims.rows.length + 1, 'one more claim');
+  const ph = await ask('billPhoto', { claimId: 'CLM-SELFTEST-1' }); assert.ok(ph.ok && ph.data === jpg, 'photo comes back: ' + ph.error);
+  assert.strictEqual(fs.readdirSync(photoDir).filter((f) => f.endsWith('.json')).length, 1, 'photo on disk');
+  // a fresh worker sees what was saved
+  await k.w.terminate(); k = mk(); await k.send({ type: 'load' });
+  assert.deepStrictEqual((await k.send({ type: 'export' })).claims, e2.claims, 'saved and loaded again');
+  const dl = await ask('deleteClaim', { claimId: 'CLM-SELFTEST-1' }); assert.ok(dl.ok, 'delete: ' + dl.error);
+  await k.w.terminate(); k = mk(); await k.send({ type: 'load' });
+  assert.deepStrictEqual((await k.send({ type: 'export' })).claims, e1.claims, 'after delete: as before');
+  await k.w.terminate();
+  const [ob] = await db.pool.query(`SELECT seq, ops FROM ${db.T('mirror_outbox')} ORDER BY seq`);
+  const ops = ob.map((o) => (typeof o.ops === 'string' ? JSON.parse(o.ops) : o.ops));
+  assert.strictEqual(ob.length, 2, 'two batches for the sheet');
+  assert.ok(ops[0].some((o) => o.s === 'Expense Log' && o.set && o.set.some((c) => c[2] === 'CLM-SELFTEST-1')), 'first batch writes the claim');
+  assert.ok(ops[1].some((o) => o.s === 'Expense Log' && o.del > 1), 'second batch deletes the row');
+  fs.rmSync(photoDir, { recursive: true, force: true });
   await db.dropAll();
   console.log(`self-test passed: ${t.n} claims, ${c.advances} advances, ${c.requests} requests, ${bal.length} people`);
   process.exit(0);

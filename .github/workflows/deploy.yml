@@ -7,6 +7,12 @@ on:
     branches: [main]
     paths: ["server/**", ".github/workflows/deploy.yml"]
   workflow_dispatch:
+    inputs:
+      action:
+        description: "deploy = only update the server. The other two move the Expense data and are done on an agreed day."
+        type: choice
+        default: deploy
+        options: [deploy, move-expense-to-server, move-expense-back-to-sheet]
 
 concurrency:
   group: deploy
@@ -26,11 +32,12 @@ jobs:
       DB_USER: ${{ secrets.ERP_DB_USER }}
       DB_PASSWORD: ${{ secrets.ERP_DB_PASSWORD }}
       EXP_SYNC: ${{ secrets.EXPENSE_SYNC_KEY }}
+      ACTION: ${{ inputs.action || 'deploy' }}
       SITE: erp.avipsolar.in
     steps:
       - uses: actions/checkout@v4
       - name: Syntax check
-        run: for f in server/*.js; do node --check "$f"; done
+        run: for f in server/*.js server/gas/*.js; do node --check "$f"; done
       - name: Expense app address
         run: |
           # the Expense office script's address and app key are public in the Expense repository; the sync key is a secret
@@ -39,6 +46,11 @@ jobs:
           AK=$(curl -fsSL "$B/apps-script/Code.gs" | sed -n "s/^const SHARED_KEY = '\([^']*\)';.*/\1/p" | head -1)
           [ -n "$EP" ] && [ -n "$AK" ] || { echo "::error::Could not read the Expense app address."; exit 1; }
           echo "EXP_EP=$EP" >> "$GITHUB_ENV"; echo "EXP_AK=$AK" >> "$GITHUB_ENV"
+          # the Expense office script itself: after the move the same code runs on this server
+          mkdir -p server/gas/expense
+          curl -fsSL "$B/apps-script/Code.gs" -o server/gas/expense/Code.gs
+          curl -fsSL "$B/apps-script/AuthClient.gs" -o server/gas/expense/AuthClient.gs
+          grep -q 'function erpBridge_' server/gas/expense/Code.gs && grep -q 'function authUser_' server/gas/expense/AuthClient.gs
       - name: Send and restart
         run: |
           mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/k && chmod 600 ~/.ssh/k
@@ -49,7 +61,7 @@ jobs:
           rsync -az --delete --exclude node_modules --exclude .env -e "$SSH" server/ "$USER_NAME@$HOST:$APP/"
           {
             EXP_SYNC=$(printf '%s' "$EXP_SYNC" | tr -d '[:space:]')
-            printf 'export DBP=%q DBN=%q DBU=%q SITE=%q VER=%q EEP=%q EAK=%q ESK=%q\n' "$DB_PASSWORD" "$DB_NAME" "$DB_USER" "$SITE" "${GITHUB_SHA::7}" "$EXP_EP" "$EXP_AK" "$EXP_SYNC"
+            printf 'export DBP=%q DBN=%q DBU=%q SITE=%q VER=%q EEP=%q EAK=%q ESK=%q ACTION=%q\n' "$DB_PASSWORD" "$DB_NAME" "$DB_USER" "$SITE" "${GITHUB_SHA::7}" "$EXP_EP" "$EXP_AK" "$EXP_SYNC" "$ACTION"
             cat <<'REMOTE'
           set -e
           export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" >/dev/null 2>&1
@@ -71,7 +83,13 @@ jobs:
           umask 077
           printf 'PORT=%s\nDB_NAME=%s\nDB_USER=%s\nDB_PASSWORD=%s\nAPP_VERSION=%s\nEXPENSE_ENDPOINT=%s\nEXPENSE_APP_KEY=%s\nEXPENSE_SYNC_KEY=%s\n' "$PORT" "$DBN" "$DBU" "$DBP" "$VER" "$EEP" "$EAK" "$ESK" > .env
           [ -n "$ESK" ] && echo "expense sync key: set" || echo "::warning::EXPENSE_SYNC_KEY is not set: the dashboard will open but stay empty."
+          mkdir -p "$HOME/erp-data/expense-photos"
           node selftest.js
+          node rehearse.js || true
+          case "$ACTION" in
+            move-expense-to-server) node cutover.js on ;;
+            move-expense-back-to-sheet) node cutover.js off ;;
+          esac
           "$PM2" delete avip-erp >/dev/null 2>&1 || true
           "$PM2" start index.js --name avip-erp --time >/dev/null
           "$PM2" save >/dev/null
@@ -89,6 +107,11 @@ jobs:
           code=$(curl -s -m 15 -o /tmp/h -w '%{http_code}' "https://$SITE/health" || true)
           echo "https://$SITE/health -> $code $(cat /tmp/h 2>/dev/null)"
           [ "$code" = "200" ] || { echo "::error::The public address did not answer correctly."; exit 1; }
+          # a claim with photos is a large message: the web server in front must let it through
+          head -c 9000000 /dev/zero | tr '\0' 'a' > /tmp/big
+          big=$(curl -s -m 60 -o /tmp/b -w '%{http_code}' -H 'Content-Type: text/plain' --data-binary @/tmp/big "https://$SITE/api/expense" || true)
+          echo "9 MB message -> $big $(head -c 120 /tmp/b 2>/dev/null)"
+          [ "$big" = "200" ] || echo "::warning::Large messages are refused ($big): the web server's upload limit must be raised before the move."
       - name: Remove the key
         if: always()
         run: rm -f ~/.ssh/k

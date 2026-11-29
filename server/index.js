@@ -1,22 +1,17 @@
 'use strict';
+process.env.TZ = 'Asia/Kolkata'; // the office script works in India time
 // AVIP Solar ERP server. Stage 1: a read-only copy of the Expense app's data with a web dashboard.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-// settings come from .env beside this file (written by the deploy; never in the repository)
-const envFile = path.join(__dirname, '.env');
-if (fs.existsSync(envFile)) {
-  for (const line of fs.readFileSync(envFile, 'utf8').split('\n')) {
-    const m = line.match(/^([A-Z_]+)=(.*)$/);
-    if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2];
-  }
-}
+require('./env');
 const db = require('./db');
 const sync = require('./sync');
 const auth = require('./auth');
 const ex = require('./expense');
 const v = require('./views');
+const gas = require('./gas');
 
 const PORT = Number(process.env.PORT) || 3210;
 const VERSION = process.env.APP_VERSION || 'dev';
@@ -29,6 +24,11 @@ async function health() {
   try {
     await db.pool.query('select 1'); out.database = true;
     if (ready && connected()) { const s = await sync.lastSync('expense'); out.expense = s.last ? (s.last.ok ? 'ok ' : 'failed ') + s.last.at : 'waiting'; }
+    if (ready) {
+      out.expenseMaster = gas.isMaster() ? (gas.isLoaded() ? 'server' : 'server, not loaded') : 'sheet';
+      try { out.photos = JSON.parse((await db.setting('photos_state')) || 'null'); } catch (_) {}
+      if (gas.isMaster()) { out.sheetCopy = await gas.mirrorState(); if (!gas.isLoaded()) out.ok = false; }
+    }
   } catch (_) { out.ok = false; }
   return out;
 }
@@ -47,6 +47,14 @@ function form(req) {
     req.on('error', reject);
   });
 }
+function raw(req, max) {
+  return new Promise((resolve, reject) => {
+    const parts = []; let n = 0;
+    req.on('data', (c) => { n += c.length; if (n > max) { reject(new Error('too large')); req.destroy(); } else parts.push(c); });
+    req.on('end', () => resolve(Buffer.concat(parts).toString('utf8')));
+    req.on('error', reject);
+  });
+}
 // a form may only be posted from our own pages
 const sameSite = (req) => { const o = req.headers.origin; if (!o) return true; try { return new URL(o).host === req.headers.host; } catch (_) { return false; } };
 const clip = (s, n) => String(s || '').trim().slice(0, n);
@@ -59,6 +67,14 @@ http.createServer(async (req, res) => {
     if (p === '/health') { const h = await health(); return send(res, h.ok ? 200 : 503, JSON.stringify(h), 'application/json'); }
     if (p === '/robots.txt') return send(res, 200, 'User-agent: *\nDisallow: /\n', 'text/plain');
     if (!ready) return send(res, 503, 'Starting. Try again in a minute.', 'text/plain');
+
+    // the Expense app talks to this address after the move (same messages as it sent to the Google script)
+    if (p === '/api/expense') {
+      if (req.method !== 'POST') return send(res, 200, JSON.stringify({ ok: true, app: 'AVIP Solar Expense' }), 'application/json');
+      let body;
+      try { body = await raw(req, 40 * 1024 * 1024); } catch (_) { return send(res, 413, JSON.stringify({ ok: false, error: 'Too large. Send fewer or smaller photos.' }), 'application/json'); }
+      return send(res, 200, await gas.post(body), 'application/json');
+    }
 
     if (p === '/login' && req.method === 'POST') {
       if (!sameSite(req)) return send(res, 403, 'Not allowed', 'text/plain');
@@ -81,7 +97,20 @@ http.createServer(async (req, res) => {
 
     const limited = user.role === 'Approver'; // managers do not see founders' advances
     const hideFounders = (list) => (limited ? list.map((r) => (r.role === 'Admin' ? Object.assign(r, { hidden: true, given: 0, adjusted: 0, balance: 0, advPending: 0 }) : r)) : list);
-    const page = async (tab, title, body) => send(res, 200, v.layout({ tab, title, body, user, connected: connected(), sync: await sync.lastSync('expense') }));
+    const page = async (tab, title, body) => send(res, 200, v.layout({ tab, title, body, user, connected: connected(), sync: await sync.lastSync('expense'),
+      live: gas.isMaster(), mirror: gas.isMaster() ? await gas.mirrorState() : null }));
+
+    // a bill or odometer photo of a claim (copied to this server; old ones arrive from Google Drive over time)
+    if (p === '/expense/photo') {
+      const [[c]] = await db.pool.query(`SELECT raw FROM ${db.T('exp_claims')} WHERE claim_id = ?`, [clip(q.claim, 90)]);
+      const o = c ? (typeof c.raw === 'string' ? JSON.parse(c.raw) : c.raw) : null;
+      const col = q.which === 'odoStart' ? 'Start Odometer Photo' : q.which === 'odoEnd' ? 'End Odometer Photo' : 'Bill Photo Link';
+      const id = o ? gas.idsIn(o[col])[Math.max(0, Number(q.i) || 0)] : null;
+      if (!id) return send(res, 404, 'No such photo.', 'text/plain');
+      if (!gas.photos.has(id)) return send(res, 404, 'This photo has not been copied from Google Drive yet. Try again later, or open it in the Expense app.', 'text/plain; charset=utf-8');
+      const mime = String(gas.photos.meta(id).mime || 'image/jpeg');
+      return send(res, 200, fs.readFileSync(gas.photos.file(id)), /^image\/(jpeg|png|webp)$/.test(mime) ? mime : 'application/octet-stream', { 'Cache-Control': 'private, max-age=3600' });
+    }
     const per = ex.period(q);
     const f = { member: clip(q.member, 120), status: clip(q.status, 40), category: clip(q.category, 120), paidBy: clip(q.paidBy, 40), q: clip(q.q, 80) };
 
@@ -111,6 +140,7 @@ http.createServer(async (req, res) => {
   }
   if (!ready) return;
   let busy = false;
-  const pull = async () => { if (busy) return; busy = true; try { const r = await sync.pullExpense(); if (r.connected && !r.ok) console.error('expense copy failed:', r.error); } finally { busy = false; } };
-  pull(); setInterval(pull, 5 * 60000);
+  gas.boot();
+  const pull = async () => { if (busy || gas.isMaster()) return; busy = true; try { const r = await sync.pullExpense(); if (r.connected && !r.ok) console.error('expense copy failed:', r.error); } finally { busy = false; } };
+  setTimeout(pull, 4000); setInterval(pull, 5 * 60000);
 })();
