@@ -56,6 +56,7 @@ jobs:
           mkdir -p server/gas/sales
           for f in Code.gs AuthClient.gs ErpBridge.gs; do curl -fsSL "$S/apps-script/$f" -o "server/gas/sales/$f"; done
           grep -q 'function erpBridge_' server/gas/sales/ErpBridge.gs && grep -q 'function saveVisit' server/gas/sales/Code.gs
+          echo "office scripts fetched: expense $(sha1sum < server/gas/expense/Code.gs | cut -c1-8), sales $(sha1sum < server/gas/sales/Code.gs | cut -c1-8)"
           # the Expense office script itself: after the move the same code runs on this server
           mkdir -p server/gas/expense
           curl -fsSL "$B/apps-script/Code.gs" -o server/gas/expense/Code.gs
