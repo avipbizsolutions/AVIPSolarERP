@@ -39,7 +39,7 @@ function layout(o) {
   if (o.live && o.mirror && (o.mirror.error || o.mirror.waiting > 20)) note += `<div class="note">The copy into the Google Sheet is behind (${o.mirror.waiting} change(s) waiting${o.mirror.error ? ': ' + esc(o.mirror.error) : ''}). Nothing is lost: the figures here are right and the sheet catches up by itself.</div>`;
   const foot = o.live ? (s.good ? `Live data from the ${o.sales ? 'Sales' : 'Expense'} app · updated ${esc(String(s.good.at).slice(11, 16))} on ${esc(dmy(s.good.at))} · ${esc(s.good.message)}` : '')
     : s.good ? `Copied from the ${src} at ${esc(String(s.good.at).slice(11, 16))} on ${esc(dmy(s.good.at))} · ${esc(s.good.message)} · refreshed every 5 minutes · read-only` : '';
-  const role = o.user.role === 'Admin' ? 'Founder' : o.user.role === 'Approver' ? 'Manager' : o.user.role === 'Accounts' ? 'Accounts' : 'Sales manager';
+  const role = o.user.role === 'Admin' || o.user.salesRole === 'Founder' ? 'Founder' : o.user.role === 'Approver' ? 'Manager' : o.user.role === 'Accounts' ? 'Accounts' : 'Sales manager';
   return `${head(o.title)}<body><header><b>AVIP Solar ERP</b><nav>${tabs.map(([h, t]) => `<a href="${h}" class="${o.tab === h ? 'on' : ''}">${t}</a>`).join('')}</nav>
 <span class="who">${esc(o.user.name)} · ${role} · <form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf" value="${esc(o.user.csrf)}"><button style="background:none;border:0;color:#fff;text-decoration:underline;padding:0">Log out</button></form></span></header>
 <main>${note}${o.body}<p class="sub" style="margin-top:26px">${foot}</p></main></body></html>`;
@@ -161,12 +161,29 @@ function visitsPage(d) {
 <form class="f" method="get" action="/sales/visits"><label>Visit from<input type="date" name="from" value="${esc(f.from)}"></label><label>To<input type="date" name="to" value="${esc(f.to)}"></label>
 <label>Status${selBox('status', ['Open', 'Converted', 'Lost', 'Due'], f.status, 'Any')}</label><label>Executive${selBox('exec', d.ch.execs, f.exec, 'Everyone')}</label>
 <label>Search<input name="q" value="${esc(f.q)}" placeholder="name, mobile, place"></label><button>Show</button><a class="btn o" href="/sales/visits.csv?${qs(f)}">Download CSV</a></form>
-<div class="tw"><table><thead><tr><th>Visit</th><th>Customer</th><th>Place</th><th>System</th><th class="n">Final price</th><th>Status</th><th>Executive</th><th>Next follow-up</th><th>Papers</th></tr></thead><tbody>
+${d.removed ? `<div class="note">Visit ${esc(d.removed)} was removed. It is listed in the "Deleted Visits" tab of the visit log sheet.</div>` : ''}
+<div class="tw"><table><thead><tr><th>Visit</th><th>Customer</th><th>Place</th><th>System</th><th class="n">Final price</th><th>Status</th><th>Executive</th><th>Next follow-up</th><th>Papers</th>${d.admin ? '<th></th>' : ''}</tr></thead><tbody>
 ${d.rows.map((r) => `<tr><td style="white-space:nowrap">${esc(dmy(r.visit_date))}<br><span class="mut">${esc(r.visit_no)}</span></td><td>${esc(r.customer)}<br><span class="mut">${esc(r.whatsapp)}</span></td><td>${esc(r.district)}<br><span class="mut">${esc(String(r.address || '').slice(0, 80))}</span></td>
 <td>${esc(r.system_name)}<br><span class="mut">${r.kwp === null ? '' : r.kwp + ' kWp · '}${esc(r.system_type)}${r.funding ? ' · ' + esc(r.funding) : ''}</span></td><td class="n">${r.final_price === null ? '' : inr(r.final_price)}${Number(r.discount) ? '<br><span class="mut">disc. ' + inr(r.discount) + '</span>' : ''}</td>
 <td><span class="tag ${esc(r.lead_status)}">${esc(r.lead_status)}</span></td><td>${esc(r.executive)}</td><td>${r.next_followup ? `<span class="${r.lead_status === 'Open' && r.next_followup <= d.today ? 'late' : ''}">${esc(dmy(r.next_followup))}</span>` : ''}${r.followup_note ? '<br><span class="mut">' + esc(String(r.followup_note).slice(0, 100)) + '</span>' : ''}${r.calls ? '<br><span class="mut">' + r.calls + ' call(s)</span>' : ''}</td>
-<td>${r.has_quote ? 'Quotation' : ''}${r.has_quote && r.has_report ? ' · ' : ''}${r.has_report ? 'Report' : ''}</td></tr>`).join('') || '<tr><td colspan="9" class="mut">No visits match.</td></tr>'}
+<td>${r.has_quote ? 'Quotation' : ''}${r.has_quote && r.has_report ? ' · ' : ''}${r.has_report ? 'Report' : ''}</td>${d.admin ? `<td><a href="/sales/visits/delete?${qs({ no: r.visit_no })}" style="color:var(--bad)">Remove</a></td>` : ''}</tr>`).join('') || '<tr><td colspan="10" class="mut">No visits match.</td></tr>'}
 </tbody></table></div>`;
+}
+
+function deleteVisitPage(d) {
+  const r = d.row;
+  return `<h1>Remove this visit?</h1><p class="sub">For trial or wrong entries. This cannot be undone from here.</p>
+<div class="tw"><table><tbody>
+<tr><th>Visit</th><td>${esc(r.visit_no)} · ${esc(dmy(r.visit_date))}</td></tr>
+<tr><th>Customer</th><td>${esc(r.customer)} · ${esc(r.whatsapp)}</td></tr>
+<tr><th>Place</th><td>${esc(r.district)} · ${esc(String(r.address || '').slice(0, 120))}</td></tr>
+<tr><th>System</th><td>${esc(r.system_name)}${r.final_price === null ? '' : ' · ' + inr(r.final_price)}</td></tr>
+<tr><th>Status</th><td>${esc(r.lead_status)}</td></tr>
+<tr><th>Sales executive</th><td>${esc(r.executive)}</td></tr></tbody></table></div>
+<div class="note" style="margin-top:14px"><b>What happens:</b> the visit${d.calls ? ' and its ' + d.calls + ' follow-up call(s)' : ''} are removed from the Sales app, this dashboard and the visit log sheet. A line is kept in the sheet's "Deleted Visits" tab with your name.
+If the executive's phone still holds this visit and sends it again, it is ignored. Its quotation and report files are kept. A site already created from it in the Installation app is not removed.</div>
+<form method="post" action="/sales/visits/delete" style="display:flex;gap:10px"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><input type="hidden" name="no" value="${esc(r.visit_no)}">
+<button style="background:var(--bad);border-color:var(--bad)">Remove permanently</button><a class="btn o" href="/sales/visits">Cancel</a></form>`;
 }
 
 const csvCell = (v) => { let t = v === null || v === undefined ? '' : String(v); if (/^[=+\-@\t\r]/.test(t) && isNaN(Number(t))) t = "'" + t; return /[",\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
@@ -185,4 +202,4 @@ function csv(rows) {
   return '﻿' + [cols.map((c) => c[1]).join(',')].concat(rows.map((r) => cols.map(([k]) => cell(k === 'has_bill' ? (r[k] ? 'Yes' : 'No') : r[k])).join(','))).join('\r\n') + '\r\n';
 }
 
-module.exports = { layout, loginPage, overviewPage, claimsPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, leadsCsv, visitsCsv };
+module.exports = { layout, loginPage, overviewPage, claimsPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv };

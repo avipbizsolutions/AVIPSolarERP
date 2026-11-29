@@ -133,6 +133,16 @@ const db = require('./db'), sync = require('./sync'), ex = require('./expense'),
     await k2.w.terminate(); k2 = mkS(); await k2.send({ type: 'load' });
     assert.deepStrictEqual(await k2.send({ type: 'export' }), x1, 'sales: saved and loaded again');
     const tv = await askS('team', {}); assert.ok(tv.ok && tv.visits.length === 1 && /^\d+\/\d+\/\d{4}$/.test(tv.visits[0]['Visit Date']), JSON.stringify(tv).slice(0, 300));
+    // a founder removes the visit from the dashboard: gone, listed as deleted, and a phone sending it again changes nothing
+    const dv = await k2.send({ type: 'deleteVisit', number: 'AVQ-ST-1', by: 'Self Test' }); assert.ok(dv.ok && dv.wrote, 'delete visit: ' + dv.error);
+    assert.strictEqual((await k2.send({ type: 'deleteVisit', number: 'AVQ-ST-1', by: 'x' })).ok, false);
+    a = await askS('visit', { number: 'AVQ-ST-1', visitDate: ex.today(), customer: 'Self Test', mobile: '9000000009', system: '3 kW', kwp: 3, finalPrice: 200000, leadStatus: 'Open' }); assert.ok(a.ok);
+    await k2.w.terminate(); k2 = mkS(); await k2.send({ type: 'load' });
+    const x3 = await k2.send({ type: 'export' });
+    assert.strictEqual(x3.sheets.find((t) => t.name === 'Site Visits').rows.length, 1, 'only the header is left');
+    assert.strictEqual(String(x3.sheets.find((t) => t.name === 'Leads').rows[1][20] || ''), '', 'the lead lost its link to the visit');
+    const [dl2] = await db.pool.query(`SELECT cells FROM ${db.T('sales_rows')} WHERE sheet = 'Deleted Visits' ORDER BY row_no`); assert.strictEqual(dl2.length, 2, 'kept in Deleted Visits');
+    assert.ok(v.deleteVisitPage({ row: { visit_no: 'A', visit_date: '2026-11-30', customer: '<x>', whatsapp: '', district: '', address: '', system_name: '', final_price: null, lead_status: 'Open', executive: '' }, calls: 2, user: suser }).includes('&lt;x&gt;'));
     await k2.w.terminate();
     const [[so2]] = await db.pool.query(`SELECT COUNT(*) n FROM ${db.T('sales_outbox')}`); assert.ok(so2.n >= 3, 'sales changes queued for the sheet');
     assert.ok(fs.readdirSync(fileDir).some((f) => f.endsWith('.dir.json')) && fs.readdirSync(fileDir).some((f) => /^F/.test(f) && !f.includes('.')), 'PDF on disk');

@@ -106,6 +106,19 @@ http.createServer(async (req, res) => {
       if (!sameSite(req) || f.csrf !== user.csrf) return send(res, 403, 'Not allowed', 'text/plain');
       return go(res, '/login', await auth.end(req));
     }
+    // a founder removes a trial visit (asked twice: the page before this one shows what will go)
+    if (p === '/sales/visits/delete' && req.method === 'POST') {
+      const f = await form(req);
+      if (!sameSite(req) || f.csrf !== user.csrf) return send(res, 403, 'Not allowed', 'text/plain');
+      if (!user.admin) return send(res, 403, 'Only founders can remove a visit.', 'text/plain');
+      const no = clip(f.no, 60);
+      const r = await gas.sales.admin({ type: 'deleteVisit', number: no, by: user.name });
+      if (!r.ok) return send(res, 409, v.layout({ tab: '/sales/visits', title: 'Remove visit', user, sales: true, connected: true, sync: await sync.lastSync('sales'), live: true,
+        body: `<h1>Not removed</h1><div class="note bad">${v.esc(r.error || 'Something went wrong.')}</div><p><a class="btn o" href="/sales/visits">Back to site visits</a></p>` }));
+      await db.pool.query(`DELETE FROM ${db.T('sales_visits')} WHERE visit_no = ?`, [no]).catch(() => {});
+      console.log(new Date().toISOString(), 'visit removed', no, 'by', user.name);
+      return go(res, '/sales/visits?removed=' + encodeURIComponent(no));
+    }
     if (req.method !== 'GET') return send(res, 405, 'Not allowed', 'text/plain');
 
     const limited = user.role === 'Approver'; // managers do not see founders' advances
@@ -156,11 +169,19 @@ http.createServer(async (req, res) => {
         if (p.endsWith('.csv')) return send(res, 200, v.leadsCsv(rows), 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="avip-leads-${ex.today()}.csv"` });
         return spage('Leads', v.leadsPage({ f: lf, rows, ch: await sl.choices(), STAGES: sl.STAGES, OPEN: sl.OPEN, today: ex.today() }));
       }
+      if (p === '/sales/visits/delete') {
+        if (!user.admin) return send(res, 403, 'Only founders can remove a visit.', 'text/plain');
+        if (!gas.sales.isMaster()) return send(res, 409, 'Not available while the sheet is the master.', 'text/plain');
+        const [[row]] = await db.pool.query(`SELECT * FROM ${db.T('sales_visits')} WHERE visit_no = ?`, [clip(q.no, 60)]);
+        if (!row) return go(res, '/sales/visits');
+        const [[calls]] = await db.pool.query(`SELECT COUNT(*) n FROM ${db.T('sales_followups')} WHERE visit_no = ?`, [row.visit_no]);
+        return spage('Remove visit', v.deleteVisitPage({ row, calls: Number(calls.n), user }));
+      }
       if (p === '/sales/visits' || p === '/sales/visits.csv') {
         const vf = { from: isDay(q.from), to: isDay(q.to), status: clip(q.status, 40), exec: clip(q.exec, 120), q: clip(q.q, 80) };
         const rows = await sl.visits(vf);
         if (p.endsWith('.csv')) return send(res, 200, v.visitsCsv(rows), 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="avip-site-visits-${ex.today()}.csv"` });
-        return spage('Site visits', v.visitsPage({ f: vf, rows, ch: await sl.choices(), today: ex.today() }));
+        return spage('Site visits', v.visitsPage({ f: vf, rows, ch: await sl.choices(), today: ex.today(), admin: user.admin && gas.sales.isMaster(), removed: clip(q.removed, 60) }));
       }
       return send(res, 404, 'Not found', 'text/plain');
     }

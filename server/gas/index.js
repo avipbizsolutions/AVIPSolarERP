@@ -85,7 +85,13 @@ function makeApp(cfg) {
     load().catch((e) => console.error(cfg.name + ' office script:', e.message));
     setInterval(() => { if (master && loaded) { refresh(); mirror(); } }, 5 * 60000);
   }
-  return { boot, post, mirrorState, isMaster: () => master, isLoaded: () => loaded };
+  /** An office action from the dashboard (not from a phone), e.g. a founder removing a trial visit. */
+  async function admin(m) {
+    if (!master || !loaded) return { ok: false, error: 'Not available right now. Try again in a minute.' };
+    try { const r = await send(m); if (r.wrote) { refresh(); mirrorSoon(); } return r; }
+    catch (e) { return { ok: false, error: 'The office server is busy. Try again in a minute.' }; }
+  }
+  return { boot, post, admin, mirrorState, isMaster: () => master, isLoaded: () => loaded };
 }
 
 const expense = makeApp({ name: 'expense', bridge: bridges, scriptDir: path.join(__dirname, 'expense'), outbox: 'mirror_outbox',

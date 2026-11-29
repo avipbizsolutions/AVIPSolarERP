@@ -94,8 +94,14 @@ async function handle(m) {
     try { people = ctx.authUsers_('expense').map((p) => ({ id: p.id, name: p.name, team: p.team, role: p.role })); } catch (_) {}
     return rt.exportOf(sheets, people);
   }
+  if (m.type === 'deleteVisit' && SALES) return deleteVisit(m);
   if (m.type === 'post') {
     let text;
+    if (SALES && deletedVisits().size && m.body.length < 60 * 1024 * 1024) {
+      // a visit removed by a founder stays removed: a phone that still holds it is answered "done" and nothing is saved
+      let d = null; try { d = JSON.parse(m.body); } catch (_) {}
+      if (d && ['visit', 'file', 'followup'].includes(d.kind) && deletedVisits().has(String(d.number || '').trim())) return { text: JSON.stringify({ ok: true }), wrote: false };
+    }
     try { text = ctx.doPost({ postData: { contents: m.body } }).text; }
     catch (e) { text = JSON.stringify({ ok: false, error: 'Something went wrong. Try again.' }); }
     let wrote = false;
@@ -110,6 +116,35 @@ async function handle(m) {
     return { text, wrote };
   }
   throw new Error('unknown message');
+}
+
+// ---- Sales: a founder removes a trial visit from the web dashboard
+const DELETED = 'Deleted Visits';
+function deletedVisits() {
+  const sh = sheets[DELETED]; const out = new Set();
+  if (sh) sh.data.slice(1).forEach((r) => { if (r[2] !== undefined && String(r[2]).trim()) out.add(String(r[2]).trim()); });
+  return out;
+}
+async function deleteVisit(m) {
+  const no = String(m.number || '').trim(), sv = sheets['Site Visits'];
+  if (!no || !sv) return { ok: false, error: 'No such visit.' };
+  const H = sv.data[0].map((h) => String(h)), col = (h) => H.indexOf(h);
+  const at = sv.data.findIndex((r, i) => i > 0 && String(r[col('Visit No')]).trim() === no);
+  if (at < 0) return { ok: false, error: 'This visit is not there any more.' };
+  const r = sv.data[at], cell = (h) => (r[col(h)] === undefined ? '' : r[col(h)]);
+  const book = ctx.SpreadsheetApp.getActiveSpreadsheet();
+  let log = book.getSheetByName(DELETED);
+  if (!log) { log = book.insertSheet(DELETED); log.appendRow(['Deleted On', 'Deleted By', 'Visit No', 'Visit Date', 'Sales Executive', 'Customer', 'WhatsApp', 'System', 'Final Price', 'Lead Status']); }
+  log.appendRow([new Date(), String(m.by || ''), no, cell('Visit Date'), cell('Sales Executive'), cell('Customer'), "'" + cell('WhatsApp'), cell('System'), cell('Final Price'), cell('Lead Status')]);
+  // its follow-up calls go with it (from the bottom, so the rows above keep their place)
+  const fu = sheets['Follow-ups']; let calls = 0;
+  if (fu && fu.data.length) { const c = fu.data[0].map(String).indexOf('Visit No'); for (let i = fu.data.length - 1; i >= 1; i--) if (c >= 0 && String(fu.data[i][c]).trim() === no) { fu.deleteRow(i + 1); calls++; } }
+  // a lead that pointed to this visit keeps everything else, loses only the link
+  const ld = sheets['Leads'];
+  if (ld && ld.data.length) { const c = ld.data[0].map(String).indexOf('Visit No'); ld.data.forEach((row, i) => { if (i > 0 && c >= 0 && String(row[c]).trim() === no) ld.set(i + 1, c + 1, ''); }); }
+  sv.deleteRow(at + 1);
+  try { await save(); } catch (e) { console.error('save failed:', e.message); try { await loadAll(); } catch (_) { ctx = null; } return { ok: false, error: 'Could not save. Try again in a minute.' }; }
+  return { ok: true, wrote: true, customer: String(cell('Customer')), calls };
 }
 
 let chain = Promise.resolve();
