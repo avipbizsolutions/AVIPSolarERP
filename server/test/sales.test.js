@@ -144,4 +144,15 @@ const before = journal.length; assert.ok(before > 50);
 assert.ok(journal.every((j) => j.s && (j.del || (j.set && j.set.length === 3))));
 assert.strictEqual(ask('x', 'erpDump', { syncKey: 'k'.repeat(30) }).ok, false, 'bridge kinds are refused on the server');
 fs.rmSync(tmp, { recursive: true, force: true });
+// ---- CIBIL check: the score the customer shows, noted for a visit; seen in the team view
+assert.ok(ask('exec', 'cibil', { number: 'AVQ-VK-1', customer: 'X', score: 640, hasDefault: false, at: Date.now() }).ok);
+assert.ok(ask('back', 'cibil', { number: 'AVQ-VK-1', customer: 'X', score: 712, hasDefault: true, at: Date.now() }).ok);
+assert.ok(ask('fr', 'cibil', { number: 'AVQ-FR-1', noHistory: true }).ok);
+r = ask('exec', 'cibil', { number: 'AVQ-FR-1', score: 700 }); assert.ok(r.ok === false && /own customers/.test(r.error));
+assert.strictEqual(ask('exec', 'cibil', { number: 'AVQ-VK-1', score: 950 }).ok, false);
+assert.strictEqual(ask('exec', 'cibil', { number: 'NOPE', score: 700 }).ok, false);
+const tv = (who, no) => ask(who, 'team', {}).visits.find((x) => x['Visit No'] === no);
+assert.strictEqual(tv('mgr2', 'AVQ-VK-1')['CIBIL Score'], '712'); assert.strictEqual(tv('mgr2', 'AVQ-VK-1')['CIBIL Default'], 'Yes'); assert.ok(/by Back Office/.test(tv('mgr2', 'AVQ-VK-1')['CIBIL']));
+assert.strictEqual(tv('founder', 'AVQ-FR-1')['CIBIL Score'], 'No history');
+
 console.log('sales tests passed');
