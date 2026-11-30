@@ -114,7 +114,8 @@ const db = require('./db'), sync = require('./sync'), ex = require('./expense'),
   await ss.importSales(frDump);
   const ownO = await sl.overview(all, 'own'), frO = await sl.overview(all, 'fr');
   assert.ok(Number(ownO.v.n) === 1 && Number(frO.v.n) === 1 && frO.newLeads === 1 && ownO.newLeads === 2 && frO.due.n === 1 && ownO.due.n === 0, JSON.stringify([ownO.v, frO.v, frO.newLeads, ownO.newLeads]));
-  assert.ok(frO.people.length === 1 && frO.people[0].name === 'Vicky Kumar' && !ownO.people.some((x) => x.name === 'Vicky Kumar'));
+  assert.ok(frO.people.length === 1 && frO.people[0].name === 'Vicky Kumar' && frO.people[0].visits === 1, JSON.stringify(frO.people));
+  assert.ok(!ownO.people.some((x) => x.name === 'Vicky Kumar' && x.visits > 0), 'the franchisee visit is not in the own-team table');
   assert.strictEqual((await sl.visits({ scope: 'fr' })).length, 1); assert.strictEqual((await sl.leads({ scope: 'own' })).length, 2); assert.strictEqual((await sl.visits({ scope: 'all' })).length, 2);
   assert.ok(!(await sl.choices('own')).execs.includes('Vicky Kumar') || (await sl.leads({ scope: 'own', exec: 'Vicky Kumar' })).length === 1, 'an old lead without a mobile stays with the own team');
   const frPage = v.salesPage({ per: all, ov: ownO, fr: frO, STAGES: sl.STAGES, OPEN: sl.OPEN });
