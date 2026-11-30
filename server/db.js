@@ -26,6 +26,9 @@ const TABLES = {
     approved_on DATETIME NULL, remarks TEXT, paid_on DATETIME NULL, paid_by VARCHAR(120), pay_ref VARCHAR(120), adv_id VARCHAR(90), raw JSON, KEY (member)`,
   sync_log: `id BIGINT AUTO_INCREMENT PRIMARY KEY, source VARCHAR(40) NOT NULL, at DATETIME NOT NULL, ok TINYINT NOT NULL, row_count INT NOT NULL DEFAULT 0, message VARCHAR(500), KEY (source, id)`,
   sessions: `id CHAR(64) PRIMARY KEY, user JSON NOT NULL, expires DATETIME NOT NULL, KEY (expires)`,
+  // what each phone says about itself when a team app opens (version, model, permissions): for the founders' Users page
+  app_devices: `app VARCHAR(20) NOT NULL, mobile VARCHAR(15) NOT NULL, install_id VARCHAR(80) NOT NULL, name VARCHAR(120), app_version VARCHAR(30),
+    model VARCHAR(120), android VARCHAR(30), perms JSON, first_seen DATETIME NOT NULL, seen_at DATETIME NOT NULL, PRIMARY KEY (app, mobile, install_id), KEY (seen_at)`,
   // Stage 2: the Expense office script runs on this server; its "sheet" lives here, row by row
   gas_rows: `sheet VARCHAR(80) NOT NULL, row_no INT NOT NULL, cells JSON NOT NULL, PRIMARY KEY (sheet, row_no)`,
   mirror_outbox: `seq BIGINT AUTO_INCREMENT PRIMARY KEY, ops JSON NOT NULL, sent TINYINT NOT NULL DEFAULT 0, at DATETIME NOT NULL, KEY (sent, seq)`,

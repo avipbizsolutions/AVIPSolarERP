@@ -14,6 +14,7 @@ const v = require('./views');
 const gas = require('./gas');
 const sl = require('./sales');
 const syncSales = require('./sync-sales');
+const devices = require('./devices');
 const bridge = require('./gas/bridge');
 
 const PORT = Number(process.env.PORT) || 3210;
@@ -79,6 +80,7 @@ http.createServer(async (req, res) => {
       if (req.method !== 'POST') return send(res, 200, JSON.stringify({ ok: true, app: 'AVIP Solar Expense' }), 'application/json');
       let body;
       try { body = await raw(req, 40 * 1024 * 1024); } catch (_) { return send(res, 413, JSON.stringify({ ok: false, error: 'Too large. Send fewer or smaller photos.' }), 'application/json'); }
+      if (devices.isReport(body)) return send(res, 200, JSON.stringify(await devices.report('expense', body, gas.expense)), 'application/json');
       return send(res, 200, await gas.expense.post(body), 'application/json');
     }
     // the same for the Sales app (bigger messages: quotation PDFs, voice notes, short videos)
@@ -86,6 +88,7 @@ http.createServer(async (req, res) => {
       if (req.method !== 'POST') return send(res, 200, JSON.stringify({ ok: true, app: 'AVIP Solar Sales' }), 'application/json');
       let body;
       try { body = await raw(req, 40 * 1024 * 1024); } catch (_) { return send(res, 413, JSON.stringify({ ok: false, error: 'Too large to send.' }), 'application/json'); }
+      if (devices.isReport(body)) return send(res, 200, JSON.stringify(await devices.report('sales', body, gas.sales)), 'application/json');
       return send(res, 200, await gas.sales.post(body), 'application/json');
     }
 
@@ -150,6 +153,11 @@ http.createServer(async (req, res) => {
       if (!gas.photos.has(id)) return send(res, 404, 'This photo has not been copied from Google Drive yet. Try again later, or open it in the Expense app.', 'text/plain; charset=utf-8');
       const mime = String(gas.photos.meta(id).mime || 'image/jpeg');
       return send(res, 200, fs.readFileSync(gas.photos.file(id)), /^image\/(jpeg|png|webp)$/.test(mime) ? mime : 'application/octet-stream', { 'Cache-Control': 'private, max-age=3600' });
+    }
+    // founders: every person, the apps they may use, and what their phone last reported
+    if (p === '/users') {
+      if (!user.admin) return send(res, 403, 'This page is for the founders.', 'text/plain');
+      return send(res, 200, v.layout({ tab: '/users', title: 'Users', user, connected: true, sync: { good: null }, quiet: true, body: v.usersPage(await devices.table(gas)) }));
     }
     const per = ex.period(q);
 

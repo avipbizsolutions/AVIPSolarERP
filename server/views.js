@@ -31,10 +31,11 @@ const head = (title) => `<!doctype html><html lang="en"><head><meta charset="utf
 
 function layout(o) {
   const tabs = [].concat(o.user.expense ? [['/', 'Expense'], ['/expense/claims', 'Claims'], ['/expense/advances', 'Advances']] : [],
-    o.user.sales ? (o.user.backend ? [] : [['/sales', 'Sales']]).concat([['/sales/leads', 'Leads'], ['/sales/visits', 'Site visits']], o.user.admin ? [['/sales/receipts', 'Receipts']] : []) : []);
+    o.user.sales ? (o.user.backend ? [] : [['/sales', 'Sales']]).concat([['/sales/leads', 'Leads'], ['/sales/visits', 'Site visits']], o.user.admin ? [['/sales/receipts', 'Receipts']] : []) : [], o.user.admin ? [['/users', 'Users']] : []);
   const s = o.sync || {}, src = o.sales ? 'visit log sheet' : 'Expense sheet';
   let note = '';
-  if (!o.connected) note = `<div class="note bad"><b>Not connected to the ${src} yet.</b> The office has one key to add; until then these pages stay empty.</div>`;
+  if (o.quiet) note = '';
+  else if (!o.connected) note = `<div class="note bad"><b>Not connected to the ${src} yet.</b> The office has one key to add; until then these pages stay empty.</div>`;
   else if (!s.good) note = `<div class="note bad"><b>No copy of the ${src} has arrived yet.</b>${s.last ? ' Last try: ' + esc(s.last.message) : ' The first copy is on its way; refresh in a minute.'}</div>`;
   else if (s.last && !s.last.ok) note = `<div class="note">The latest copy from the ${src} failed (${esc(s.last.message)}). Showing the copy of ${esc(dmy(s.good.at))} ${esc(String(s.good.at).slice(11, 16))}.</div>`;
   if (o.live && o.mirror && (o.mirror.error || o.mirror.waiting > 20)) note += `<div class="note">The copy into the Google Sheet is behind (${o.mirror.waiting} change(s) waiting${o.mirror.error ? ': ' + esc(o.mirror.error) : ''}). Nothing is lost: the figures here are right and the sheet catches up by itself.</div>`;
@@ -280,4 +281,36 @@ function csv(rows) {
   return '﻿' + [cols.map((c) => c[1]).join(',')].concat(rows.map((r) => cols.map(([k]) => cell(k === 'has_bill' ? (r[k] ? 'Yes' : 'No') : r[k])).join(','))).join('\r\n') + '\r\n';
 }
 
-module.exports = { layout, loginPage, overviewPage, claimsPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };
+
+// ---- founders: people, their apps and their phones
+const PERM_NAMES = { location: 'Location', locationAlways: 'Location all the time', camera: 'Camera', mic: 'Microphone', notifications: 'Notifications', battery: 'Runs in background', updates: 'Can install updates' };
+function usersPage(d) {
+  const chip = (ok, t) => `<span style="display:inline-block;margin:1px 4px 1px 0;padding:1px 7px;border-radius:9px;font-size:12px;white-space:nowrap;background:${ok ? '#E6F4EA' : '#FDECEC'};color:${ok ? '#14602B' : '#A12626'}">${ok ? '✓' : '✗'} ${t}</span>`;
+  let rows = '', n = 0, old = 0, off = 0;
+  for (const p of d.people) {
+    const apps = d.apps.filter(([a]) => p.apps[a]);
+    apps.forEach(([a, label], i) => {
+      const x = p.apps[a], ph = x.phones[0];
+      const who = i === 0 ? `<td rowspan="${apps.length}" style="vertical-align:top"><b>${esc(p.name || '—')}</b><br><span class="mut">${esc(p.mobile)}</span></td>` : '';
+      const role = x.gone ? '<span class="mut">Not in the Team Directory now</span>' : esc(x.role || '—');
+      let rest;
+      if (ph) {
+        n++;
+        const behind = d.latest[a] && ph.version && ph.version !== d.latest[a]; if (behind) old++;
+        const keys = Object.keys(PERM_NAMES).filter((k) => typeof ph.perms[k] === 'boolean');
+        if (keys.some((k) => !ph.perms[k])) off++;
+        rest = `<td>${behind ? `<b style="color:#A12626">${esc(ph.version)}</b><br><span class="mut">latest ${esc(d.latest[a])}</span>` : esc(ph.version || '—')}</td>
+<td>${esc(ph.model || '—')}<br><span class="mut">${ph.android ? 'Android ' + esc(ph.android) : ''}${x.phones.length > 1 ? ` · +${x.phones.length - 1} other phone${x.phones.length > 2 ? 's' : ''}` : ''}</span></td>
+<td>${keys.map((k) => chip(ph.perms[k], PERM_NAMES[k])).join('') || '<span class="mut">—</span>'}</td><td style="white-space:nowrap">${esc(dmy(ph.seen))} ${esc(String(ph.seen).slice(11, 16))}</td>`;
+      } else rest = `<td colspan="4" class="mut">${d.reporting.includes(a) ? 'Has not opened the updated app yet' : 'This app does not report phone details yet'}</td>`;
+      rows += `<tr>${who}<td>${label}</td><td>${role}</td>${rest}</tr>`;
+    });
+  }
+  return `<h1>Users</h1><p class="sub">Everyone in the Team Directory, the apps they may use, and what their phone reported the last time each app was opened. ${d.people.length} people · ${n} app installs reporting · ${old} on an older version · ${off} with a permission switched off.</p>
+${d.errors.length ? `<div class="note bad">Could not read the people list for ${esc(d.errors.join('; '))}. Roles for that app are missing below; refresh in a minute.</div>` : ''}
+<div class="tw"><table><thead><tr><th>Person</th><th>App</th><th>Role</th><th>App version</th><th>Phone</th><th>Permissions</th><th>Last opened</th></tr></thead>
+<tbody>${rows || '<tr><td colspan="7" class="mut">Nobody yet.</td></tr>'}</tbody></table></div>
+<p class="sub">A red cross means the person switched that permission off on the phone; they can turn it on in the phone's Settings → Apps. "Latest" is the newest version any phone has reported. Roles are changed in the Team Directory sheet.</p>`;
+}
+
+module.exports = { usersPage, layout, loginPage, overviewPage, claimsPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };

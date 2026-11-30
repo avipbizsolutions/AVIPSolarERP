@@ -99,6 +99,14 @@ async function handle(m) {
     try { people = ctx.authUsers_('expense').map((p) => ({ id: p.id, name: p.name, team: p.team, role: p.role })); } catch (_) {}
     return rt.exportOf(sheets, people);
   }
+  if (m.type === 'whoami') { // a phone's login token → the person (checked by the common login, as for every other message)
+    try { const u = ctx.authUser_(SALES ? 'sales' : 'expense', { token: String(m.token || '') }, true); return { ok: true, user: { name: String(u.name || ''), mobile: String(u.mobile || ''), role: String(u.role || '') } }; }
+    catch (e) { return { ok: false, error: String(e.message || e) }; }
+  }
+  if (m.type === 'roster') { // active people of one app with their role there: 'sales', 'expense' or 'installation'
+    try { return { ok: true, people: ctx.authUsers_(String(m.app)).map((p) => ({ id: String(p.id || ''), name: String(p.name || ''), mobile: String(p.mobile || ''), team: String(p.team || ''), role: String(p.role || '') })) }; }
+    catch (e) { return { ok: false, error: String(e.message || e) }; }
+  }
   if (m.type === 'deleteVisit' && SALES) return deleteVisit(m);
   if (m.type === 'deleteReceipt' && SALES) {
     // a founder deletes a cash receipt from the dashboard: the office script's own rule does it

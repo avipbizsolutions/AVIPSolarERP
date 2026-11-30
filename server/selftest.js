@@ -186,6 +186,23 @@ const db = require('./db'), sync = require('./sync'), ex = require('./expense'),
     assert.ok(fs.readdirSync(fileDir).some((f) => f.endsWith('.dir.json')) && fs.readdirSync(fileDir).some((f) => /^F/.test(f) && !f.includes('.')), 'PDF on disk');
     fs.rmSync(fileDir, { recursive: true, force: true });
   }
+  { // phones report themselves; the founders' Users page lists them beside each person's roles
+    const dv = require('./devices');
+    const g = { admin: async (m) => m.type === 'whoami' ? (m.token === 'good' ? { ok: true, user: { name: 'Self Test', mobile: '+91 98000 00098', role: 'Manager' } } : { ok: false, error: 'SESSION: Please login.' })
+      : { ok: true, people: m.app === 'installation' ? [{ id: 'E1', name: 'Self Test', mobile: '9800000098', team: 'Sales', role: 'Sales' }] : [{ id: 'E1', name: 'Self Test', mobile: '9800000098', team: 'Sales', role: 'Manager' }, { id: 'E2', name: 'No Phone', mobile: '9800000097', team: 'Sales', role: 'Sales Executive' }] } };
+    const msg = (o) => JSON.stringify(Object.assign({ key: 'k', kind: 'device', token: 'good', installId: 'i1', appVersion: '1.0.168', model: 'Redmi <b>', android: '13', perms: { location: true, camera: false, junk: true } }, o));
+    assert.ok(dv.isReport(msg({})) && !dv.isReport('{"kind":"visit"}'));
+    assert.strictEqual((await dv.report('sales', msg({ token: 'bad' }), g)).ok, false);
+    assert.ok((await dv.report('sales', msg({}), g)).ok); assert.ok((await dv.report('sales', msg({ appVersion: '1.0.169' }), g)).ok);
+    assert.ok((await dv.report('expense', msg({ appVersion: '1.0.9', installId: 'i2' }), g)).ok);
+    const [[dn]] = await db.pool.query(`SELECT COUNT(*) n FROM ${db.T('app_devices')}`); assert.strictEqual(dn.n, 2, 'one line per app and phone');
+    const tb = await dv.table({ sales: g, expense: g });
+    const me = tb.people.find((p) => p.mobile === '9800000098');
+    assert.ok(me && me.apps.sales.phones[0].version === '1.0.169' && me.apps.sales.phones[0].perms.camera === false && me.apps.sales.phones[0].perms.junk === undefined && me.apps.installation.phones.length === 0);
+    assert.ok(dv.newer('1.0.168', '1.0.99') && !dv.newer('1.0.9', '1.0.10'));
+    const page = v.usersPage(tb);
+    assert.ok(page.includes('Redmi &lt;b&gt;') && page.includes('No Phone') && page.includes('Has not opened the updated app yet') && page.includes('does not report phone details yet'));
+  }
   await db.dropAll();
   console.log(`self-test passed: ${t.n} claims, ${c.advances} advances, ${c.requests} requests, ${bal.length} people`);
   process.exit(0);
