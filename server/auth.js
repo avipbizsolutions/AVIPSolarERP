@@ -28,7 +28,7 @@ async function checkPin(mobile, pin) {
   if (data.mustSetPin) throw new Error('Set your own PIN in the AVIP Solar Expense app first, then log in here.');
   const u = data.user || {};
   const salesRole = String((u.roles && u.roles.sales) || '');
-  if (!ALLOWED.includes(u.role) && salesRole !== 'Manager' && salesRole !== 'Founder') throw new Error('The dashboard is for founders, managers and accounts only.');
+  if (!ALLOWED.includes(u.role) && !['Manager', 'Founder', 'Backend Team'].includes(salesRole)) throw new Error('The dashboard is for founders, managers and accounts only.');
   return { id: String(u.id || ''), name: String(u.name || ''), role: String(u.role || ''), team: String(u.team || ''), salesRole };
 }
 
@@ -51,9 +51,12 @@ async function current(req) {
   const u = typeof row.user === 'string' ? JSON.parse(row.user) : row.user;
   // what this person may open: Expense pages for founders, managers (approvers) and accounts; Sales pages for founders and sales managers
   u.expense = ALLOWED.includes(u.role);
-  u.sales = u.role === 'Admin' || u.salesRole === 'Manager' || u.salesRole === 'Founder';
+  u.sales = u.role === 'Admin' || ['Manager', 'Founder', 'Backend Team'].includes(u.salesRole);
   // founders are the admins of the whole system: only they may remove records
   u.admin = u.role === 'Admin' || u.salesRole === 'Founder';
+  // the backend team reads every customer's entries (lists only, no performance figures); a manager sees the own team, not the franchisees
+  u.backend = !u.admin && u.salesRole === 'Backend Team';
+  u.salesScope = u.admin || u.backend ? 'all' : 'own';
   return u;
 }
 async function end(req) {

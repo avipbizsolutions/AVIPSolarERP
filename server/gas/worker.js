@@ -45,7 +45,7 @@ async function loadAll() {
   };
   if (workerData.testUser) { // self-test only: no real login service
     const u = workerData.testUser;
-    ctx.authCall_ = (app, kind) => (kind === 'users' ? { users: [u] } : kind === 'verify' ? { user: u, mustSetPin: false } : (() => { throw new Error('not in self-test'); })());
+    ctx.authCall_ = (app, kind) => (kind === 'users' ? { users: [u].concat(workerData.testPeople || []) } : kind === 'verify' ? { user: u, mustSetPin: false } : (() => { throw new Error('not in self-test'); })());
   }
   return Object.keys(sheets).length;
 }
@@ -88,7 +88,12 @@ const changed = () => journal.length > 0 || Object.values(sheets).some((sh) => s
 async function handle(m) {
   if (m.type === 'load') return { sheets: await loadAll() };
   if (!ctx) throw new Error('not loaded');
-  if (m.type === 'export' && SALES) return { sheets: ['Leads', 'Site Visits', 'Follow-ups'].filter((n) => sheets[n]).map((n) => ({ name: n, rows: sheets[n].data.map(rt.encodeRow) })) };
+  if (m.type === 'export' && SALES) {
+    // with each person's Sales App Role, so the dashboard can keep the franchisees apart
+    let people = null;
+    try { people = ctx.authUsers_('sales').map((p) => ({ name: String(p.name || ''), mobile: String(p.mobile || ''), role: String(p.role || '') })); } catch (_) {}
+    return { people, sheets: ['Leads', 'Site Visits', 'Follow-ups'].filter((n) => sheets[n]).map((n) => ({ name: n, rows: sheets[n].data.map(rt.encodeRow) })) };
+  }
   if (m.type === 'export') {
     let people = [];
     try { people = ctx.authUsers_('expense').map((p) => ({ id: p.id, name: p.name, team: p.team, role: p.role })); } catch (_) {}

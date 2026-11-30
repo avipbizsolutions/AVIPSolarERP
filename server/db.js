@@ -49,6 +49,8 @@ const ADDED = [
   ['sales_visits', 'quote_url', 'VARCHAR(300) NULL'],
   ['sales_visits', 'report_url', 'VARCHAR(300) NULL'],
   ['sales_visits', 'quick', 'TINYINT NOT NULL DEFAULT 0'], // a quotation from the Price List, without a site visit
+  ['sales_visits', 'franchise', 'TINYINT NOT NULL DEFAULT 0'], // the executive is a franchisee (reports to the founders)
+  ['sales_leads', 'franchise', 'TINYINT NOT NULL DEFAULT 0'],
 ];
 async function migrate() {
   for (const [name, cols] of Object.entries(TABLES)) {

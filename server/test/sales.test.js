@@ -16,7 +16,16 @@ const people = {
   mgr: { id: 'AVIP002', name: 'Sikesh Kumar', mobile: '8102915892', role: 'Manager', roles: { sales: 'Manager', expense: 'Approver' } },
   boss: { id: 'AVIP001', name: 'Atul Ujjawal', mobile: '7739876289', role: 'Manager', roles: { sales: 'Manager', expense: 'Admin' } },
 };
-ctx.authCall_ = (app, kind, body) => { const u = people[body.token]; if (kind === 'verify' && u) return { user: u, mustSetPin: false }; throw new Error('Please log in again.'); };
+Object.assign(people, {
+  fr: { id: 'FR1', name: 'Franchise One', mobile: '9111111111', role: 'Franchisee', roles: { sales: 'Franchisee' } },
+  back: { id: 'BK1', name: 'Back Office', mobile: '9222222222', role: 'Backend Team', roles: { sales: 'Backend Team' } },
+  mgr2: { id: 'AVIP009', name: 'Plain Manager', mobile: '9333333333', role: 'Manager', roles: { sales: 'Manager', expense: 'Member' } },
+  founder: { id: 'AVIP000', name: 'The Founder', mobile: '9444444444', role: 'Founder', roles: { sales: 'Founder' } },
+});
+ctx.authCall_ = (app, kind, body) => {
+  if (kind === 'users') return { users: Object.values(people) };
+  const u = people[body.token]; if (kind === 'verify' && u) return { user: u, mustSetPin: false }; throw new Error('Please log in again.');
+};
 let pushed = null; ctx.pushToInstallCheck = (d, date, pdf) => { pushed = { no: d.number, date, pdf }; };
 ctx.listDocs = () => ({ ok: true, documents: [{ title: 'Datasheet' }], count: 1 });
 const KEY = (fs.readFileSync(path.join(dir, 'Code.gs'), 'utf8').match(/const SHARED_KEY = '([^']+)'/) || [])[1];
@@ -67,6 +76,41 @@ assert.strictEqual(sheets['Routes'].getLastRow(), 2);
 assert.strictEqual(ask('mgr', 'routeReport', {}).ok, false);
 assert.ok(ask('boss', 'routeReport', {}).ok);
 assert.strictEqual(ask('exec', 'docs', {}).count, 1);
+// ---- Franchisee and Backend Team
+// a franchisee works like an executive, but only founders see the work
+r = ask('fr', 'leadSave', { lead: { id: 'LD-F1-FR1', name: 'Franchise Lead', mobile: '9555555551', stage: 'New', createdAt: Date.now() } });
+assert.ok(r.ok && r.lead.exec === 'Franchise One');
+assert.ok(ask('fr', 'visit', { number: 'AVQ-FR-1', visitDate: '2026-11-30', customer: 'Franchise Customer', mobile: '9555555551', system: '5 kW', kwp: 5, finalPrice: 300000, leadStatus: 'Open' }).ok);
+ask('fr', 'file', { number: 'AVQ-FR-1', customer: 'Franchise Customer', name: 'Quotation-AVQ-FR-1.pdf', mime: 'application/pdf', data: Buffer.from('%PDF-F').toString('base64') });
+const seen = (who) => ask(who, 'team', {}).visits.map((x) => x['Visit No']).sort().join(',');
+assert.strictEqual(seen('mgr2'), 'AVQ-VK-1', 'a manager does not see a franchisee visit');
+assert.strictEqual(seen('founder'), 'AVQ-FR-1,AVQ-VK-1'); assert.strictEqual(seen('boss'), 'AVQ-FR-1,AVQ-VK-1', 'an Expense Admin is a founder too');
+assert.strictEqual(seen('back'), 'AVQ-FR-1,AVQ-VK-1', 'the backend team sees every customer');
+assert.strictEqual(ask('founder', 'team', {}).visits.find((x) => x['Visit No'] === 'AVQ-FR-1')['Team'], 'Franchisee');
+assert.ok(!('PAN' in ask('back', 'team', {}).visits[1]));
+assert.strictEqual(ask('fr', 'team', {}).ok, false);
+const leadIds = (who) => ask(who, 'leads', {}).leads.map((x) => x.id).sort().join(',');
+assert.strictEqual(leadIds('mgr2'), 'LD-1-AVIP005'); assert.strictEqual(leadIds('founder'), 'LD-1-AVIP005,LD-F1-FR1'); assert.strictEqual(leadIds('fr'), 'LD-F1-FR1');
+// the backend team enters a lead: it waits unassigned; a manager gives it to an executive, only a founder to a franchisee
+r = ask('back', 'leadSave', { lead: { id: 'LD-B1-BK1', name: 'Backend Lead', mobile: '9555555552', stage: 'New', createdAt: Date.now(), exec: 'Back Office', execMobile: '9222222222' } });
+assert.ok(r.ok && r.lead.exec === '' && r.lead.execMobile === '', JSON.stringify(r.lead));
+assert.strictEqual(leadIds('back'), 'LD-B1-BK1');
+assert.ok(leadIds('mgr2').includes('LD-B1-BK1'));
+const teamOf = (who) => ask(who, 'leads', {}).team.map((x) => x.name).sort().join(',');
+assert.strictEqual(teamOf('mgr2'), 'Atul Ujjawal,Plain Manager,Sikesh Kumar,Vicky Kumar'); assert.ok(teamOf('founder').includes('Franchise One') && !teamOf('founder').includes('Back Office'));
+r = ask('mgr2', 'leadSave', { lead: { id: 'LD-B1-BK1', name: 'Backend Lead', mobile: '9555555552', stage: 'New', exec: 'Franchise One', execMobile: '9111111111' } });
+assert.ok(r.ok === false && /founder/.test(r.error));
+r = ask('founder', 'leadSave', { lead: { id: 'LD-B1-BK1', name: 'Backend Lead', mobile: '9555555552', stage: 'New', exec: 'Franchise One', execMobile: '9111111111' } });
+assert.ok(r.ok && r.lead.exec === 'Franchise One');
+assert.ok(leadIds('fr').includes('LD-B1-BK1') && leadIds('back') === 'LD-B1-BK1' && !leadIds('mgr2').includes('LD-B1-BK1'), 'assigned to the franchisee: off the manager list, still on the backend list');
+// quotation PDF through the app: for those who may see the visit
+assert.strictEqual(Buffer.from(ask('back', 'visitFile', { number: 'AVQ-FR-1' }).data, 'base64').toString(), '%PDF-F');
+assert.ok(ask('founder', 'visitFile', { number: 'AVQ-FR-1' }).ok && ask('fr', 'visitFile', { number: 'AVQ-FR-1' }).ok);
+assert.strictEqual(ask('mgr2', 'visitFile', { number: 'AVQ-FR-1' }).ok, false); assert.strictEqual(ask('exec', 'visitFile', { number: 'AVQ-FR-1' }).ok, false);
+assert.ok(ask('mgr2', 'visitFile', { number: 'AVQ-VK-1' }).ok && ask('exec', 'visitFile', { number: 'AVQ-VK-1', which: 'report' }).ok);
+V.data[1][H.indexOf('Quotation PDF')] = 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/view';
+r = ask('mgr2', 'visitFile', { number: 'AVQ-VK-1' }); assert.ok(r.ok && !r.data && /^https:\/\/drive/.test(r.url), 'an old Drive file opens in the browser');
+
 // removed visits are told to every phone with "me"
 assert.deepStrictEqual(ask('exec', 'me', {}).deletedVisits, []);
 sheets['Deleted Visits'] = new rt.Sheet('Deleted Visits', [['Deleted On', 'Deleted By', 'Visit No'], [new Date(), 'Boss', 'AVQ-OLD-1'], [new Date(), 'Boss', 'AVQ-OLD-2']]);

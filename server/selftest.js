@@ -109,6 +109,20 @@ const db = require('./db'), sync = require('./sync'), ex = require('./expense'),
   assert.ok(shtml[1].includes('Ramesh &lt;b&gt;') && !shtml[0].includes('href="/expense/claims"'), 'escaped; no Expense tabs for a sales manager');
   assert.ok(v.leadsCsv(lrows).split('\r\n').length === 4 && v.visitsCsv(vrows).includes('AV-001'));
   for (const k of ['month', 'last', '30', 'fy']) await sl.overview(ex.period({ p: k }));
+  // franchisees are kept apart: by the Sales App Role that comes with the copy
+  const frDump = Object.assign({}, require('./test/sales-dump.json'), { people: [{ name: 'Vicky Kumar', mobile: '8102915898', role: 'Franchisee' }] });
+  await ss.importSales(frDump);
+  const ownO = await sl.overview(all, 'own'), frO = await sl.overview(all, 'fr');
+  assert.ok(Number(ownO.v.n) === 1 && Number(frO.v.n) === 1 && frO.newLeads === 1 && ownO.newLeads === 2 && frO.due.n === 1 && ownO.due.n === 0, JSON.stringify([ownO.v, frO.v, frO.newLeads, ownO.newLeads]));
+  assert.ok(frO.people.length === 1 && frO.people[0].name === 'Vicky Kumar' && !ownO.people.some((x) => x.name === 'Vicky Kumar'));
+  assert.strictEqual((await sl.visits({ scope: 'fr' })).length, 1); assert.strictEqual((await sl.leads({ scope: 'own' })).length, 2); assert.strictEqual((await sl.visits({ scope: 'all' })).length, 2);
+  assert.ok(!(await sl.choices('own')).execs.includes('Vicky Kumar') || (await sl.leads({ scope: 'own', exec: 'Vicky Kumar' })).length === 1, 'an old lead without a mobile stays with the own team');
+  const frPage = v.salesPage({ per: all, ov: ownO, fr: frO, STAGES: sl.STAGES, OPEN: sl.OPEN });
+  assert.ok(frPage.includes('Franchisees') && frPage.includes('team=fr') && !v.salesPage({ per: all, ov: ownO, fr: null, STAGES: sl.STAGES, OPEN: sl.OPEN }).includes('team=fr'));
+  await ss.importSales(require('./test/sales-dump.json')); // no list with the copy: the last known one is used
+  assert.strictEqual((await sl.visits({ scope: 'fr' })).length, 1);
+  await ss.importSales(Object.assign({}, require('./test/sales-dump.json'), { people: [] }));
+  assert.strictEqual((await sl.visits({ scope: 'fr' })).length, 0);
 
   // ---- Sales office script in its worker: an empty book, a lead, a visit and a PDF, saved and loaded again
   {

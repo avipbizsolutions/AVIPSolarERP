@@ -30,7 +30,8 @@ input,select,button{font:inherit;padding:7px 10px;border:1px solid #cfc7de;borde
 const head = (title) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${esc(title)} · AVIP Solar ERP</title><style>${CSS}</style></head>`;
 
 function layout(o) {
-  const tabs = [].concat(o.user.expense ? [['/', 'Expense'], ['/expense/claims', 'Claims'], ['/expense/advances', 'Advances']] : [], o.user.sales ? [['/sales', 'Sales'], ['/sales/leads', 'Leads'], ['/sales/visits', 'Site visits']] : []);
+  const tabs = [].concat(o.user.expense ? [['/', 'Expense'], ['/expense/claims', 'Claims'], ['/expense/advances', 'Advances']] : [],
+    o.user.sales ? (o.user.backend ? [] : [['/sales', 'Sales']]).concat([['/sales/leads', 'Leads'], ['/sales/visits', 'Site visits']]) : []);
   const s = o.sync || {}, src = o.sales ? 'visit log sheet' : 'Expense sheet';
   let note = '';
   if (!o.connected) note = `<div class="note bad"><b>Not connected to the ${src} yet.</b> The office has one key to add; until then these pages stay empty.</div>`;
@@ -39,7 +40,7 @@ function layout(o) {
   if (o.live && o.mirror && (o.mirror.error || o.mirror.waiting > 20)) note += `<div class="note">The copy into the Google Sheet is behind (${o.mirror.waiting} change(s) waiting${o.mirror.error ? ': ' + esc(o.mirror.error) : ''}). Nothing is lost: the figures here are right and the sheet catches up by itself.</div>`;
   const foot = o.live ? (s.good ? `Live data from the ${o.sales ? 'Sales' : 'Expense'} app · updated ${esc(String(s.good.at).slice(11, 16))} on ${esc(dmy(s.good.at))} · ${esc(s.good.message)}` : '')
     : s.good ? `Copied from the ${src} at ${esc(String(s.good.at).slice(11, 16))} on ${esc(dmy(s.good.at))} · ${esc(s.good.message)} · refreshed every 5 minutes · read-only` : '';
-  const role = o.user.role === 'Admin' || o.user.salesRole === 'Founder' ? 'Founder' : o.user.role === 'Approver' ? 'Manager' : o.user.role === 'Accounts' ? 'Accounts' : 'Sales manager';
+  const role = o.user.role === 'Admin' || o.user.salesRole === 'Founder' ? 'Founder' : o.user.role === 'Approver' ? 'Manager' : o.user.role === 'Accounts' ? 'Accounts' : o.user.backend ? 'Backend team' : 'Sales manager';
   return `${head(o.title)}<body><header><b>AVIP Solar ERP</b><nav>${tabs.map(([h, t]) => `<a href="${h}" class="${o.tab === h ? 'on' : ''}">${t}</a>`).join('')}</nav>
 <span class="who">${esc(o.user.name)} · ${role} · <form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf" value="${esc(o.user.csrf)}"><button style="background:none;border:0;color:#fff;text-decoration:underline;padding:0">Log out</button></form></span></header>
 <main>${note}${o.body}<p class="sub" style="margin-top:26px">${foot}</p></main></body></html>`;
@@ -115,11 +116,26 @@ const hm = (v) => { const d = dmy(v); return d ? d + (String(v).slice(11, 16) &&
 const pct = (a, b) => (b ? Math.round(100 * a / b) + '%' : '–');
 const selBox = (name, list, cur, any) => `<select name="${name}"><option value="">${any}</option>${list.map((v) => `<option${v === cur ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
 
+/** Founders only: what the franchisees did in the period, apart from the company's own team. */
+function franchiseBlock(d, perQ) {
+  const o = d.fr, v = o.v;
+  if (!o.people.length) return `<h2>Franchisees</h2><p class="sub">No franchisee work yet. A person becomes a franchisee when the Team Directory shows "Franchisee" as their Sales App Role.</p>`;
+  return `<h2>Franchisees <span class="mut" style="font-weight:400;font-size:13px">· report to the founders · not included in the figures above</span></h2>
+<div class="cards"><div class="card"><small>New leads</small><b>${o.newLeads}</b><i><a href="/sales/leads?${qs(Object.assign({ team: 'fr' }, perQ))}">see them</a></i></div>
+<div class="card"><small>Site visits and quotations</small><b>${v.n}</b><i><a href="/sales/visits?${qs(Object.assign({ team: 'fr' }, perQ))}">${Number(v.kwp).toLocaleString('en-IN')} kWp quoted</a></i></div>
+<div class="card"><small>Value quoted</small><b>${inr(v.value)}</b><i>final price</i></div>
+<div class="card"><small>Converted</small><b>${Number(v.conv || 0)}</b><i>${inr(v.conv_value)} · ${pct(Number(v.conv || 0), Number(v.n))} of visits</i></div>
+<div class="card"><small>Follow-ups due today</small><b class="${o.due.n ? 'late' : ''}">${o.due.n}</b><i>${o.due.overdue} overdue</i></div></div>
+<div class="tw" style="margin-top:12px"><table><thead><tr><th>Franchisee</th><th class="n">New leads</th><th class="n">Visits</th><th class="n">Converted</th><th class="n">Value won</th><th class="n">Calls</th><th class="n">Due today</th><th class="n">Open leads</th></tr></thead><tbody>
+${o.people.map((p) => `<tr><td><a href="/sales/visits?${qs(Object.assign({ exec: p.name, team: 'fr' }, perQ))}">${esc(p.name)}</a></td><td class="n">${p.leads}</td><td class="n">${p.visits}</td><td class="n">${p.conv}${p.visits ? ' <span class="mut">(' + pct(p.conv, p.visits) + ')</span>' : ''}</td><td class="n">${p.conv_value ? inr(p.conv_value) : '–'}</td><td class="n">${p.calls}</td><td class="n${p.due ? ' late' : ''}">${p.due || '–'}</td><td class="n">${p.open}</td></tr>`).join('')}
+</tbody></table></div>`;
+}
+
 function salesPage(d) {
   const o = d.ov, v = o.v, perQ = d.per.key === 'custom' ? { from: d.per.from, to: d.per.to } : d.per.key === 'all' ? {} : { from: d.per.from, to: d.per.to };
   const st = (n) => Number((o.stage.find((x) => x.stage === n) || { n: 0 }).n);
   const open = d.OPEN.reduce((a, n) => a + st(n), 0), max = Math.max(1, ...d.STAGES.map(st));
-  return `<h1>Sales</h1><p class="sub">${esc(d.per.label)}${d.per.key !== 'all' ? ' · ' + esc(dmy(d.per.from)) + ' to ' + esc(dmy(d.per.to)) : ''}</p>${pills('/sales', d.per, {})}
+  return `<h1>Sales</h1><p class="sub">${esc(d.per.label)}${d.per.key !== 'all' ? ' · ' + esc(dmy(d.per.from)) + ' to ' + esc(dmy(d.per.to)) : ''} · the company's own team${d.fr ? ' (franchisees are shown separately below)' : ''}</p>${pills('/sales', d.per, {})}
 <div class="cards">
 <div class="card"><small>New leads</small><b>${o.newLeads}</b><i><a href="/sales/leads?${qs(perQ)}">see them</a></i></div>
 <div class="card"><small>Site visits and quotations</small><b>${v.n}</b><i>${Number(v.kwp).toLocaleString('en-IN')} kWp quoted${Number(v.quick) ? ` · <a href="/sales/visits?${qs(Object.assign({ kind: 'quote' }, perQ))}">${Number(v.quick)} from the price list</a>` : ''}</i></div>
@@ -131,6 +147,7 @@ function salesPage(d) {
 <div class="card"><small>Follow-ups due</small><b class="${o.due.n ? 'late' : ''}">${o.due.n}</b><i><a href="/sales/visits?status=Due">${o.due.overdue} overdue</a></i></div>
 <div class="card"><small>Leads with a missed next action</small><b class="${o.lateActions ? 'late' : ''}">${o.lateActions}</b><i><a href="/sales/leads?stage=Open">open leads</a></i></div>
 <div class="card"><small>Open leads in the pipeline</small><b>${open}</b><i>${st('Booked')} booked · ${st('Lost')} lost, all time</i></div></div>
+${d.fr ? franchiseBlock(d, perQ) : ''}
 <div class="grid2"><div><h2>By sales executive</h2><div class="tw"><table><thead><tr><th>Executive</th><th class="n">New leads</th><th class="n">Visits</th><th class="n">Converted</th><th class="n">Value won</th><th class="n">Calls</th><th class="n">Due today</th><th class="n">Open leads</th></tr></thead><tbody>
 ${o.people.map((p) => `<tr><td><a href="/sales/visits?${qs(Object.assign({ exec: p.name }, perQ))}">${esc(p.name)}</a></td><td class="n">${p.leads}</td><td class="n">${p.visits}</td><td class="n">${p.conv}${p.visits ? ' <span class="mut">(' + pct(p.conv, p.visits) + ')</span>' : ''}</td><td class="n">${p.conv_value ? inr(p.conv_value) : '–'}</td><td class="n">${p.calls}</td><td class="n${p.due ? ' late' : ''}">${p.due || '–'}</td><td class="n">${p.open}</td></tr>`).join('') || '<tr><td colspan="8" class="mut">Nothing yet.</td></tr>'}
 </tbody></table></div><p class="sub" style="margin-top:6px">Leads, visits, converted, value and calls are for the period; Due today and Open leads are as of now.</p></div>
@@ -146,11 +163,12 @@ function leadsPage(d) {
   const f = d.f, t = d.today + ' 00:00:00';
   return `<h1>Leads</h1><p class="sub">${d.rows.length} leads${d.rows.length >= 5000 ? ' (first 5,000)' : ''} · newest change first</p>
 <form class="f" method="get" action="/sales/leads"><label>Created from<input type="date" name="from" value="${esc(f.from)}"></label><label>To<input type="date" name="to" value="${esc(f.to)}"></label>
+${d.pickTeam ? `<label>Team<select name="team"><option value="">Everyone</option><option value="own"${f.scope === 'own' ? ' selected' : ''}>Own team</option><option value="fr"${f.scope === 'fr' ? ' selected' : ''}>Franchisees</option></select></label>` : ''}
 <label>Stage${selBox('stage', ['Open'].concat(d.STAGES), f.stage, 'Any')}</label><label>Executive${selBox('exec', d.ch.execs, f.exec, 'Everyone')}</label><label>Source${selBox('source', d.ch.sources, f.source, 'Any')}</label>
-<label>Search<input name="q" value="${esc(f.q)}" placeholder="name, mobile, area"></label><button>Show</button><a class="btn o" href="/sales/leads.csv?${qs(f)}">Download CSV</a></form>
+<label>Search<input name="q" value="${esc(f.q)}" placeholder="name, mobile, area"></label><button>Show</button><a class="btn o" href="/sales/leads.csv?${qs(Object.assign({}, f, { scope: '', team: d.pickTeam && f.scope !== 'all' ? f.scope : '' }))}">Download CSV</a></form>
 <div class="tw"><table><thead><tr><th>Created</th><th>Customer</th><th>Area</th><th>Source</th><th>Stage</th><th>Executive</th><th>Next action</th><th>Notes</th></tr></thead><tbody>
 ${d.rows.map((r) => `<tr><td style="white-space:nowrap">${esc(dmy(r.created))}</td><td>${esc(r.customer)}<br><span class="mut">${esc(r.mobile)}</span></td><td>${esc(r.area)}${r.monthly_bill ? '<br><span class="mut">Bill ' + esc(r.monthly_bill) + '</span>' : ''}</td>
-<td>${esc(r.source)}${r.referred_by ? '<br><span class="mut">' + esc(r.referred_by) + '</span>' : ''}</td><td><span class="tag ${esc(String(r.stage).split(' ')[0])}">${esc(r.stage)}</span>${r.lost_reason ? '<br><span class="mut">' + esc(r.lost_reason) + '</span>' : ''}</td><td>${esc(r.executive)}</td>
+<td>${esc(r.source)}${r.referred_by ? '<br><span class="mut">' + esc(r.referred_by) + '</span>' : ''}</td><td><span class="tag ${esc(String(r.stage).split(' ')[0])}">${esc(r.stage)}</span>${r.lost_reason ? '<br><span class="mut">' + esc(r.lost_reason) + '</span>' : ''}</td><td>${esc(r.executive)}${r.franchise ? '<br><span class="tag">Franchisee</span>' : ''}</td>
 <td>${esc(r.next_action)}${r.next_action_at ? `<br><span class="${d.OPEN.includes(r.stage) && r.next_action_at < t ? 'late' : 'mut'}">${esc(hm(r.next_action_at))}</span>` : ''}</td><td>${esc(String(r.notes || '').slice(0, 160))}</td></tr>`).join('') || '<tr><td colspan="8" class="mut">No leads match.</td></tr>'}
 </tbody></table></div>`;
 }
@@ -159,14 +177,15 @@ function visitsPage(d) {
   const f = d.f, total = d.rows.reduce((a, r) => a + Number(r.final_price || 0), 0);
   return `<h1>Site visits and quotations</h1><p class="sub">${d.rows.length} entries · ${inr(total)} quoted${f.status === 'Due' ? ' · follow-up due today or earlier, oldest first' : ''}</p>
 <form class="f" method="get" action="/sales/visits"><label>Visit from<input type="date" name="from" value="${esc(f.from)}"></label><label>To<input type="date" name="to" value="${esc(f.to)}"></label>
+${d.pickTeam ? `<label>Team<select name="team"><option value="">Everyone</option><option value="own"${f.scope === 'own' ? ' selected' : ''}>Own team</option><option value="fr"${f.scope === 'fr' ? ' selected' : ''}>Franchisees</option></select></label>` : ''}
 <label>Kind<select name="kind"><option value="">All</option><option value="visit"${f.kind === 'visit' ? ' selected' : ''}>Site visits</option><option value="quote"${f.kind === 'quote' ? ' selected' : ''}>Price-list quotations</option></select></label>
 <label>Status${selBox('status', ['Open', 'Converted', 'Lost', 'Due'], f.status, 'Any')}</label><label>Executive${selBox('exec', d.ch.execs, f.exec, 'Everyone')}</label>
-<label>Search<input name="q" value="${esc(f.q)}" placeholder="name, mobile, place"></label><button>Show</button><a class="btn o" href="/sales/visits.csv?${qs(f)}">Download CSV</a></form>
+<label>Search<input name="q" value="${esc(f.q)}" placeholder="name, mobile, place"></label><button>Show</button><a class="btn o" href="/sales/visits.csv?${qs(Object.assign({}, f, { scope: '', team: d.pickTeam && f.scope !== 'all' ? f.scope : '' }))}">Download CSV</a></form>
 ${d.removed ? `<div class="note">Visit ${esc(d.removed)} was removed. It is listed in the "Deleted Visits" tab of the visit log sheet.</div>` : ''}
 <div class="tw"><table><thead><tr><th>Visit</th><th>Customer</th><th>Place</th><th>System</th><th class="n">Final price</th><th>Status</th><th>Executive</th><th>Next follow-up</th><th>Papers</th>${d.admin ? '<th></th>' : ''}</tr></thead><tbody>
 ${d.rows.map((r) => `<tr><td style="white-space:nowrap">${esc(dmy(r.visit_date))}<br><span class="mut">${esc(r.visit_no)}</span></td><td>${esc(r.customer)}<br><span class="mut">${esc(r.whatsapp)}</span></td><td>${esc(r.district)}<br><span class="mut">${esc(String(r.address || '').slice(0, 80))}</span></td>
 <td>${esc(r.system_name)}<br><span class="mut">${r.kwp === null ? '' : r.kwp + ' kWp · '}${esc(r.system_type)}${r.funding ? ' · ' + esc(r.funding) : ''}</span></td><td class="n">${r.final_price === null ? '' : inr(r.final_price)}${Number(r.discount) ? '<br><span class="mut">disc. ' + inr(r.discount) + '</span>' : ''}</td>
-<td><span class="tag ${esc(r.lead_status)}">${esc(r.lead_status)}</span>${r.quick ? '<br><span class="tag">Quote only</span>' : ''}</td><td>${esc(r.executive)}</td><td>${r.next_followup ? `<span class="${r.lead_status === 'Open' && r.next_followup <= d.today ? 'late' : ''}">${esc(dmy(r.next_followup))}</span>` : ''}${r.followup_note ? '<br><span class="mut">' + esc(String(r.followup_note).slice(0, 100)) + '</span>' : ''}${r.calls ? '<br><span class="mut">' + r.calls + ' call(s)</span>' : ''}</td>
+<td><span class="tag ${esc(r.lead_status)}">${esc(r.lead_status)}</span>${r.quick ? '<br><span class="tag">Quote only</span>' : ''}</td><td>${esc(r.executive)}${r.franchise ? '<br><span class="tag">Franchisee</span>' : ''}</td><td>${r.next_followup ? `<span class="${r.lead_status === 'Open' && r.next_followup <= d.today ? 'late' : ''}">${esc(dmy(r.next_followup))}</span>` : ''}${r.followup_note ? '<br><span class="mut">' + esc(String(r.followup_note).slice(0, 100)) + '</span>' : ''}${r.calls ? '<br><span class="mut">' + r.calls + ' call(s)</span>' : ''}</td>
 <td>${[r.quote_url ? `<a href="${esc(r.quote_url)}" target="_blank" rel="noopener">Quotation</a>` : r.has_quote ? 'Quotation' : '', r.report_url ? `<a href="${esc(r.report_url)}" target="_blank" rel="noopener">Report</a>` : r.has_report ? 'Report' : ''].filter(Boolean).join(' · ')}</td>${d.admin ? `<td><a href="/sales/visits/delete?${qs({ no: r.visit_no })}" style="color:var(--bad)">Remove</a></td>` : ''}</tr>`).join('') || '<tr><td colspan="10" class="mut">No visits match.</td></tr>'}
 </tbody></table></div>`;
 }

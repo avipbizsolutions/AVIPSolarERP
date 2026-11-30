@@ -148,10 +148,15 @@ http.createServer(async (req, res) => {
       if (p.startsWith('/d/')) {
         const d = gas.files.list(id);
         if (!d) return send(res, 404, 'Not found', 'text/plain');
+        if (user.salesScope !== 'all') return send(res, 403, 'Folders are for the founders and the backend team. Open the quotation or report from the Site visits page.', 'text/plain; charset=utf-8');
         return send(res, 200, v.layout({ tab: '/sales/visits', title: 'Files', user, sales: true, connected: true, sync: await sync.lastSync('sales'), live: gas.sales.isMaster(),
           body: `<h1>Files</h1><p class="sub">${v.esc(d.name.split('/').pop())}</p><div class="tw"><table><thead><tr><th>File</th><th>Saved</th></tr></thead><tbody>${d.files.map((f) => `<tr><td><a href="/f/${f.id}" target="_blank" rel="noopener">${v.esc(f.name)}</a></td><td>${v.esc(new Date((f.at || 0) + 19800000).toISOString().slice(0, 16).replace('T', ' '))}</td></tr>`).join('') || '<tr><td colspan="2" class="mut">No files.</td></tr>'}</tbody></table></div>` }));
       }
       if (!gas.files.has(id)) return send(res, 404, 'Not found', 'text/plain');
+      if (user.salesScope !== 'all') { // a manager: not a franchisee's papers
+        const [[fv]] = await db.pool.query(`SELECT COUNT(*) n FROM ${db.T('sales_visits')} WHERE franchise = 1 AND (quote_url LIKE ? OR report_url LIKE ?)`, ['%/f/' + id, '%/f/' + id]);
+        if (fv.n) return send(res, 403, 'These files are for the founders.', 'text/plain');
+      }
       const m = gas.files.meta(id), mime = String(m.mime || ''), ok = /^(application\/pdf|audio\/(mp4|mpeg|aac|ogg)|video\/mp4|image\/(jpeg|png|webp))$/.test(mime);
       return send(res, 200, fs.readFileSync(gas.files.at(id)), ok ? mime : 'application/octet-stream',
         { 'Cache-Control': 'private, max-age=3600', 'Content-Disposition': `${ok ? 'inline' : 'attachment'}; filename="${String(m.name || 'file').replace(/[^-\w. ]/g, '_')}"`, 'Content-Security-Policy': "default-src 'none'; sandbox" });
@@ -162,12 +167,17 @@ http.createServer(async (req, res) => {
       const spage = async (title, body) => send(res, 200, v.layout({ tab: p, title, body, user, sales: true, connected: bridge.sales.ready(), sync: await sync.lastSync('sales'),
         live: gas.sales.isMaster(), mirror: gas.sales.isMaster() ? await gas.sales.mirrorState() : null }));
       const isDay = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? x : '');
-      if (p === '/sales') return spage('Sales', v.salesPage({ per, ov: await sl.overview(per), STAGES: sl.STAGES, OPEN: sl.OPEN }));
+      // whose work this person may see: founders choose (everyone / own team / franchisees); a manager only the own team; the backend team every customer
+      const scope = user.admin ? (['own', 'fr'].includes(q.team) ? q.team : 'all') : user.salesScope;
+      if (p === '/sales') {
+        if (user.backend) return go(res, '/sales/visits');
+        return spage('Sales', v.salesPage({ per, ov: await sl.overview(per, 'own'), fr: user.admin ? await sl.overview(per, 'fr') : null, STAGES: sl.STAGES, OPEN: sl.OPEN }));
+      }
       if (p === '/sales/leads' || p === '/sales/leads.csv') {
-        const lf = { from: isDay(q.from), to: isDay(q.to), stage: clip(q.stage, 40), exec: clip(q.exec, 120), source: clip(q.source, 80), q: clip(q.q, 80) };
+        const lf = { from: isDay(q.from), to: isDay(q.to), stage: clip(q.stage, 40), exec: clip(q.exec, 120), source: clip(q.source, 80), q: clip(q.q, 80), scope };
         const rows = await sl.leads(lf);
         if (p.endsWith('.csv')) return send(res, 200, v.leadsCsv(rows), 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="avip-leads-${ex.today()}.csv"` });
-        return spage('Leads', v.leadsPage({ f: lf, rows, ch: await sl.choices(), STAGES: sl.STAGES, OPEN: sl.OPEN, today: ex.today() }));
+        return spage('Leads', v.leadsPage({ f: lf, rows, ch: await sl.choices(scope), STAGES: sl.STAGES, OPEN: sl.OPEN, today: ex.today(), pickTeam: user.admin }));
       }
       if (p === '/sales/visits/delete') {
         if (!user.admin) return send(res, 403, 'Only founders can remove a visit.', 'text/plain');
@@ -178,10 +188,10 @@ http.createServer(async (req, res) => {
         return spage('Remove visit', v.deleteVisitPage({ row, calls: Number(calls.n), user }));
       }
       if (p === '/sales/visits' || p === '/sales/visits.csv') {
-        const vf = { from: isDay(q.from), to: isDay(q.to), status: clip(q.status, 40), exec: clip(q.exec, 120), q: clip(q.q, 80), kind: q.kind === 'quote' || q.kind === 'visit' ? q.kind : '' };
+        const vf = { from: isDay(q.from), to: isDay(q.to), status: clip(q.status, 40), exec: clip(q.exec, 120), q: clip(q.q, 80), kind: q.kind === 'quote' || q.kind === 'visit' ? q.kind : '', scope };
         const rows = await sl.visits(vf);
         if (p.endsWith('.csv')) return send(res, 200, v.visitsCsv(rows), 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="avip-site-visits-${ex.today()}.csv"` });
-        return spage('Site visits', v.visitsPage({ f: vf, rows, ch: await sl.choices(), today: ex.today(), admin: user.admin && gas.sales.isMaster(), removed: clip(q.removed, 60) }));
+        return spage('Site visits', v.visitsPage({ f: vf, rows, ch: await sl.choices(scope), today: ex.today(), admin: user.admin && gas.sales.isMaster(), removed: clip(q.removed, 60), pickTeam: user.admin }));
       }
       return send(res, 404, 'Not found', 'text/plain');
     }

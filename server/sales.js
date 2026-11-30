@@ -6,22 +6,26 @@ const { today } = require('./expense');
 const STAGES = ['New', 'Called', 'Visit booked', 'Quoted', 'Negotiation', 'Booked', 'Lost'];
 const OPEN = ['New', 'Called', 'Visit booked', 'Quoted', 'Negotiation'];
 
-async function overview(per) {
+/** Whose work: 'own' = the company's own team, 'fr' = franchisees (founders only), anything else = everyone. */
+const scopeSql = (scope) => (scope === 'own' ? ' AND franchise = 0' : scope === 'fr' ? ' AND franchise = 1' : '');
+
+async function overview(per, scope) {
+  const S = scopeSql(scope);
   const range = [per.from + ' 00:00:00', per.to + ' 23:59:59'], days = [per.from, per.to], t = today();
-  const [stage] = await pool.query(`SELECT stage, COUNT(*) n FROM ${T('sales_leads')} GROUP BY stage`);
-  const [[newLeads]] = await pool.query(`SELECT COUNT(*) n FROM ${T('sales_leads')} WHERE created BETWEEN ? AND ?`, range);
-  const [source] = await pool.query(`SELECT COALESCE(NULLIF(source,''),'(not given)') source, COUNT(*) n, SUM(stage='Booked') booked, SUM(stage='Lost') lost FROM ${T('sales_leads')} WHERE created BETWEEN ? AND ? GROUP BY 1 ORDER BY n DESC`, range);
+  const [stage] = await pool.query(`SELECT stage, COUNT(*) n FROM ${T('sales_leads')} WHERE 1=1${S} GROUP BY stage`);
+  const [[newLeads]] = await pool.query(`SELECT COUNT(*) n FROM ${T('sales_leads')} WHERE created BETWEEN ? AND ?${S}`, range);
+  const [source] = await pool.query(`SELECT COALESCE(NULLIF(source,''),'(not given)') source, COUNT(*) n, SUM(stage='Booked') booked, SUM(stage='Lost') lost FROM ${T('sales_leads')} WHERE created BETWEEN ? AND ?${S} GROUP BY 1 ORDER BY n DESC`, range);
   const [[v]] = await pool.query(`SELECT COUNT(*) n, COALESCE(SUM(kwp),0) kwp, COALESCE(SUM(final_price),0) value, SUM(lead_status='Converted') conv, COALESCE(SUM(IF(lead_status='Converted',final_price,0)),0) conv_value,
-    COALESCE(SUM(IF(lead_status='Converted',kwp,0)),0) conv_kwp, SUM(lead_status='Lost') lost, COALESCE(SUM(quick),0) quick FROM ${T('sales_visits')} WHERE visit_date BETWEEN ? AND ?`, days);
-  const [[due]] = await pool.query(`SELECT COUNT(*) n, SUM(next_followup < ?) overdue FROM ${T('sales_visits')} WHERE lead_status = 'Open' AND next_followup IS NOT NULL AND next_followup <= ?`, [t, t]);
-  const [[act]] = await pool.query(`SELECT COUNT(*) n FROM ${T('sales_leads')} WHERE stage IN (?) AND next_action_at IS NOT NULL AND next_action_at < ?`, [OPEN, t + ' 00:00:00']);
-  const [[calls]] = await pool.query(`SELECT COUNT(*) n FROM ${T('sales_followups')} WHERE received BETWEEN ? AND ?`, range);
+    COALESCE(SUM(IF(lead_status='Converted',kwp,0)),0) conv_kwp, SUM(lead_status='Lost') lost, COALESCE(SUM(quick),0) quick FROM ${T('sales_visits')} WHERE visit_date BETWEEN ? AND ?${S}`, days);
+  const [[due]] = await pool.query(`SELECT COUNT(*) n, SUM(next_followup < ?) overdue FROM ${T('sales_visits')} WHERE lead_status = 'Open' AND next_followup IS NOT NULL AND next_followup <= ?${S}`, [t, t]);
+  const [[act]] = await pool.query(`SELECT COUNT(*) n FROM ${T('sales_leads')} WHERE stage IN (?) AND next_action_at IS NOT NULL AND next_action_at < ?${S}`, [OPEN, t + ' 00:00:00']);
+  const [[calls]] = await pool.query(`SELECT COUNT(*) n FROM ${T('sales_followups')} f WHERE f.received BETWEEN ? AND ?${scope === 'own' || scope === 'fr' ? ` AND ${scope === 'fr' ? '' : 'NOT '}EXISTS (SELECT 1 FROM ${T('sales_visits')} v WHERE v.visit_no = f.visit_no AND v.franchise = 1)` : ''}`, range);
   // per executive: period activity, plus what is waiting on them today
-  const [ev] = await pool.query(`SELECT executive, COUNT(*) visits, COALESCE(SUM(final_price),0) value, SUM(lead_status='Converted') conv, COALESCE(SUM(IF(lead_status='Converted',final_price,0)),0) conv_value FROM ${T('sales_visits')} WHERE visit_date BETWEEN ? AND ? GROUP BY executive`, days);
-  const [el] = await pool.query(`SELECT executive, COUNT(*) leads FROM ${T('sales_leads')} WHERE created BETWEEN ? AND ? GROUP BY executive`, range);
-  const [ec] = await pool.query(`SELECT executive, COUNT(*) calls FROM ${T('sales_followups')} WHERE received BETWEEN ? AND ? GROUP BY executive`, range);
-  const [ed] = await pool.query(`SELECT executive, COUNT(*) due FROM ${T('sales_visits')} WHERE lead_status = 'Open' AND next_followup IS NOT NULL AND next_followup <= ? GROUP BY executive`, [t]);
-  const [eo] = await pool.query(`SELECT executive, COUNT(*) open FROM ${T('sales_leads')} WHERE stage IN (?) GROUP BY executive`, [OPEN]);
+  const [ev] = await pool.query(`SELECT executive, COUNT(*) visits, COALESCE(SUM(final_price),0) value, SUM(lead_status='Converted') conv, COALESCE(SUM(IF(lead_status='Converted',final_price,0)),0) conv_value FROM ${T('sales_visits')} WHERE visit_date BETWEEN ? AND ?${S} GROUP BY executive`, days);
+  const [el] = await pool.query(`SELECT executive, COUNT(*) leads FROM ${T('sales_leads')} WHERE created BETWEEN ? AND ?${S} GROUP BY executive`, range);
+  const [ec] = await pool.query(`SELECT f.executive, COUNT(*) calls FROM ${T('sales_followups')} f WHERE f.received BETWEEN ? AND ?${scope === 'own' || scope === 'fr' ? ` AND ${scope === 'fr' ? '' : 'NOT '}EXISTS (SELECT 1 FROM ${T('sales_visits')} v WHERE v.visit_no = f.visit_no AND v.franchise = 1)` : ''} GROUP BY f.executive`, range);
+  const [ed] = await pool.query(`SELECT executive, COUNT(*) due FROM ${T('sales_visits')} WHERE lead_status = 'Open' AND next_followup IS NOT NULL AND next_followup <= ?${S} GROUP BY executive`, [t]);
+  const [eo] = await pool.query(`SELECT executive, COUNT(*) open FROM ${T('sales_leads')} WHERE stage IN (?)${S} GROUP BY executive`, [OPEN]);
   const people = new Map();
   const row = (name) => { const k = String(name || '').trim() || '(not assigned)'; if (!people.has(k)) people.set(k, { name: k, leads: 0, visits: 0, value: 0, conv: 0, conv_value: 0, calls: 0, due: 0, open: 0 }); return people.get(k); };
   for (const r of ev) Object.assign(row(r.executive), { visits: Number(r.visits), value: Number(r.value), conv: Number(r.conv), conv_value: Number(r.conv_value) });
@@ -35,7 +39,7 @@ async function overview(per) {
 
 const like = (q) => '%' + q.replace(/[\\%_]/g, '\\$&') + '%';
 async function leads(f) {
-  const where = ['1=1'], args = [];
+  const where = ['1=1' + scopeSql(f.scope)], args = [];
   if (f.stage === 'Open') { where.push('stage IN (?)'); args.push(OPEN); } else if (f.stage) { where.push('stage = ?'); args.push(f.stage); }
   if (f.exec) { where.push('executive = ?'); args.push(f.exec); }
   if (f.source) { where.push('source = ?'); args.push(f.source); }
@@ -46,7 +50,7 @@ async function leads(f) {
   return rows;
 }
 async function visits(f) {
-  const where = ['1=1'], args = [];
+  const where = ['1=1' + scopeSql(f.scope)], args = [];
   if (f.kind === 'quote') where.push('quick = 1'); else if (f.kind === 'visit') where.push('quick = 0');
   if (f.status === 'Due') { where.push("lead_status = 'Open' AND next_followup IS NOT NULL AND next_followup <= ?"); args.push(today()); } else if (f.status) { where.push('lead_status = ?'); args.push(f.status); }
   if (f.exec) { where.push('executive = ?'); args.push(f.exec); }
@@ -56,8 +60,9 @@ async function visits(f) {
   const [rows] = await pool.query(`SELECT * FROM ${T('sales_visits')} WHERE ${where.join(' AND ')} ORDER BY ${f.status === 'Due' ? 'next_followup ASC' : 'visit_date DESC, sheet_row DESC'} LIMIT 5000`, args);
   return rows;
 }
-async function choices() {
-  const [e] = await pool.query(`SELECT executive v FROM ${T('sales_leads')} WHERE executive <> '' UNION SELECT executive FROM ${T('sales_visits')} WHERE executive <> '' ORDER BY 1`);
+async function choices(scope) {
+  const S = scopeSql(scope);
+  const [e] = await pool.query(`SELECT executive v FROM ${T('sales_leads')} WHERE executive <> ''${S} UNION SELECT executive FROM ${T('sales_visits')} WHERE executive <> ''${S} ORDER BY 1`);
   const [s] = await pool.query(`SELECT DISTINCT source v FROM ${T('sales_leads')} WHERE source <> '' ORDER BY 1`);
   return { execs: e.map((x) => x.v), sources: s.map((x) => x.v) };
 }
