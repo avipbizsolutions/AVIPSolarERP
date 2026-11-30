@@ -60,7 +60,7 @@ assert.ok(ask('exec', 'followup', { number: 'AVQ-VK-1', customer: 'Ramesh Kumar'
 assert.strictEqual(ask('exec', 'team', {}).ok, false);
 r = ask('mgr', 'team', {});
 assert.ok(r.ok && r.visits.length === 1 && r.visits[0]['Visit Date'] === '11/30/2026' && r.visits[0]['Next Follow-up'] === '12/2/2026' && r.visits[0]['Final Price'] === '205000', JSON.stringify(r.visits[0]));
-assert.ok(!('PAN' in r.visits[0]) && !('Aadhaar (last 4)' in r.visits[0]) && /^\d+\/\d+\/\d{4} \d+:\d\d:\d\d$/.test(r.visits[0]['Received']));
+assert.ok(r.visits[0]['PAN'] === 'ABCDE1234F' && r.visits[0]['Aadhaar (last 4)'] === '1234' && /^\d+\/\d+\/\d{4} \d+:\d\d:\d\d$/.test(r.visits[0]['Received']), 'loan details reach the team view');
 // converted with an installation date → Installation app, with the report link
 ask('exec', 'file', { number: 'AVQ-VK-1', customer: 'Ramesh Kumar', name: 'Site-Visit-AVQ-VK-1.pdf', mime: 'application/pdf', data: 'AAAA' });
 assert.ok(ask('exec', 'visit', Object.assign({}, visit, { leadStatus: 'Converted', notes: 'Installation wanted: 2026-12-10' })).ok);
@@ -87,7 +87,10 @@ assert.strictEqual(seen('mgr2'), 'AVQ-VK-1', 'a manager does not see a franchise
 assert.strictEqual(seen('founder'), 'AVQ-FR-1,AVQ-VK-1'); assert.strictEqual(seen('boss'), 'AVQ-FR-1,AVQ-VK-1', 'an Expense Admin is a founder too');
 assert.strictEqual(seen('back'), 'AVQ-FR-1,AVQ-VK-1', 'the backend team sees every customer');
 assert.strictEqual(ask('founder', 'team', {}).visits.find((x) => x['Visit No'] === 'AVQ-FR-1')['Team'], 'Franchisee');
-assert.ok(!('PAN' in ask('back', 'team', {}).visits[1]));
+assert.strictEqual(ask('back', 'team', {}).visits.find((x) => x['Visit No'] === 'AVQ-VK-1')['PAN'], 'ABCDE1234F', 'the backend team sees PAN for the loan application');
+// the backend team may quote from the price list: saved like any visit, under its own name
+assert.ok(ask('back', 'visit', { number: 'AVQ-BK-1', visitDate: '2026-11-30', customer: 'Backend Quote', mobile: '9555555553', system: '3 kW', kwp: 3, finalPrice: 185470, leadStatus: 'Open', notes: 'Quotation from price list (no site visit)' }).ok);
+assert.ok(seen('mgr2').includes('AVQ-BK-1'));
 assert.strictEqual(ask('fr', 'team', {}).ok, false);
 const leadIds = (who) => ask(who, 'leads', {}).leads.map((x) => x.id).sort().join(',');
 assert.strictEqual(leadIds('mgr2'), 'LD-1-AVIP005'); assert.strictEqual(leadIds('founder'), 'LD-1-AVIP005,LD-F1-FR1'); assert.strictEqual(leadIds('fr'), 'LD-F1-FR1');
