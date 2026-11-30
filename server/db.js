@@ -44,9 +44,19 @@ const TABLES = {
     next_followup DATE NULL, lead_status VARCHAR(40), KEY (visit_no), KEY (received)`,
 };
 
+// columns added after a table first went live: [table, column, definition]
+const ADDED = [
+  ['sales_visits', 'quote_url', 'VARCHAR(300) NULL'],
+  ['sales_visits', 'report_url', 'VARCHAR(300) NULL'],
+  ['sales_visits', 'quick', 'TINYINT NOT NULL DEFAULT 0'], // a quotation from the Price List, without a site visit
+];
 async function migrate() {
   for (const [name, cols] of Object.entries(TABLES)) {
     await pool.query(`CREATE TABLE IF NOT EXISTS ${T(name)} (${cols}) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+  }
+  for (const [table, col, def] of ADDED) {
+    const [[has]] = await pool.query('SELECT COUNT(*) n FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?', [PREFIX + table, col]);
+    if (!has.n) await pool.query(`ALTER TABLE ${T(table)} ADD COLUMN ${col} ${def}`);
   }
 }
 async function dropAll() { // self-test only: refuses to touch the real tables

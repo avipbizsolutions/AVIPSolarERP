@@ -12,7 +12,7 @@ async function overview(per) {
   const [[newLeads]] = await pool.query(`SELECT COUNT(*) n FROM ${T('sales_leads')} WHERE created BETWEEN ? AND ?`, range);
   const [source] = await pool.query(`SELECT COALESCE(NULLIF(source,''),'(not given)') source, COUNT(*) n, SUM(stage='Booked') booked, SUM(stage='Lost') lost FROM ${T('sales_leads')} WHERE created BETWEEN ? AND ? GROUP BY 1 ORDER BY n DESC`, range);
   const [[v]] = await pool.query(`SELECT COUNT(*) n, COALESCE(SUM(kwp),0) kwp, COALESCE(SUM(final_price),0) value, SUM(lead_status='Converted') conv, COALESCE(SUM(IF(lead_status='Converted',final_price,0)),0) conv_value,
-    COALESCE(SUM(IF(lead_status='Converted',kwp,0)),0) conv_kwp, SUM(lead_status='Lost') lost FROM ${T('sales_visits')} WHERE visit_date BETWEEN ? AND ?`, days);
+    COALESCE(SUM(IF(lead_status='Converted',kwp,0)),0) conv_kwp, SUM(lead_status='Lost') lost, COALESCE(SUM(quick),0) quick FROM ${T('sales_visits')} WHERE visit_date BETWEEN ? AND ?`, days);
   const [[due]] = await pool.query(`SELECT COUNT(*) n, SUM(next_followup < ?) overdue FROM ${T('sales_visits')} WHERE lead_status = 'Open' AND next_followup IS NOT NULL AND next_followup <= ?`, [t, t]);
   const [[act]] = await pool.query(`SELECT COUNT(*) n FROM ${T('sales_leads')} WHERE stage IN (?) AND next_action_at IS NOT NULL AND next_action_at < ?`, [OPEN, t + ' 00:00:00']);
   const [[calls]] = await pool.query(`SELECT COUNT(*) n FROM ${T('sales_followups')} WHERE received BETWEEN ? AND ?`, range);
@@ -47,6 +47,7 @@ async function leads(f) {
 }
 async function visits(f) {
   const where = ['1=1'], args = [];
+  if (f.kind === 'quote') where.push('quick = 1'); else if (f.kind === 'visit') where.push('quick = 0');
   if (f.status === 'Due') { where.push("lead_status = 'Open' AND next_followup IS NOT NULL AND next_followup <= ?"); args.push(today()); } else if (f.status) { where.push('lead_status = ?'); args.push(f.status); }
   if (f.exec) { where.push('executive = ?'); args.push(f.exec); }
   if (f.from) { where.push('visit_date >= ?'); args.push(f.from); }

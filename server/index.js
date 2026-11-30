@@ -178,7 +178,7 @@ http.createServer(async (req, res) => {
         return spage('Remove visit', v.deleteVisitPage({ row, calls: Number(calls.n), user }));
       }
       if (p === '/sales/visits' || p === '/sales/visits.csv') {
-        const vf = { from: isDay(q.from), to: isDay(q.to), status: clip(q.status, 40), exec: clip(q.exec, 120), q: clip(q.q, 80) };
+        const vf = { from: isDay(q.from), to: isDay(q.to), status: clip(q.status, 40), exec: clip(q.exec, 120), q: clip(q.q, 80), kind: q.kind === 'quote' || q.kind === 'visit' ? q.kind : '' };
         const rows = await sl.visits(vf);
         if (p.endsWith('.csv')) return send(res, 200, v.visitsCsv(rows), 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="avip-site-visits-${ex.today()}.csv"` });
         return spage('Site visits', v.visitsPage({ f: vf, rows, ch: await sl.choices(), today: ex.today(), admin: user.admin && gas.sales.isMaster(), removed: clip(q.removed, 60) }));

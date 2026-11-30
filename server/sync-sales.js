@@ -18,6 +18,8 @@ function dt(v) {
   return /^\d{12,}$/.test(s(v)) ? ist(Number(s(v))) : null;
 }
 const day = (v) => { const d = dt(v); return d ? d.slice(0, 10) : null; };
+// a file link is kept only if it points to this server or to Google Drive
+const link = (v) => { const u = s(v, 300); return /^https:\/\/(erp\.avipsolar\.in|drive\.google\.com|docs\.google\.com)\//.test(u) ? u : null; };
 const mob = (v) => s(v).replace(/\D/g, '').slice(-10);
 
 function objects(sheet) {
@@ -42,10 +44,10 @@ async function importSales(dump) {
       s(l['Finance'], 60), s(l['Notes']), s(l['Stage'], 40) || 'New', s(l['Lost Reason'], 200), s(l['Executive'], 120), mob(l['Exec Mobile']), s(l['Next Action'], 200), dt(l['Next Action At']), dt(l['Visit At']),
       s(l['Visit No'], 60), dt(l['Updated']), s(l['Created By'], 120)]));
     await ins('sales_visits', ['visit_no', 'sheet_row', 'received', 'visit_date', 'executive', 'exec_mobile', 'customer', 'whatsapp', 'address', 'district', 'funding', 'system_type', 'system_name', 'kwp', 'list_price',
-      'discount', 'final_price', 'lead_status', 'next_followup', 'followup_note', 'calls', 'last_call', 'has_quote', 'has_report', 'site_notes'],
+      'discount', 'final_price', 'lead_status', 'next_followup', 'followup_note', 'calls', 'last_call', 'has_quote', 'has_report', 'site_notes', 'quote_url', 'report_url', 'quick'],
     visits.map((v) => [s(v['Visit No'], 60), v._row, dt(v['Received']), day(v['Visit Date']), s(v['Sales Executive'], 120), mob(v['Exec Mobile']), s(v['Customer'], 160), mob(v['WhatsApp']), s(v['Address']), s(v['District'], 120),
       s(v['Funding'], 60), s(v['System Type'], 60), s(v['System'], 200), nOrNull(v['kWp']), nOrNull(v['List Price']), nOrNull(v['Discount']), nOrNull(v['Final Price']), s(v['Lead Status'], 40) || 'Open',
-      day(v['Next Follow-up']), s(v['Follow-up Note']), nOrNull(v['Calls']), s(v['Last Call']), s(v['Quotation PDF']) ? 1 : 0, s(v['Site Report PDF']) ? 1 : 0, s(v['Site Notes'])]));
+      day(v['Next Follow-up']), s(v['Follow-up Note']), nOrNull(v['Calls']), s(v['Last Call']), s(v['Quotation PDF']) ? 1 : 0, s(v['Site Report PDF']) ? 1 : 0, s(v['Site Notes']), link(v['Quotation PDF']), link(v['Site Report PDF']), /Quotation from price list/i.test(s(v['Site Notes'])) ? 1 : 0]));
     for (let i = 0; i < calls.length; i += 200) {
       await conn.query(`INSERT INTO ${T('sales_followups')} (received, call_time, visit_no, executive, customer, result, note, next_followup, lead_status) VALUES ?`,
         [calls.slice(i, i + 200).map((c) => [dt(c['Received']), s(c['Call Time'], 60), s(c['Visit No'], 60), s(c['Sales Executive'], 120), s(c['Customer'], 160), s(c['Result'], 120), s(c['Note']), day(c['Next Follow-up']), s(c['Lead Status'], 40)])]);

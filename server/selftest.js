@@ -127,8 +127,16 @@ const db = require('./db'), sync = require('./sync'), ex = require('./expense'),
     a = await askS('file', { number: 'AVQ-ST-1', customer: 'Self Test', name: 'Quotation-AVQ-ST-1.pdf', mime: 'application/pdf', data: Buffer.from('%PDF').toString('base64') }); assert.ok(a.ok, 'file: ' + a.error);
     const x1 = await k2.send({ type: 'export' });
     assert.deepStrictEqual(await ss.importSales(x1), { leads: 1, visits: 1, calls: 0 });
-    const [[sv1]] = await db.pool.query(`SELECT has_quote, final_price, visit_date FROM ${db.T('sales_visits')} WHERE visit_no = 'AVQ-ST-1'`);
-    assert.ok(sv1.has_quote === 1 && Number(sv1.final_price) === 200000 && sv1.visit_date === ex.today(), JSON.stringify(sv1));
+    const [[sv1]] = await db.pool.query(`SELECT has_quote, final_price, visit_date, quote_url, quick FROM ${db.T('sales_visits')} WHERE visit_no = 'AVQ-ST-1'`);
+    assert.ok(sv1.has_quote === 1 && Number(sv1.final_price) === 200000 && sv1.visit_date === ex.today() && /^https:\/\/erp\.avipsolar\.in\/f\/F/.test(sv1.quote_url) && sv1.quick === 0, JSON.stringify(sv1));
+    // a quotation from the Price List: a visit row marked by its note, shown as "Quote only"
+    a = await askS('visit', { number: 'AVQ-ST-2', visitDate: ex.today(), customer: 'Quick Quote', mobile: '9000000008', system: '2 kw Saathi', kwp: 2.2, finalPrice: 110265, leadStatus: 'Open', notes: 'Quotation from price list (no site visit)' }); assert.ok(a.ok);
+    await ss.importSales(await k2.send({ type: 'export' }));
+    assert.strictEqual((await sl.visits({ kind: 'quote' })).length, 1); assert.strictEqual((await sl.visits({ kind: 'visit' })).length, 1);
+    assert.ok(v.visitsPage({ f: { kind: 'quote' }, rows: await sl.visits({}), ch: await sl.choices(), today: ex.today() }).includes('Quote only'));
+    assert.strictEqual(Number((await sl.overview(all)).v.quick), 1);
+    assert.ok((await k2.send({ type: 'deleteVisit', number: 'AVQ-ST-2', by: 'Self Test' })).ok);
+    await ss.importSales(x1);
     const [[sl1]] = await db.pool.query(`SELECT stage FROM ${db.T('sales_leads')} WHERE lead_id = 'LD-9-AVIP005'`); assert.strictEqual(sl1.stage, 'Quoted');
     await k2.w.terminate(); k2 = mkS(); await k2.send({ type: 'load' });
     assert.deepStrictEqual(await k2.send({ type: 'export' }), x1, 'sales: saved and loaded again');
@@ -141,7 +149,7 @@ const db = require('./db'), sync = require('./sync'), ex = require('./expense'),
     const x3 = await k2.send({ type: 'export' });
     assert.strictEqual(x3.sheets.find((t) => t.name === 'Site Visits').rows.length, 1, 'only the header is left');
     assert.strictEqual(String(x3.sheets.find((t) => t.name === 'Leads').rows[1][20] || ''), '', 'the lead lost its link to the visit');
-    const [dl2] = await db.pool.query(`SELECT cells FROM ${db.T('sales_rows')} WHERE sheet = 'Deleted Visits' ORDER BY row_no`); assert.strictEqual(dl2.length, 2, 'kept in Deleted Visits');
+    const [dl2] = await db.pool.query(`SELECT cells FROM ${db.T('sales_rows')} WHERE sheet = 'Deleted Visits' ORDER BY row_no`); assert.strictEqual(dl2.length, 3, 'kept in Deleted Visits (header and the two removed)');
     assert.ok(v.deleteVisitPage({ row: { visit_no: 'A', visit_date: '2026-11-30', customer: '<x>', whatsapp: '', district: '', address: '', system_name: '', final_price: null, lead_status: 'Open', executive: '' }, calls: 2, user: suser }).includes('&lt;x&gt;'));
     await k2.w.terminate();
     const [[so2]] = await db.pool.query(`SELECT COUNT(*) n FROM ${db.T('sales_outbox')}`); assert.ok(so2.n >= 3, 'sales changes queued for the sheet');

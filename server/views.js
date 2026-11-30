@@ -122,7 +122,7 @@ function salesPage(d) {
   return `<h1>Sales</h1><p class="sub">${esc(d.per.label)}${d.per.key !== 'all' ? ' · ' + esc(dmy(d.per.from)) + ' to ' + esc(dmy(d.per.to)) : ''}</p>${pills('/sales', d.per, {})}
 <div class="cards">
 <div class="card"><small>New leads</small><b>${o.newLeads}</b><i><a href="/sales/leads?${qs(perQ)}">see them</a></i></div>
-<div class="card"><small>Site visits</small><b>${v.n}</b><i>${Number(v.kwp).toLocaleString('en-IN')} kWp quoted</i></div>
+<div class="card"><small>Site visits and quotations</small><b>${v.n}</b><i>${Number(v.kwp).toLocaleString('en-IN')} kWp quoted${Number(v.quick) ? ` · <a href="/sales/visits?${qs(Object.assign({ kind: 'quote' }, perQ))}">${Number(v.quick)} from the price list</a>` : ''}</i></div>
 <div class="card"><small>Value quoted</small><b>${inr(v.value)}</b><i>final price of the visits</i></div>
 <div class="card"><small>Converted</small><b>${Number(v.conv || 0)}</b><i>${inr(v.conv_value)} · ${Number(v.conv_kwp).toLocaleString('en-IN')} kWp · ${pct(Number(v.conv || 0), Number(v.n))} of visits</i></div>
 <div class="card"><small>Lost</small><b>${Number(v.lost || 0)}</b><i>${pct(Number(v.lost || 0), Number(v.n))} of visits</i></div>
@@ -157,16 +157,17 @@ ${d.rows.map((r) => `<tr><td style="white-space:nowrap">${esc(dmy(r.created))}</
 
 function visitsPage(d) {
   const f = d.f, total = d.rows.reduce((a, r) => a + Number(r.final_price || 0), 0);
-  return `<h1>Site visits</h1><p class="sub">${d.rows.length} visits · ${inr(total)} quoted${f.status === 'Due' ? ' · follow-up due today or earlier, oldest first' : ''}</p>
+  return `<h1>Site visits and quotations</h1><p class="sub">${d.rows.length} entries · ${inr(total)} quoted${f.status === 'Due' ? ' · follow-up due today or earlier, oldest first' : ''}</p>
 <form class="f" method="get" action="/sales/visits"><label>Visit from<input type="date" name="from" value="${esc(f.from)}"></label><label>To<input type="date" name="to" value="${esc(f.to)}"></label>
+<label>Kind<select name="kind"><option value="">All</option><option value="visit"${f.kind === 'visit' ? ' selected' : ''}>Site visits</option><option value="quote"${f.kind === 'quote' ? ' selected' : ''}>Price-list quotations</option></select></label>
 <label>Status${selBox('status', ['Open', 'Converted', 'Lost', 'Due'], f.status, 'Any')}</label><label>Executive${selBox('exec', d.ch.execs, f.exec, 'Everyone')}</label>
 <label>Search<input name="q" value="${esc(f.q)}" placeholder="name, mobile, place"></label><button>Show</button><a class="btn o" href="/sales/visits.csv?${qs(f)}">Download CSV</a></form>
 ${d.removed ? `<div class="note">Visit ${esc(d.removed)} was removed. It is listed in the "Deleted Visits" tab of the visit log sheet.</div>` : ''}
 <div class="tw"><table><thead><tr><th>Visit</th><th>Customer</th><th>Place</th><th>System</th><th class="n">Final price</th><th>Status</th><th>Executive</th><th>Next follow-up</th><th>Papers</th>${d.admin ? '<th></th>' : ''}</tr></thead><tbody>
 ${d.rows.map((r) => `<tr><td style="white-space:nowrap">${esc(dmy(r.visit_date))}<br><span class="mut">${esc(r.visit_no)}</span></td><td>${esc(r.customer)}<br><span class="mut">${esc(r.whatsapp)}</span></td><td>${esc(r.district)}<br><span class="mut">${esc(String(r.address || '').slice(0, 80))}</span></td>
 <td>${esc(r.system_name)}<br><span class="mut">${r.kwp === null ? '' : r.kwp + ' kWp · '}${esc(r.system_type)}${r.funding ? ' · ' + esc(r.funding) : ''}</span></td><td class="n">${r.final_price === null ? '' : inr(r.final_price)}${Number(r.discount) ? '<br><span class="mut">disc. ' + inr(r.discount) + '</span>' : ''}</td>
-<td><span class="tag ${esc(r.lead_status)}">${esc(r.lead_status)}</span></td><td>${esc(r.executive)}</td><td>${r.next_followup ? `<span class="${r.lead_status === 'Open' && r.next_followup <= d.today ? 'late' : ''}">${esc(dmy(r.next_followup))}</span>` : ''}${r.followup_note ? '<br><span class="mut">' + esc(String(r.followup_note).slice(0, 100)) + '</span>' : ''}${r.calls ? '<br><span class="mut">' + r.calls + ' call(s)</span>' : ''}</td>
-<td>${r.has_quote ? 'Quotation' : ''}${r.has_quote && r.has_report ? ' · ' : ''}${r.has_report ? 'Report' : ''}</td>${d.admin ? `<td><a href="/sales/visits/delete?${qs({ no: r.visit_no })}" style="color:var(--bad)">Remove</a></td>` : ''}</tr>`).join('') || '<tr><td colspan="10" class="mut">No visits match.</td></tr>'}
+<td><span class="tag ${esc(r.lead_status)}">${esc(r.lead_status)}</span>${r.quick ? '<br><span class="tag">Quote only</span>' : ''}</td><td>${esc(r.executive)}</td><td>${r.next_followup ? `<span class="${r.lead_status === 'Open' && r.next_followup <= d.today ? 'late' : ''}">${esc(dmy(r.next_followup))}</span>` : ''}${r.followup_note ? '<br><span class="mut">' + esc(String(r.followup_note).slice(0, 100)) + '</span>' : ''}${r.calls ? '<br><span class="mut">' + r.calls + ' call(s)</span>' : ''}</td>
+<td>${[r.quote_url ? `<a href="${esc(r.quote_url)}" target="_blank" rel="noopener">Quotation</a>` : r.has_quote ? 'Quotation' : '', r.report_url ? `<a href="${esc(r.report_url)}" target="_blank" rel="noopener">Report</a>` : r.has_report ? 'Report' : ''].filter(Boolean).join(' · ')}</td>${d.admin ? `<td><a href="/sales/visits/delete?${qs({ no: r.visit_no })}" style="color:var(--bad)">Remove</a></td>` : ''}</tr>`).join('') || '<tr><td colspan="10" class="mut">No visits match.</td></tr>'}
 </tbody></table></div>`;
 }
 
