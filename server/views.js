@@ -31,7 +31,7 @@ const head = (title) => `<!doctype html><html lang="en"><head><meta charset="utf
 
 function layout(o) {
   const tabs = [].concat(o.user.expense ? [['/', 'Expense'], ['/expense/claims', 'Claims'], ['/expense/advances', 'Advances']] : [],
-    o.user.sales ? (o.user.backend ? [] : [['/sales', 'Sales']]).concat([['/sales/leads', 'Leads'], ['/sales/visits', 'Site visits']]) : []);
+    o.user.sales ? (o.user.backend ? [] : [['/sales', 'Sales']]).concat([['/sales/leads', 'Leads'], ['/sales/visits', 'Site visits']], o.user.admin ? [['/sales/receipts', 'Receipts']] : []) : []);
   const s = o.sync || {}, src = o.sales ? 'visit log sheet' : 'Expense sheet';
   let note = '';
   if (!o.connected) note = `<div class="note bad"><b>Not connected to the ${src} yet.</b> The office has one key to add; until then these pages stay empty.</div>`;
@@ -206,6 +206,64 @@ If the executive's phone still holds this visit and sends it again, it is ignore
 <button style="background:var(--bad);border-color:var(--bad)">Remove permanently</button><a class="btn o" href="/sales/visits">Cancel</a></form>`;
 }
 
+// "Rupees Twelve Thousand Five Hundred Only" (Indian counting: thousand, lakh, crore)
+function rupeesInWords(amount) {
+  const one = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+  const ten = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+  const two = (n) => (n < 20 ? one[n] : ten[Math.floor(n / 10)] + (n % 10 ? ' ' + one[n % 10] : ''));
+  const three = (n) => [Math.floor(n / 100) ? one[Math.floor(n / 100)] + ' Hundred' : '', n % 100 ? two(n % 100) : ''].filter(Boolean).join(' ');
+  let n = Math.round(Number(amount) || 0); if (n <= 0) return 'Rupees Zero Only';
+  const parts = [];
+  const crore = Math.floor(n / 10000000); n %= 10000000; const lakh = Math.floor(n / 100000); n %= 100000; const thousand = Math.floor(n / 1000); n %= 1000;
+  if (crore) parts.push(three(crore) + ' Crore'); if (lakh) parts.push(two(lakh) + ' Lakh'); if (thousand) parts.push(two(thousand) + ' Thousand'); if (n) parts.push(three(n));
+  return 'Rupees ' + parts.join(' ') + ' Only';
+}
+
+function receiptsPage(d) {
+  const f = d.f, total = d.rows.reduce((a, r) => a + Number(r.amount || 0), 0);
+  return `<h1>Cash receipts</h1><p class="sub">${d.rows.length} receipts · ${inr(total)} · made in the Sales app by franchisees, managers and the backend team · only founders see this page</p>
+${d.removed ? `<div class="note">Receipt ${esc(d.removed)} was deleted. It is listed in the "Deleted Receipts" tab of the visit log sheet.</div>` : ''}
+<form class="f" method="get" action="/sales/receipts"><label>From<input type="date" name="from" value="${esc(f.from)}"></label><label>To<input type="date" name="to" value="${esc(f.to)}"></label>
+<label>Received by${selBox('by', d.people, f.by, 'Everyone')}</label><label>Search<input name="q" value="${esc(f.q)}" placeholder="customer, mobile, receipt no."></label><button>Show</button>
+<a class="btn o" href="/sales/receipts.csv?${qs(f)}">Download CSV</a></form>
+<div class="tw"><table><thead><tr><th>Date</th><th>Receipt no.</th><th>Customer</th><th class="n">Amount</th><th>Towards</th><th>Received by</th><th>Remarks</th><th></th></tr></thead><tbody>
+${d.rows.map((r) => `<tr><td style="white-space:nowrap">${esc(hm(r.at))}</td><td><a href="/sales/receipts/view?${qs({ no: r.receipt_no })}" target="_blank" rel="noopener">${esc(r.receipt_no)}</a></td><td>${esc(r.customer)}<br><span class="mut">${esc(r.mobile)}</span></td>
+<td class="n"><b>${inr(r.amount)}</b></td><td>${esc(r.towards)}${r.visit_no ? '<br><span class="mut">' + esc(r.visit_no) + '</span>' : ''}</td><td>${esc(r.received_by)}<br><span class="mut">${esc(r.receiver_role)}</span></td><td>${esc(String(r.remarks || '').slice(0, 120))}</td>
+<td>${d.canDelete ? `<a href="/sales/receipts/delete?${qs({ no: r.receipt_no })}" style="color:var(--bad)">Delete</a>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="mut">No receipts match.</td></tr>'}
+</tbody></table></div>`;
+}
+
+function deleteReceiptPage(d) {
+  const r = d.row;
+  return `<h1>Delete this receipt?</h1><p class="sub">This cannot be undone from here.</p>
+<div class="tw"><table><tbody>
+<tr><th>Receipt</th><td>${esc(r.receipt_no)} · ${esc(hm(r.at))}</td></tr>
+<tr><th>Customer</th><td>${esc(r.customer)} · ${esc(r.mobile)}</td></tr>
+<tr><th>Amount</th><td><b>${inr(r.amount)}</b> in cash · ${esc(rupeesInWords(r.amount))}</td></tr>
+<tr><th>Towards</th><td>${esc(r.towards)}${r.visit_no ? ' · ' + esc(r.visit_no) : ''}</td></tr>
+<tr><th>Received by</th><td>${esc(r.received_by)} (${esc(r.receiver_role)})</td></tr></tbody></table></div>
+<div class="note" style="margin-top:14px"><b>What happens:</b> the receipt disappears from this page, from the founders' list in the app and from the list of the person who made it. A line is kept in the sheet's "Deleted Receipts" tab with your name.
+The PDF already given to the customer is not recalled: if cash was taken, settle that with the person who received it.</div>
+<form method="post" action="/sales/receipts/delete" style="display:flex;gap:10px"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><input type="hidden" name="no" value="${esc(r.receipt_no)}">
+<button style="background:var(--bad);border-color:var(--bad)">Delete permanently</button><a class="btn o" href="/sales/receipts">Cancel</a></form>`;
+}
+
+/** A receipt on one page, for printing from the browser (Ctrl+P). */
+function receiptPrintPage(r, co) {
+  return `${head('Receipt ' + r.receipt_no)}<body style="background:#fff"><main style="max-width:720px;border:1px solid var(--line);border-radius:10px;margin:24px auto;padding:28px 32px">
+<div style="display:flex;justify-content:space-between;gap:20px;align-items:flex-start;border-bottom:3px solid #f7a21b;padding-bottom:14px">
+<div><b style="font-size:17px">${esc(co.name)}</b><br><span class="mut" style="font-size:12.5px">${esc(co.address)}<br>${esc(co.contact)}<br>GSTIN: ${esc(co.gstin)}</span></div>
+<div style="background:#0e6b3a;color:#fff;border-radius:8px;padding:10px 16px;text-align:center;white-space:nowrap"><b>CASH RECEIPT</b><br><span style="font-size:12.5px">No: ${esc(r.receipt_no)}<br>${esc(hm(r.at))}</span></div></div>
+<p class="mut" style="margin:18px 0 2px;font-size:12px;font-weight:600">RECEIVED WITH THANKS FROM</p><p style="margin:0;font-size:17px"><b>${esc(r.customer)}</b></p><p style="margin:2px 0 0">${esc([r.mobile ? 'Mobile: ' + r.mobile : '', r.address].filter(Boolean).join(' · '))}</p>
+<div style="background:#e8f3ec;border-radius:8px;padding:14px 16px;margin:16px 0;display:flex;justify-content:space-between;gap:16px;align-items:center"><div><span class="mut" style="font-size:12px;font-weight:600">AMOUNT RECEIVED IN CASH</span><br><b style="font-size:26px">${inr(r.amount)}</b></div><b style="max-width:55%">${esc(rupeesInWords(r.amount))}</b></div>
+<table style="font-size:14px"><tbody><tr><th style="background:none;width:200px">Received towards</th><td>${esc(r.towards || '-')}</td></tr><tr><th style="background:none">Quotation / visit no.</th><td>${esc(r.visit_no || '-')}</td></tr>
+<tr><th style="background:none">Payment mode</th><td>Cash</td></tr><tr><th style="background:none">Received by</th><td>${esc(r.received_by)} (${esc(r.receiver_role)}) ${esc(r.receiver_mobile)}</td></tr>${r.remarks ? `<tr><th style="background:none">Remarks</th><td>${esc(r.remarks)}</td></tr>` : ''}</tbody></table>
+<div style="display:flex;justify-content:space-between;margin-top:70px;font-size:13px"><div style="border-top:1px solid #333;padding-top:6px;width:40%">Customer's signature</div><div style="border-top:1px solid #333;padding-top:6px;width:40%">For ${esc(co.name)}<br>Received by: ${esc(r.received_by)}</div></div>
+<p class="mut" style="font-size:12px;margin-top:22px">Office copy printed from the AVIP Solar ERP. The customer's copy is the PDF made in the Sales app.</p></main></body></html>`;
+}
+const receiptsCsv = (rows) => csvOf([['receipt_no', 'Receipt No'], ['at', 'Date'], ['customer', 'Customer'], ['mobile', 'Mobile'], ['address', 'Address'], ['amount', 'Amount'], ['towards', 'Towards'], ['visit_no', 'Visit No'],
+  ['remarks', 'Remarks'], ['received_by', 'Received By'], ['receiver_mobile', 'Receiver Mobile'], ['receiver_role', 'Receiver Role']], rows);
+
 const csvCell = (v) => { let t = v === null || v === undefined ? '' : String(v); if (/^[=+\-@\t\r]/.test(t) && isNaN(Number(t))) t = "'" + t; return /[",\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
 const csvOf = (cols, rows) => '﻿' + [cols.map((c) => c[1]).join(',')].concat(rows.map((r) => cols.map(([k]) => csvCell(r[k])).join(','))).join('\r\n') + '\r\n';
 const leadsCsv = (rows) => csvOf([['lead_id', 'Lead ID'], ['created', 'Created'], ['customer', 'Customer'], ['mobile', 'Mobile'], ['area', 'Area'], ['monthly_bill', 'Monthly Bill'], ['source', 'Source'], ['referred_by', 'Referred By'], ['type', 'Type'],
@@ -222,4 +280,4 @@ function csv(rows) {
   return '﻿' + [cols.map((c) => c[1]).join(',')].concat(rows.map((r) => cols.map(([k]) => cell(k === 'has_bill' ? (r[k] ? 'Yes' : 'No') : r[k])).join(','))).join('\r\n') + '\r\n';
 }
 
-module.exports = { layout, loginPage, overviewPage, claimsPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv };
+module.exports = { layout, loginPage, overviewPage, claimsPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };

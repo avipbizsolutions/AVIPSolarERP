@@ -114,6 +114,27 @@ assert.ok(ask('mgr2', 'visitFile', { number: 'AVQ-VK-1' }).ok && ask('exec', 'vi
 V.data[1][H.indexOf('Quotation PDF')] = 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/view';
 r = ask('mgr2', 'visitFile', { number: 'AVQ-VK-1' }); assert.ok(r.ok && !r.data && /^https:\/\/drive/.test(r.url), 'an old Drive file opens in the browser');
 
+// ---- cash receipts: made by a franchisee, a manager or the backend team; only a founder removes one
+const rc = (no, extra) => Object.assign({ number: no, at: Date.now(), name: 'Cash Customer', mobile: '9666666661', address: 'Patna', amount: 5000, towards: 'Booking advance', visitNo: 'AVQ-VK-1' }, extra);
+assert.ok(ask('fr', 'receipt', rc('RC-FO11-261130-01')).ok);
+assert.ok(ask('mgr2', 'receipt', rc('RC-PM33-261130-01', { amount: 12000.4 })).ok);
+assert.ok(ask('back', 'receipt', rc('RC-BO22-261130-01', { amount: 700 })).ok);
+r = ask('exec', 'receipt', rc('RC-VK98-261130-01')); assert.ok(r.ok === false && /Franchisee/.test(r.error), 'a sales executive cannot make a receipt');
+assert.strictEqual(ask('back', 'receipt', rc('RC-BO22-261130-02', { amount: 250000 })).ok, false);
+assert.strictEqual(ask('back', 'receipt', rc('RC-BO22-261130-03', { amount: 0 })).ok, false);
+// sent twice, or sent again with another amount: the first one stands
+assert.ok(ask('back', 'receipt', rc('RC-BO22-261130-01', { amount: 99999, name: 'Changed' })).ok);
+const rcs = (who) => ask(who, 'receipts', {}).receipts;
+assert.deepStrictEqual(rcs('back').map((x) => [x.number, x.amount, x.name, x.by, x.byRole]), [['RC-BO22-261130-01', 700, 'Cash Customer', 'Back Office', 'Backend Team']]);
+assert.strictEqual(rcs('mgr2').length, 1); assert.strictEqual(rcs('mgr2')[0].amount, 12000); assert.strictEqual(rcs('fr').length, 1); assert.strictEqual(rcs('exec').length, 0);
+assert.strictEqual(rcs('founder').length, 3); assert.strictEqual(rcs('boss').length, 3); assert.ok(ask('founder', 'receipts', {}).all && !ask('mgr2', 'receipts', {}).all);
+assert.strictEqual(rcs('founder')[0].mobile, '9666666661');
+for (const who of ['back', 'mgr2', 'fr', 'exec']) { r = ask(who, 'receiptDelete', { number: 'RC-BO22-261130-01' }); assert.ok(r.ok === false && /founder/.test(r.error), who + ' cannot delete a receipt'); }
+assert.ok(ask('founder', 'receiptDelete', { number: 'RC-BO22-261130-01' }).ok);
+assert.strictEqual(ask('founder', 'receiptDelete', { number: 'RC-BO22-261130-01' }).ok, false);
+assert.strictEqual(rcs('founder').length, 2); assert.strictEqual(rcs('back').length, 0);
+assert.ok(sheets['Deleted Receipts'].data.length === 2 && sheets['Deleted Receipts'].data[1][1] === 'The Founder' && sheets['Deleted Receipts'].data[1][3] === 'RC-BO22-261130-01');
+
 // removed visits are told to every phone with "me"
 assert.deepStrictEqual(ask('exec', 'me', {}).deletedVisits, []);
 sheets['Deleted Visits'] = new rt.Sheet('Deleted Visits', [['Deleted On', 'Deleted By', 'Visit No'], [new Date(), 'Boss', 'AVQ-OLD-1'], [new Date(), 'Boss', 'AVQ-OLD-2']]);

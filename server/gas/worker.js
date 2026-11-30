@@ -92,7 +92,7 @@ async function handle(m) {
     // with each person's Sales App Role, so the dashboard can keep the franchisees apart
     let people = null;
     try { people = ctx.authUsers_('sales').map((p) => ({ name: String(p.name || ''), mobile: String(p.mobile || ''), role: String(p.role || '') })); } catch (_) {}
-    return { people, sheets: ['Leads', 'Site Visits', 'Follow-ups'].filter((n) => sheets[n]).map((n) => ({ name: n, rows: sheets[n].data.map(rt.encodeRow) })) };
+    return { people, sheets: ['Leads', 'Site Visits', 'Follow-ups', 'Receipts'].filter((n) => sheets[n]).map((n) => ({ name: n, rows: sheets[n].data.map(rt.encodeRow) })) };
   }
   if (m.type === 'export') {
     let people = [];
@@ -100,6 +100,14 @@ async function handle(m) {
     return rt.exportOf(sheets, people);
   }
   if (m.type === 'deleteVisit' && SALES) return deleteVisit(m);
+  if (m.type === 'deleteReceipt' && SALES) {
+    // a founder deletes a cash receipt from the dashboard: the office script's own rule does it
+    let gone;
+    try { gone = ctx.removeReceipt(ctx.SpreadsheetApp.getActiveSpreadsheet(), String(m.number || ''), String(m.by || '')); }
+    catch (e) { return { ok: false, error: String(e.message || e) }; }
+    try { await save(); } catch (e) { console.error('save failed:', e.message); try { await loadAll(); } catch (_) { ctx = null; } return { ok: false, error: 'Could not save. Try again in a minute.' }; }
+    return { ok: true, wrote: true, receipt: gone };
+  }
   if (m.type === 'post') {
     let text;
     if (SALES && deletedVisits().size && m.body.length < 60 * 1024 * 1024) {

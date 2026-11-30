@@ -156,6 +156,21 @@ const db = require('./db'), sync = require('./sync'), ex = require('./expense'),
     await k2.w.terminate(); k2 = mkS(); await k2.send({ type: 'load' });
     assert.deepStrictEqual(await k2.send({ type: 'export' }), x1, 'sales: saved and loaded again');
     const tv = await askS('team', {}); assert.ok(tv.ok && tv.visits.length === 1 && /^\d+\/\d+\/\d{4}$/.test(tv.visits[0]['Visit Date']), JSON.stringify(tv).slice(0, 300));
+    // a cash receipt made in the app: on the dashboard, printable, and deleted only through the founder's action
+    const [[pre]] = await db.pool.query(`SELECT COUNT(*) n FROM ${db.T('sales_receipts')}`); assert.strictEqual(pre.n, 0);
+    a = await askS('receipt', { number: 'RC-ST98-261130-01', at: Date.now(), name: 'Receipt Customer', mobile: '9000000007', address: 'Patna', amount: 12500, towards: 'Booking advance', visitNo: 'AVQ-ST-1' }); assert.ok(a.ok, 'receipt: ' + a.error);
+    await ss.importSales(await k2.send({ type: 'export' }));
+    const rcp = await sl.receipts({ q: 'Receipt Cust' });
+    assert.ok(rcp.rows.length === 1 && Number(rcp.rows[0].amount) === 12500 && rcp.rows[0].received_by === 'Vicky Kumar' && rcp.rows[0].mobile === '9000000007' && rcp.people[0] === 'Vicky Kumar', JSON.stringify(rcp.rows));
+    assert.strictEqual(v.rupeesInWords(12500), 'Rupees Twelve Thousand Five Hundred Only'); assert.strictEqual(v.rupeesInWords(199999), 'Rupees One Lakh Ninety Nine Thousand Nine Hundred Ninety Nine Only');
+    const rrow = await sl.receipt('RC-ST98-261130-01');
+    assert.ok(v.receiptPrintPage(rrow, { name: 'Co', address: 'A', contact: 'C', gstin: 'G' }).includes('Twelve Thousand Five Hundred') && v.receiptsPage({ f: {}, rows: rcp.rows, people: rcp.people, canDelete: true }).includes('/sales/receipts/delete?no=RC-ST98-261130-01') && v.deleteReceiptPage({ row: rrow, user: suser }).includes('Delete permanently'));
+    assert.ok(v.receiptsCsv(rcp.rows).includes('RC-ST98-261130-01'));
+    const dr = await k2.send({ type: 'deleteReceipt', number: 'RC-ST98-261130-01', by: 'Self Test' }); assert.ok(dr.ok && dr.wrote && dr.receipt.amount === 12500, 'delete receipt: ' + dr.error);
+    assert.strictEqual((await k2.send({ type: 'deleteReceipt', number: 'RC-ST98-261130-01', by: 'x' })).ok, false);
+    await ss.importSales(await k2.send({ type: 'export' }));
+    assert.strictEqual((await sl.receipts({})).rows.length, 0);
+    await ss.importSales(x1);
     // a founder removes the visit from the dashboard: gone, listed as deleted, and a phone sending it again changes nothing
     const dv = await k2.send({ type: 'deleteVisit', number: 'AVQ-ST-1', by: 'Self Test' }); assert.ok(dv.ok && dv.wrote, 'delete visit: ' + dv.error);
     assert.strictEqual((await k2.send({ type: 'deleteVisit', number: 'AVQ-ST-1', by: 'x' })).ok, false);

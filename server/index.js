@@ -119,6 +119,19 @@ http.createServer(async (req, res) => {
       console.log(new Date().toISOString(), 'visit removed', no, 'by', user.name);
       return go(res, '/sales/visits?removed=' + encodeURIComponent(no));
     }
+    // a founder deletes a cash receipt (asked twice: the page before this one shows it)
+    if (p === '/sales/receipts/delete' && req.method === 'POST') {
+      const f = await form(req);
+      if (!sameSite(req) || f.csrf !== user.csrf) return send(res, 403, 'Not allowed', 'text/plain');
+      if (!user.admin) return send(res, 403, 'Only founders can delete a receipt.', 'text/plain');
+      const no = clip(f.no, 60);
+      const r = await gas.sales.admin({ type: 'deleteReceipt', number: no, by: user.name });
+      if (!r.ok) return send(res, 409, v.layout({ tab: '/sales/receipts', title: 'Delete receipt', user, sales: true, connected: true, sync: await sync.lastSync('sales'), live: true,
+        body: `<h1>Not deleted</h1><div class="note bad">${v.esc(r.error || 'Something went wrong.')}</div><p><a class="btn o" href="/sales/receipts">Back to receipts</a></p>` }));
+      await db.pool.query(`DELETE FROM ${db.T('sales_receipts')} WHERE receipt_no = ?`, [no]).catch(() => {});
+      console.log(new Date().toISOString(), 'receipt deleted', no, 'by', user.name);
+      return go(res, '/sales/receipts?removed=' + encodeURIComponent(no));
+    }
     if (req.method !== 'GET') return send(res, 405, 'Not allowed', 'text/plain');
 
     const limited = user.role === 'Approver'; // managers do not see founders' advances
@@ -178,6 +191,20 @@ http.createServer(async (req, res) => {
         const rows = await sl.leads(lf);
         if (p.endsWith('.csv')) return send(res, 200, v.leadsCsv(rows), 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="avip-leads-${ex.today()}.csv"` });
         return spage('Leads', v.leadsPage({ f: lf, rows, ch: await sl.choices(scope), STAGES: sl.STAGES, OPEN: sl.OPEN, today: ex.today(), pickTeam: user.admin }));
+      }
+      if (p.startsWith('/sales/receipts')) {
+        if (!user.admin) return send(res, 403, 'Cash receipts are for the founders.', 'text/plain');
+        if (p === '/sales/receipts/view' || p === '/sales/receipts/delete') {
+          const row = await sl.receipt(clip(q.no, 60));
+          if (!row) return go(res, '/sales/receipts');
+          if (p.endsWith('/delete')) return gas.sales.isMaster() ? spage('Delete receipt', v.deleteReceiptPage({ row, user })) : send(res, 409, 'Not available while the sheet is the master.', 'text/plain');
+          return send(res, 200, v.receiptPrintPage(row, { name: 'AVIP Business Solutions LLP', address: 'AIIMS - Naubatpur New Nahar Road, Patna - 801109, Bihar', contact: '+91 92881 76289 · contact@avipsolar.in · avipsolar.in', gstin: '10ABNFA7064N1Z7' }));
+        }
+        const rf = { from: isDay(q.from), to: isDay(q.to), by: clip(q.by, 120), q: clip(q.q, 80) };
+        const data = await sl.receipts(rf);
+        if (p === '/sales/receipts.csv') return send(res, 200, v.receiptsCsv(data.rows), 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="avip-cash-receipts-${ex.today()}.csv"` });
+        if (p !== '/sales/receipts') return send(res, 404, 'Not found', 'text/plain');
+        return spage('Cash receipts', v.receiptsPage({ f: rf, rows: data.rows, people: data.people, canDelete: gas.sales.isMaster(), removed: clip(q.removed, 60) }));
       }
       if (p === '/sales/visits/delete') {
         if (!user.admin) return send(res, 403, 'Only founders can remove a visit.', 'text/plain');

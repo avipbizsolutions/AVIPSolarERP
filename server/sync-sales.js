@@ -32,6 +32,7 @@ async function importSales(dump) {
   const tab = (n) => (dump.sheets || []).find((x) => x.name === n);
   const leads = objects(tab('Leads')).filter((l) => s(l['Lead ID']) !== '');
   const visits = objects(tab('Site Visits')).filter((v) => s(v['Visit No']) !== '');
+  const receipts = objects(tab('Receipts')).filter((r) => s(r['Receipt No']) !== '');
   const calls = objects(tab('Follow-ups')).filter((c) => s(c['Visit No']) !== '' || s(c['Customer']) !== '');
   // who is a franchisee: from the team directory sent with the copy; if it did not come, the last known list
   let fr;
@@ -41,7 +42,7 @@ async function importSales(dump) {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    for (const t of ['sales_leads', 'sales_visits', 'sales_followups']) await conn.query(`DELETE FROM ${T(t)}`);
+    for (const t of ['sales_leads', 'sales_visits', 'sales_followups', 'sales_receipts']) await conn.query(`DELETE FROM ${T(t)}`);
     const ins = async (table, cols, rows) => { for (let i = 0; i < rows.length; i += 200) await conn.query(`INSERT INTO ${T(table)} (${cols.join(',')}) VALUES ? ON DUPLICATE KEY UPDATE sheet_row = VALUES(sheet_row)`, [rows.slice(i, i + 200)]); };
     await ins('sales_leads', ['lead_id', 'sheet_row', 'created', 'customer', 'mobile', 'area', 'monthly_bill', 'source', 'referred_by', 'type', 'finance', 'notes', 'stage', 'lost_reason', 'executive', 'exec_mobile',
       'next_action', 'next_action_at', 'visit_at', 'visit_no', 'updated', 'created_by', 'franchise'],
@@ -57,6 +58,9 @@ async function importSales(dump) {
       await conn.query(`INSERT INTO ${T('sales_followups')} (received, call_time, visit_no, executive, customer, result, note, next_followup, lead_status) VALUES ?`,
         [calls.slice(i, i + 200).map((c) => [dt(c['Received']), s(c['Call Time'], 60), s(c['Visit No'], 60), s(c['Sales Executive'], 120), s(c['Customer'], 160), s(c['Result'], 120), s(c['Note']), day(c['Next Follow-up']), s(c['Lead Status'], 40)])]);
     }
+    await ins('sales_receipts', ['receipt_no', 'sheet_row', 'received', 'at', 'customer', 'mobile', 'address', 'amount', 'towards', 'visit_no', 'remarks', 'received_by', 'receiver_mobile', 'receiver_role'],
+      receipts.map((r) => [s(r['Receipt No'], 60), r._row, dt(r['Received']), dt(r['Date']), s(r['Customer'], 160), mob(r['Mobile']), s(r['Address']), nOrNull(r['Amount']) || 0, s(r['Towards'], 80), s(r['Visit No'], 60),
+        s(r['Remarks']), s(r['Received By'], 120), mob(r['Receiver Mobile']), s(r['Receiver Role'], 40)]));
     await conn.commit();
   } catch (e) { await conn.rollback(); throw e; } finally { conn.release(); }
   return { leads: leads.length, visits: visits.length, calls: calls.length };

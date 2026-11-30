@@ -67,4 +67,17 @@ async function choices(scope) {
   return { execs: e.map((x) => x.v), sources: s.map((x) => x.v) };
 }
 
-module.exports = { overview, leads, visits, choices, STAGES, OPEN };
+/** Cash receipts (founders). */
+async function receipts(f) {
+  const where = ['1=1'], args = [];
+  if (f.from) { where.push('at >= ?'); args.push(f.from + ' 00:00:00'); }
+  if (f.to) { where.push('at <= ?'); args.push(f.to + ' 23:59:59'); }
+  if (f.by) { where.push('received_by = ?'); args.push(f.by); }
+  if (f.q) { where.push('(customer LIKE ? OR mobile LIKE ? OR receipt_no LIKE ? OR visit_no LIKE ?)'); const l = like(f.q); args.push(l, l, l, l); }
+  const [rows] = await pool.query(`SELECT * FROM ${T('sales_receipts')} WHERE ${where.join(' AND ')} ORDER BY at DESC, sheet_row DESC LIMIT 5000`, args);
+  const [by] = await pool.query(`SELECT DISTINCT received_by v FROM ${T('sales_receipts')} WHERE received_by <> '' ORDER BY 1`);
+  return { rows, people: by.map((x) => x.v) };
+}
+async function receipt(no) { const [[r]] = await pool.query(`SELECT * FROM ${T('sales_receipts')} WHERE receipt_no = ?`, [no]); return r || null; }
+
+module.exports = { overview, leads, visits, choices, receipts, receipt, STAGES, OPEN };
