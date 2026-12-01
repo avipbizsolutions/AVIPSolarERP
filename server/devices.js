@@ -50,12 +50,18 @@ async function rosters(gas) {
 }
 
 /** One entry per person: name, mobile and, for each app, the role and the phone last used. */
-async function table(gas) {
-  const { out, errors } = await rosters(gas);
+async function table(gas, dir) {
+  // with the full Team Directory (dir): everyone, also disabled people and people without any app; otherwise the active people of each app
+  const { out, errors } = dir ? { out: Object.fromEntries(APPS.map(([a]) => [a, []])), errors: [] } : await rosters(gas);
   const [rows] = await pool.query(`SELECT app, mobile, install_id, name, app_version, model, android, perms, DATE_FORMAT(CONVERT_TZ(seen_at, '+00:00', '+05:30'), '%Y-%m-%d %H:%i') seen FROM ${T('app_devices')} ORDER BY seen_at DESC`);
   const people = new Map();
   const person = (m, name) => { if (!people.has(m)) people.set(m, { mobile: m, name: name || '', apps: {} }); const p = people.get(m); if (!p.name && name) p.name = name; return p; };
   for (const [app] of APPS) for (const u of out[app] || []) { const m = mob(u.mobile); if (m.length === 10) person(m, u.name).apps[app] = { role: u.role || '—', team: u.team || '', phones: [] }; }
+  if (dir) for (const u of dir.people) {
+    const m = mob(u.mobile); if (m.length !== 10) continue;
+    const p = person(m, u.name); Object.assign(p, { id: u.id, active: u.active !== false, team: u.team || '', designation: u.designation || '' });
+    for (const [app] of APPS) if (u.roles && u.roles[app]) p.apps[app] = { role: u.roles[app], phones: [] };
+  }
   const latest = {};
   for (const r of rows) {
     const p = person(r.mobile, r.name);
@@ -65,7 +71,20 @@ async function table(gas) {
     if (!latest[r.app] || newer(r.app_version, latest[r.app])) latest[r.app] = r.app_version;
   }
   const list = [...people.values()].sort((a, b) => a.name.localeCompare(b.name));
-  return { people: list, latest, errors, apps: APPS, reporting: ['sales', 'expense'] };
+  return { people: list, latest, errors, apps: APPS, reporting: ['sales', 'expense'], editable: !!dir };
 }
 
-module.exports = { isReport, report, table, newer, PERMS };
+
+// ---- app access: kept in the Team Directory sheet, read and changed through the common login service
+const bridge = require('./gas/bridge');
+const authAsk = async (kind, body) => (await bridge.ask('erpAuth', { authKind: kind, body }, 45000)).auth;
+/** Everyone in the Team Directory with their roles, and the roles each app has. Founders only (the login service checks again). */
+const directory = (user) => authAsk('directory', { byId: user.id });
+/** Sets one person's app roles and Active / Disabled. The login service refuses anything a founder may not do and keeps the Access Log. */
+async function setAccess(user, id, roles, active) {
+  const r = await authAsk('setAccess', { byId: user.id, id, roles, active });
+  rosterCache = { at: 0, v: null };
+  return r;
+}
+
+module.exports = { isReport, report, table, newer, PERMS, directory, setAccess, APPS };

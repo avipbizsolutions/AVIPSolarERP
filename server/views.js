@@ -287,11 +287,13 @@ const PERM_NAMES = { location: 'Location', locationAlways: 'Location all the tim
 function usersPage(d) {
   const chip = (ok, t) => `<span style="display:inline-block;margin:1px 4px 1px 0;padding:1px 7px;border-radius:9px;font-size:12px;white-space:nowrap;background:${ok ? '#E6F4EA' : '#FDECEC'};color:${ok ? '#14602B' : '#A12626'}">${ok ? '✓' : '✗'} ${t}</span>`;
   let rows = '', n = 0, old = 0, off = 0;
+  const personCell = (p, span) => `<td rowspan="${span}" style="vertical-align:top"><b>${esc(p.name || '—')}</b>${p.active === false ? ' <span style="padding:1px 7px;border-radius:9px;font-size:12px;background:#FDECEC;color:#A12626">Disabled</span>' : ''}<br><span class="mut">${esc(p.mobile)}${p.designation ? ' · ' + esc(p.designation) : ''}</span>${d.editable && p.id ? `<br><a href="/users/edit?id=${encodeURIComponent(p.id)}">Change access</a>` : ''}</td>`;
   for (const p of d.people) {
     const apps = d.apps.filter(([a]) => p.apps[a]);
+    if (!apps.length) { rows += `<tr>${personCell(p, 1)}<td colspan="6" class="mut">No app access</td></tr>`; continue; }
     apps.forEach(([a, label], i) => {
       const x = p.apps[a], ph = x.phones[0];
-      const who = i === 0 ? `<td rowspan="${apps.length}" style="vertical-align:top"><b>${esc(p.name || '—')}</b><br><span class="mut">${esc(p.mobile)}</span></td>` : '';
+      const who = i === 0 ? personCell(p, apps.length) : '';
       const role = x.gone ? '<span class="mut">Not in the Team Directory now</span>' : esc(x.role || '—');
       let rest;
       if (ph) {
@@ -307,10 +309,29 @@ function usersPage(d) {
     });
   }
   return `<h1>Users</h1><p class="sub">Everyone in the Team Directory, the apps they may use, and what their phone reported the last time each app was opened. ${d.people.length} people · ${n} app installs reporting · ${old} on an older version · ${off} with a permission switched off.</p>
+${d.saved ? `<div class="note"><b>${esc(d.savedName)}:</b> ${esc(d.saved)}. The apps follow within about 10 minutes; the person may be asked to log in again.</div>` : ''}
+${d.dirError ? `<div class="note bad"><b>Roles cannot be changed here yet.</b> ${/unknown kind/i.test(d.dirError) ? 'One step is left: the AVIP Auth script in the Team Directory sheet needs its new version.' : esc(d.dirError)} Until then this page shows only active people.</div>` : ''}
 ${d.errors.length ? `<div class="note bad">Could not read the people list for ${esc(d.errors.join('; '))}. Roles for that app are missing below; refresh in a minute.</div>` : ''}
 <div class="tw"><table><thead><tr><th>Person</th><th>App</th><th>Role</th><th>App version</th><th>Phone</th><th>Permissions</th><th>Last opened</th></tr></thead>
 <tbody>${rows || '<tr><td colspan="7" class="mut">Nobody yet.</td></tr>'}</tbody></table></div>
 <p class="sub">A red cross means the person switched that permission off on the phone; they can turn it on in the phone's Settings → Apps. "Latest" is the newest version any phone has reported. Roles are changed in the Team Directory sheet.</p>`;
 }
 
-module.exports = { usersPage, layout, loginPage, overviewPage, claimsPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };
+function userEditPage(d) {
+  const p = d.person, me = p.id === d.user.id;
+  const pick = (app) => (d.picked && typeof d.picked[app] === 'string' ? d.picked[app] : p.roles[app] || '');
+  const active = d.pickedActive ? d.pickedActive === 'yes' : p.active !== false;
+  const sel = ([app, label]) => `<label for="r_${app}" style="display:block;font-size:13px;color:var(--mut);margin:14px 0 4px">AVIP Solar ${label}</label>
+<select id="r_${app}" name="${app}" style="min-width:240px;font-size:15px;padding:6px"><option value=""${pick(app) === '' ? ' selected' : ''}>No access</option>${(d.choices[app] || []).map((r) => `<option value="${esc(r)}"${pick(app) === r ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select>`;
+  return `<h1>App access: ${esc(p.name)}</h1><p class="sub">${esc(p.mobile)}${p.designation ? ' · ' + esc(p.designation) : ''}${p.team ? ' · ' + esc(p.team) : ''} · Employee ID ${esc(p.id)}</p>
+${d.error ? `<div class="note bad">${esc(d.error)}</div>` : ''}
+<form method="post" action="/users/save" style="background:#fff;border-radius:14px;padding:6px 22px 22px;max-width:520px">
+<input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><input type="hidden" name="id" value="${esc(p.id)}">
+${d.apps.map(sel).join('')}
+<label for="r_active" style="display:block;font-size:13px;color:var(--mut);margin:14px 0 4px">Status</label>
+<select id="r_active" name="active" style="min-width:240px;font-size:15px;padding:6px"><option value="yes"${active ? ' selected' : ''}>Active</option><option value="no"${active ? '' : ' selected'}>Disabled (blocked from every app)</option></select>
+<p style="margin-top:20px"><button style="font-size:15px;padding:8px 20px">Save</button> &nbsp; <a href="/users">Cancel</a></p></form>
+<p class="sub" style="max-width:560px">"No access" means the person cannot open that app. A change reaches the apps within about 10 minutes. Every change is written, with your name, to the "Access Log" tab of the Team Directory sheet.${me ? ' You cannot remove your own founder role or disable yourself; another founder does that.' : ''} New people, mobile numbers and PIN resets are still done in the Team Directory sheet.</p>`;
+}
+
+module.exports = { userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };

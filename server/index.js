@@ -157,7 +157,36 @@ http.createServer(async (req, res) => {
     // founders: every person, the apps they may use, and what their phone last reported
     if (p === '/users') {
       if (!user.admin) return send(res, 403, 'This page is for the founders.', 'text/plain');
-      return send(res, 200, v.layout({ tab: '/users', title: 'Users', user, connected: true, sync: { good: null }, quiet: true, body: v.usersPage(await devices.table(gas)) }));
+      let dir = null, dirError = '';
+      try { dir = await devices.directory(user); } catch (e) { dirError = String(e.message || e); }
+      const t = await devices.table(gas, dir);
+      t.dirError = dirError; t.saved = clip(q.saved, 300); t.savedName = clip(q.name, 120);
+      return send(res, 200, v.layout({ tab: '/users', title: 'Users', user, connected: true, sync: { good: null }, quiet: true, body: v.usersPage(t) }));
+    }
+    // a founder changes one person's app roles or switches the person off
+    if (p === '/users/edit' || p === '/users/save') {
+      if (!user.admin) return send(res, 403, 'This page is for the founders.', 'text/plain');
+      const upage = (body, code) => send(res, code || 200, v.layout({ tab: '/users', title: 'App access', user, connected: true, sync: { good: null }, quiet: true, body }));
+      let dir;
+      try { dir = await devices.directory(user); } catch (e) { return upage(`<h1>App access</h1><div class="note bad">${v.esc(String(e.message || e))}</div><p><a href="/users">Back to Users</a></p>`, 409); }
+      if (p === '/users/edit') {
+        const person = dir.people.find((x) => x.id === clip(q.id, 60));
+        if (!person) return go(res, '/users');
+        return upage(v.userEditPage({ person, choices: dir.choices, user, apps: devices.APPS }));
+      }
+      if (req.method !== 'POST') return go(res, '/users');
+      const f = await form(req);
+      if (!sameSite(req) || f.csrf !== user.csrf) return send(res, 403, 'Not allowed', 'text/plain');
+      const person = dir.people.find((x) => x.id === clip(f.id, 60));
+      if (!person) return go(res, '/users');
+      const roles = {};
+      for (const [a] of devices.APPS) if (typeof f[a] === 'string') roles[a] = clip(f[a], 40);
+      try {
+        const r = await devices.setAccess(user, person.id, roles, f.active === 'yes' ? true : f.active === 'no' ? false : undefined);
+        return go(res, '/users?name=' + encodeURIComponent(person.name) + '&saved=' + encodeURIComponent((r.changed || []).join('; ') || 'nothing changed'));
+      } catch (e) {
+        return upage(v.userEditPage({ person, choices: dir.choices, user, apps: devices.APPS, error: String(e.message || e), picked: roles, pickedActive: f.active }), 409);
+      }
     }
     const per = ex.period(q);
 
