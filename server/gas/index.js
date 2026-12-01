@@ -14,13 +14,16 @@ const DATA = process.env.ERP_DATA_DIR || path.join(os.homedir(), 'erp-data');
 const PHOTO_DIR = process.env.PHOTO_DIR || path.join(DATA, 'expense-photos');
 const FILE_DIR = path.join(DATA, 'sales-files');
 
+// once the login service runs on this server, the office scripts ask it here (set before the workers start)
+let authLocal = null;
+
 function makeApp(cfg) {
   const bridge = cfg.bridge;
   let worker = null, seq = 0, master = false, loaded = false;
   const waiting = new Map();
 
   function start() {
-    worker = new Worker(path.join(__dirname, 'worker.js'), { workerData: { app: cfg.name, scriptDir: cfg.scriptDir, photoDir: PHOTO_DIR, fileDir: FILE_DIR } });
+    worker = new Worker(path.join(__dirname, 'worker.js'), { workerData: { app: cfg.name, scriptDir: cfg.scriptDir, photoDir: PHOTO_DIR, fileDir: FILE_DIR, authLocal: cfg.name === 'auth' ? null : authLocal } });
     worker.on('message', (m) => { const w = waiting.get(m.id); if (!w) return; waiting.delete(m.id); m.error ? w.reject(new Error(m.error)) : w.resolve(m.result); });
     let gone = false;
     const down = (e) => { if (gone) return; gone = true; console.error(cfg.name + ' worker stopped:', e && e.message ? e.message : e); for (const w of waiting.values()) w.reject(new Error('worker stopped')); waiting.clear(); loaded = false; setTimeout(() => { start(); load().catch(() => {}); }, 2000); };
@@ -91,7 +94,7 @@ function makeApp(cfg) {
     try { const r = await send(m); if (r.wrote) { refresh(); mirrorSoon(); } return r; }
     catch (e) { return { ok: false, error: 'The office server is busy. Try again in a minute.' }; }
   }
-  return { boot, post, admin, mirrorState, isMaster: () => master, isLoaded: () => loaded };
+  return { boot, post, admin, mirrorState, isMaster: () => master, isLoaded: () => loaded, tell: (m) => (worker && loaded ? send(m).catch(() => null) : Promise.resolve(null)) };
 }
 
 const expense = makeApp({ name: 'expense', bridge: bridges, scriptDir: path.join(__dirname, 'expense'), outbox: 'mirror_outbox',
@@ -123,9 +126,49 @@ async function copyOnePhoto() {
   } catch (e) { console.error('photo copy:', e.message); }
 }
 
-function boot() {
+// The login service (Team Directory). Its changes go back into the directory sheet through the Expense office script, which holds its key.
+const authBridge = { ready: bridges.ready, ask: async (kind, body) => (await bridges.ask('erpAuth', { authKind: kind, body: body || {} }, 120000)).auth };
+const authApp = makeApp({ name: 'auth', bridge: authBridge, scriptDir: path.join(__dirname, 'auth'), outbox: 'auth_outbox', rebuild: async (x) => `${x.people} people` });
+const crypto = require('crypto');
+const INTERNAL = crypto.randomBytes(32).toString('hex'); // lets this server's own office scripts ask the login service; never leaves the machine
+let authKey = '';
+const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+const auth = {
+  isMaster: () => authApp.isMaster(), isLoaded: () => authApp.isLoaded(), mirrorState: authApp.mirrorState,
+  /** A login question from an office script: this server's own (internal key) or one still on Google (the login service's key). */
+  async post(body, local) {
+    let d; try { d = JSON.parse(body); } catch (_) { return JSON.stringify({ ok: false, error: 'Bad message' }); }
+    const mine = local && d.internalKey && same(d.internalKey, INTERNAL);
+    if (!mine && !(authKey && d.serverKey && same(d.serverKey, authKey))) return JSON.stringify({ ok: false, error: 'Not allowed' });
+    if (!['login', 'setPin', 'verify', 'users'].includes(d.kind)) return JSON.stringify({ ok: false, error: 'unknown kind' });
+    delete d.internalKey; d.serverKey = authKey;
+    return authApp.post(JSON.stringify(d));
+  },
+  /** The dashboard's own login. */
+  async login(mobile, pin) {
+    const r = JSON.parse(await authApp.post(JSON.stringify({ serverKey: authKey, kind: 'login', app: 'expense', mobile, pin, appVersion: 'erp-web' })));
+    if (!r.ok) throw new Error(r.error || 'Login failed.');
+    return r;
+  },
+  /** A founder's action on the Users page. Afterwards every office script forgets what it remembered, so the change counts at once. */
+  async admin(kind, body) {
+    const r = await authApp.admin({ type: 'authAdmin', kind, body });
+    if (!r.ok) throw new Error(r.error || 'Not available right now.');
+    if (r.wrote) for (const a of [expense, sales]) a.tell({ type: 'clearCache' });
+    return r.result;
+  },
+};
+
+async function boot() {
+  try {
+    if ((await db.setting('auth_master')) === 'server') {
+      authKey = (await db.setting('auth_server_key')) || '';
+      authLocal = { url: `http://127.0.0.1:${Number(process.env.PORT) || 3210}/api/auth`, key: INTERNAL };
+    }
+  } catch (e) { console.error('login service setting:', e.message); }
+  if (authLocal) authApp.boot();
   expense.boot(); sales.boot();
   setInterval(copyOnePhoto, 90000); setTimeout(copyOnePhoto, 20000);
 }
 
-module.exports = { boot, expense, sales, photos, files, idsIn, PHOTO_COLS };
+module.exports = { boot, expense, sales, auth, photos, files, idsIn, PHOTO_COLS };

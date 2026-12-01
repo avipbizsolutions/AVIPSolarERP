@@ -12,7 +12,7 @@ on:
         description: "deploy = only update the server. The other two move the Expense data and are done on an agreed day."
         type: choice
         default: deploy
-        options: [deploy, move-expense-to-server, move-expense-back-to-sheet, move-sales-to-server, move-sales-back-to-sheet]
+        options: [deploy, move-expense-to-server, move-expense-back-to-sheet, move-sales-to-server, move-sales-back-to-sheet, move-login-to-server, move-login-back-to-sheet]
 
 concurrency:
   group: deploy
@@ -62,6 +62,10 @@ jobs:
           curl -fsSL "$B/apps-script/Code.gs" -o server/gas/expense/Code.gs
           curl -fsSL "$B/apps-script/AuthClient.gs" -o server/gas/expense/AuthClient.gs
           grep -q 'function erpBridge_' server/gas/expense/Code.gs && grep -q 'function authUser_' server/gas/expense/AuthClient.gs
+          mkdir -p server/gas/auth
+          curl -fsSL "$B/auth-service/Code.gs" -o server/gas/auth/Code.gs
+          grep -q 'function erpForward_' server/gas/auth/Code.gs && grep -q 'function resetPin' server/gas/auth/Code.gs
+          echo "login service script: $(sha1sum < server/gas/auth/Code.gs | cut -c1-8)"
       - name: Send and restart
         run: |
           mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/k && chmod 600 ~/.ssh/k
@@ -99,11 +103,14 @@ jobs:
           node selftest.js
           node rehearse.js || true
           node rehearse-sales.js || true
+          node cutover-auth.js check || true
           case "$ACTION" in
             move-expense-to-server) node cutover.js on expense ;;
             move-expense-back-to-sheet) node cutover.js off expense ;;
             move-sales-to-server) node cutover.js on sales ;;
             move-sales-back-to-sheet) node cutover.js off sales ;;
+            move-login-to-server) node cutover-auth.js on ;;
+            move-login-back-to-sheet) node cutover-auth.js off ;;
           esac
           "$PM2" delete avip-erp >/dev/null 2>&1 || true
           "$PM2" start index.js --name avip-erp --time >/dev/null

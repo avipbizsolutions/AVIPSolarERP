@@ -8,10 +8,10 @@ const rt = require('./runtime');
 const bridges = require('./bridge');
 const { pool, T } = require('../db');
 
-const APP = workerData.app || 'expense';            // 'expense' | 'sales'
-const SALES = APP === 'sales';
+const APP = workerData.app || 'expense';            // 'expense' | 'sales' | 'auth' (the login service itself)
+const SALES = APP === 'sales', AUTH = APP === 'auth';
 const bridge = SALES ? bridges.sales : bridges;
-const ROWS = SALES ? 'sales_rows' : 'gas_rows', OUTBOX = SALES ? 'sales_outbox' : 'mirror_outbox';
+const ROWS = AUTH ? 'auth_rows' : SALES ? 'sales_rows' : 'gas_rows', OUTBOX = AUTH ? 'auth_outbox' : SALES ? 'sales_outbox' : 'mirror_outbox';
 const DIR = workerData.scriptDir;
 let sheets = {}, ctx = null, journal = [];
 const photos = SALES ? null : rt.photoStore(workerData.photoDir, (id) => bridge.askSync(rt.httpSync, 'erpPhoto', { id }));
@@ -28,6 +28,15 @@ async function loadAll() {
     sh.data.push(rt.decodeRow(typeof r.cells === 'string' ? JSON.parse(r.cells) : r.cells));
   }
   journal = [];
+  if (AUTH) {
+    // the login service: the Team Directory script itself, with the two keys it had on Google (so every PIN and login stays valid)
+    const key = async (k) => { const [[r]] = await pool.query(`SELECT v FROM ${T('settings')} WHERE k = ?`, [k]); return r ? String(r.v) : ''; };
+    const props = workerData.testProps || { SECRET: await key('auth_secret'), SERVER_KEY: await key('auth_server_key') };
+    if (!props.SECRET || !props.SERVER_KEY) throw new Error('login keys are missing');
+    ctx = rt.makeContext(sheets, { props, http: rt.httpSync, journal });
+    rt.load(ctx, path.join(DIR, 'Code.gs'));
+    return Object.keys(sheets).length;
+  }
   ctx = SALES ? rt.makeContext(sheets, { props: {}, drive: files.DriveApp, http: rt.httpSync, journal, display: salesDisplay })
     : rt.makeContext(sheets, { props: {}, photos, http: rt.httpSync, journal });
   for (const f of SALES ? ['AuthClient.gs', 'ErpBridge.gs', 'Code.gs'] : ['AuthClient.gs', 'Code.gs']) rt.load(ctx, path.join(DIR, f));
@@ -37,7 +46,16 @@ async function loadAll() {
     ctx.pushToInstallCheck = (d, installDate, reportPdf) => { try { bridge.askSync(rt.httpSync, 'erpCall', { fn: 'pushToInstallCheck', args: [d, installDate, reportPdf] }); } catch (e) { console.error('Installation hand-over failed:', e.message); } };
   }
   // the login service is asked through the office script on Google, which holds its key
-  ctx.authCall_ = (app, kind, body) => {
+  if (workerData.authLocal) {
+    // …or, once the login service has moved here, on this server itself
+    ctx.authCall_ = (app, kind, body) => {
+      const res = rt.httpSync(workerData.authLocal.url, { method: 'post', contentType: 'text/plain;charset=utf-8', timeout: 30,
+        payload: JSON.stringify(Object.assign({}, body || {}, { internalKey: workerData.authLocal.key, kind, app })) });
+      let o; try { o = JSON.parse(res.getContentText()); } catch (_) { throw new Error('Login service did not answer properly. Try again in a minute.'); }
+      if (!o.ok) throw new Error(o.error || 'Login failed.');
+      return o;
+    };
+  } else ctx.authCall_ = (app, kind, body) => {
     for (let attempt = 0; ; attempt++) {
       try { return bridge.askSync(rt.httpSync, 'erpAuth', { authKind: kind, body: body || {} }).auth; }
       catch (e) { if (attempt === 1 || !/Request failed|did not answer/.test(e.message)) throw e; }
@@ -88,6 +106,22 @@ const changed = () => journal.length > 0 || Object.values(sheets).some((sh) => s
 async function handle(m) {
   if (m.type === 'load') return { sheets: await loadAll() };
   if (!ctx) throw new Error('not loaded');
+  if (m.type === 'clearCache') { ctx._clearCache(); return { ok: true }; } // access was changed on the dashboard: forget remembered logins and people lists
+  if (AUTH) {
+    if (m.type === 'export') { const u = sheets['Users']; return { people: u ? Math.max(0, u.data.length - 1) : 0 }; }
+    if (m.type === 'authAdmin') { // a founder's action from the dashboard: the script's own rule does it and keeps the Access Log
+      if (!['directory', 'setAccess', 'addUser', 'editUser', 'resetPin'].includes(m.kind)) return { ok: false, error: 'unknown kind' };
+      let result;
+      try { result = ctx[m.kind](Object.assign({}, m.body || {}, { app: 'expense' })); }
+      catch (e) { journal.length = 0; if (changed()) { try { await loadAll(); } catch (_) { ctx = null; } } return { ok: false, error: String((e && e.message) || e) }; }
+      let wrote = false;
+      if (changed()) {
+        try { await save(); wrote = true; ctx._clearCache(); }
+        catch (e) { console.error('save failed:', e.message); try { await loadAll(); } catch (_) { ctx = null; } return { ok: false, error: 'Could not save. Try again in a minute.' }; }
+      }
+      return { ok: true, wrote, result };
+    }
+  }
   if (m.type === 'export' && SALES) {
     // with each person's Sales App Role, so the dashboard can keep the franchisees apart
     let people = null;

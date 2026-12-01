@@ -287,7 +287,7 @@ const PERM_NAMES = { location: 'Location', locationAlways: 'Location all the tim
 function usersPage(d) {
   const chip = (ok, t) => `<span style="display:inline-block;margin:1px 4px 1px 0;padding:1px 7px;border-radius:9px;font-size:12px;white-space:nowrap;background:${ok ? '#E6F4EA' : '#FDECEC'};color:${ok ? '#14602B' : '#A12626'}">${ok ? '✓' : '✗'} ${t}</span>`;
   let rows = '', n = 0, old = 0, off = 0;
-  const personCell = (p, span) => `<td rowspan="${span}" style="vertical-align:top"><b>${esc(p.name || '—')}</b>${p.active === false ? ' <span style="padding:1px 7px;border-radius:9px;font-size:12px;background:#FDECEC;color:#A12626">Disabled</span>' : ''}<br><span class="mut">${esc(p.mobile)}${p.designation ? ' · ' + esc(p.designation) : ''}</span>${d.editable && p.id ? `<br><a href="/users/edit?id=${encodeURIComponent(p.id)}">Change access</a>` : ''}</td>`;
+  const personCell = (p, span) => `<td rowspan="${span}" style="vertical-align:top"><b>${esc(p.name || '—')}</b>${p.active === false ? ' <span style="padding:1px 7px;border-radius:9px;font-size:12px;background:#FDECEC;color:#A12626">Disabled</span>' : ''}<br><span class="mut">${esc(p.mobile)}${p.designation ? ' · ' + esc(p.designation) : ''}</span>${d.editable && p.id ? `<br><a href="/users/edit?id=${encodeURIComponent(p.id)}">Change</a>` : ''}</td>`;
   for (const p of d.people) {
     const apps = d.apps.filter(([a]) => p.apps[a]);
     if (!apps.length) { rows += `<tr>${personCell(p, 1)}<td colspan="6" class="mut">No app access</td></tr>`; continue; }
@@ -309,29 +309,53 @@ function usersPage(d) {
     });
   }
   return `<h1>Users</h1><p class="sub">Everyone in the Team Directory, the apps they may use, and what their phone reported the last time each app was opened. ${d.people.length} people · ${n} app installs reporting · ${old} on an older version · ${off} with a permission switched off.</p>
-${d.saved ? `<div class="note"><b>${esc(d.savedName)}:</b> ${esc(d.saved)}. The apps follow within about 10 minutes; the person may be asked to log in again.</div>` : ''}
+${d.saved ? `<div class="note">${esc(d.saved)}.</div>` : ''}
+${d.editable && d.moved ? '<p><a href="/users/new" style="display:inline-block;background:var(--p);color:#fff;padding:8px 16px;border-radius:9px;text-decoration:none">Add a person</a></p>' : ''}
 ${d.dirError ? `<div class="note bad"><b>Roles cannot be changed here yet.</b> ${/unknown kind/i.test(d.dirError) ? 'One step is left: the AVIP Auth script in the Team Directory sheet needs its new version.' : esc(d.dirError)} Until then this page shows only active people.</div>` : ''}
 ${d.errors.length ? `<div class="note bad">Could not read the people list for ${esc(d.errors.join('; '))}. Roles for that app are missing below; refresh in a minute.</div>` : ''}
 <div class="tw"><table><thead><tr><th>Person</th><th>App</th><th>Role</th><th>App version</th><th>Phone</th><th>Permissions</th><th>Last opened</th></tr></thead>
 <tbody>${rows || '<tr><td colspan="7" class="mut">Nobody yet.</td></tr>'}</tbody></table></div>
-<p class="sub">A red cross means the person switched that permission off on the phone; they can turn it on in the phone's Settings → Apps. "Latest" is the newest version any phone has reported. Roles are changed in the Team Directory sheet.</p>`;
+<p class="sub">A red cross means the person switched that permission off on the phone; they can turn it on in the phone's Settings → Apps. "Latest" is the newest version any phone has reported. ${d.moved ? 'People, roles and PINs are kept on this server; the Team Directory sheet is a copy, and typing in it changes nothing.' : 'Roles are also kept in the Team Directory sheet.'}</p>`;
 }
+
+const fld = (id, label, name, value, extra) => `<label for="${id}" style="display:block;font-size:13px;color:var(--mut);margin:14px 0 4px">${label}</label><input id="${id}" name="${name}" value="${esc(value || '')}" style="min-width:260px;font-size:15px;padding:6px" ${extra || ''}>`;
+const roleSel = (d, pick) => ([app, label]) => `<label for="r_${app}" style="display:block;font-size:13px;color:var(--mut);margin:14px 0 4px">AVIP Solar ${label}</label>
+<select id="r_${app}" name="${app}" style="min-width:260px;font-size:15px;padding:6px"><option value=""${pick(app) === '' ? ' selected' : ''}>No access</option>${((d.choices || {})[app] || []).map((r) => `<option value="${esc(r)}"${pick(app) === r ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select>`;
+const BOX = 'background:#fff;border-radius:14px;padding:6px 22px 22px;max-width:520px;margin-bottom:18px';
+const BTN = 'font-size:15px;padding:8px 20px';
 
 function userEditPage(d) {
-  const p = d.person, me = p.id === d.user.id;
-  const pick = (app) => (d.picked && typeof d.picked[app] === 'string' ? d.picked[app] : p.roles[app] || '');
-  const active = d.pickedActive ? d.pickedActive === 'yes' : p.active !== false;
-  const sel = ([app, label]) => `<label for="r_${app}" style="display:block;font-size:13px;color:var(--mut);margin:14px 0 4px">AVIP Solar ${label}</label>
-<select id="r_${app}" name="${app}" style="min-width:240px;font-size:15px;padding:6px"><option value=""${pick(app) === '' ? ' selected' : ''}>No access</option>${(d.choices[app] || []).map((r) => `<option value="${esc(r)}"${pick(app) === r ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select>`;
-  return `<h1>App access: ${esc(p.name)}</h1><p class="sub">${esc(p.mobile)}${p.designation ? ' · ' + esc(p.designation) : ''}${p.team ? ' · ' + esc(p.team) : ''} · Employee ID ${esc(p.id)}</p>
-${d.error ? `<div class="note bad">${esc(d.error)}</div>` : ''}
-<form method="post" action="/users/save" style="background:#fff;border-radius:14px;padding:6px 22px 22px;max-width:520px">
-<input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><input type="hidden" name="id" value="${esc(p.id)}">
-${d.apps.map(sel).join('')}
+  const p = d.person, me = p.id === d.user.id, csrf = `<input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><input type="hidden" name="id" value="${esc(p.id)}">`;
+  const active = p.active !== false;
+  return `<h1>${esc(p.name)}</h1><p class="sub">${esc(p.mobile)}${p.designation ? ' · ' + esc(p.designation) : ''}${p.team ? ' · ' + esc(p.team) : ''} · Employee ID ${esc(p.id)} · <a href="/users">Back to Users</a></p>
+${d.saved ? `<div class="note"><b>Saved.</b> ${esc(d.saved)}.</div>` : ''}${d.error ? `<div class="note bad"><b>Not saved.</b> ${esc(d.error)}</div>` : ''}
+<form method="post" action="/users/save" style="${BOX}">${csrf}<h2 style="margin:16px 0 0;font-size:17px">App access</h2>
+${d.apps.map(roleSel(d, (app) => p.roles[app] || '')).join('')}
 <label for="r_active" style="display:block;font-size:13px;color:var(--mut);margin:14px 0 4px">Status</label>
-<select id="r_active" name="active" style="min-width:240px;font-size:15px;padding:6px"><option value="yes"${active ? ' selected' : ''}>Active</option><option value="no"${active ? '' : ' selected'}>Disabled (blocked from every app)</option></select>
-<p style="margin-top:20px"><button style="font-size:15px;padding:8px 20px">Save</button> &nbsp; <a href="/users">Cancel</a></p></form>
-<p class="sub" style="max-width:560px">"No access" means the person cannot open that app. A change reaches the apps within about 10 minutes. Every change is written, with your name, to the "Access Log" tab of the Team Directory sheet.${me ? ' You cannot remove your own founder role or disable yourself; another founder does that.' : ''} New people, mobile numbers and PIN resets are still done in the Team Directory sheet.</p>`;
+<select id="r_active" name="active" style="min-width:260px;font-size:15px;padding:6px"><option value="yes"${active ? ' selected' : ''}>Active</option><option value="no"${active ? '' : ' selected'}>Disabled (blocked from every app)</option></select>
+<p style="margin:18px 0 0"><button style="${BTN}">Save access</button></p></form>
+${d.moved ? `<form method="post" action="/users/details" style="${BOX}">${csrf}<h2 style="margin:16px 0 0;font-size:17px">Details</h2>
+${fld('d_name', 'Name', 'name', p.name, 'required maxlength="80"')}${fld('d_mobile', 'Mobile number (the login)', 'mobile', p.mobile, 'required inputmode="numeric" pattern="[0-9]{10}" maxlength="10"')}
+${fld('d_des', 'Designation', 'designation', p.designation, 'maxlength="60"')}${fld('d_team', 'Team', 'team', p.team, 'maxlength="40"')}
+<p style="margin:18px 0 0"><button style="${BTN}">Save details</button></p></form>
+<form method="post" action="/users/pin" style="${BOX}" autocomplete="off">${csrf}<h2 style="margin:16px 0 0;font-size:17px">Temporary PIN</h2>
+<p class="sub" style="margin:6px 0 0">For a forgotten PIN or a locked number. The person is logged out of every app, logs in once with this PIN and must then choose their own. Tell it to them yourself; it is not shown again.</p>
+${fld('d_pin', 'New temporary PIN (4 digits)', 'pin', '', 'required inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off"')}
+<p style="margin:18px 0 0"><button style="${BTN}">Give this PIN</button></p></form>` : ''}
+<p class="sub" style="max-width:560px">"No access" means the person cannot open that app. Changes count ${d.moved ? 'at once' : 'within about 10 minutes'}. Every change is written, with your name, to the Access Log.${me ? ' You cannot remove your own founder role or disable yourself; another founder does that.' : ''}</p>`;
 }
 
-module.exports = { userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };
+function userAddPage(d) {
+  const f = d.f || {};
+  return `<h1>Add a person</h1><p class="sub"><a href="/users">Back to Users</a></p>
+${d.error ? `<div class="note bad"><b>Not added.</b> ${esc(d.error)}</div>` : ''}
+<form method="post" action="/users/add" style="${BOX}" autocomplete="off"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}">
+${fld('a_name', 'Name', 'name', f.name, 'required maxlength="80"')}${fld('a_mobile', 'Mobile number (the login)', 'mobile', f.mobile, 'required inputmode="numeric" pattern="[0-9]{10}" maxlength="10"')}
+${fld('a_des', 'Designation', 'designation', f.designation, 'maxlength="60"')}${fld('a_team', 'Team', 'team', f.team, 'maxlength="40"')}
+${d.apps.map(roleSel(d, (app) => (typeof f[app] === 'string' ? f[app] : ''))).join('')}
+${fld('a_pin', 'Temporary PIN (4 digits)', 'pin', '', 'required inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off"')}
+<p style="margin:18px 0 0"><button style="${BTN}">Add</button></p></form>
+<p class="sub" style="max-width:560px">The Employee ID is given automatically. The person logs in with the mobile number and the temporary PIN, and chooses their own PIN at the first login.</p>`;
+}
+
+module.exports = { userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };

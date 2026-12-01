@@ -35,6 +35,8 @@ async function health() {
       if (gas.expense.isMaster()) { out.sheetCopy = await gas.expense.mirrorState(); if (!gas.expense.isLoaded()) out.ok = false; }
       out.salesMaster = gas.sales.isMaster() ? (gas.sales.isLoaded() ? 'server' : 'server, not loaded') : 'sheet';
       if (gas.sales.isMaster()) { out.salesSheetCopy = await gas.sales.mirrorState(); if (!gas.sales.isLoaded()) out.ok = false; }
+      out.loginMaster = gas.auth.isMaster() ? (gas.auth.isLoaded() ? 'server' : 'server, not loaded') : 'sheet';
+      if (gas.auth.isMaster()) { out.loginSheetCopy = await gas.auth.mirrorState(); if (!gas.auth.isLoaded()) out.ok = false; }
     }
   } catch (_) { out.ok = false; }
   return out;
@@ -90,6 +92,14 @@ http.createServer(async (req, res) => {
       try { body = await raw(req, 40 * 1024 * 1024); } catch (_) { return send(res, 413, JSON.stringify({ ok: false, error: 'Too large to send.' }), 'application/json'); }
       if (devices.isReport(body)) return send(res, 200, JSON.stringify(await devices.report('sales', body, gas.sales)), 'application/json');
       return send(res, 200, await gas.sales.post(body), 'application/json');
+    }
+
+    // the login service: asked by the office scripts on this server, and by the ones still on Google (through the Team Directory script)
+    if (p === '/api/auth') {
+      if (req.method !== 'POST') return send(res, 200, JSON.stringify({ ok: true, app: 'AVIP Auth' }), 'application/json');
+      let body;
+      try { body = await raw(req, 64 * 1024); } catch (_) { return send(res, 413, JSON.stringify({ ok: false, error: 'Too large' }), 'application/json');  }
+      return send(res, 200, await gas.auth.post(body, !req.headers['x-forwarded-for']), 'application/json');
     }
 
     if (p === '/login' && req.method === 'POST') {
@@ -154,39 +164,57 @@ http.createServer(async (req, res) => {
       const mime = String(gas.photos.meta(id).mime || 'image/jpeg');
       return send(res, 200, fs.readFileSync(gas.photos.file(id)), /^image\/(jpeg|png|webp)$/.test(mime) ? mime : 'application/octet-stream', { 'Cache-Control': 'private, max-age=3600' });
     }
-    // founders: every person, the apps they may use, and what their phone last reported
-    if (p === '/users') {
+    // founders: every person, the apps they may use, what their phone last reported; and the changes a founder makes to access
+    if (p === '/users' || p.startsWith('/users/')) {
       if (!user.admin) return send(res, 403, 'This page is for the founders.', 'text/plain');
+      const moved = gas.auth.isMaster();
+      const upage = (body, code) => send(res, code || 200, v.layout({ tab: '/users', title: 'Users', user, connected: true, sync: { good: null }, quiet: true, body }));
+      const back = (id, msg) => go(res, '/users' + (id ? '/edit?id=' + encodeURIComponent(id) + '&' : '?') + 'saved=' + encodeURIComponent(String(msg).slice(0, 300)));
+      const access = (kind, body) => devices.access(gas, user, kind, body);
+      const roleFields = (f) => { const roles = {}; for (const [a] of devices.APPS) if (typeof f[a] === 'string') roles[a] = clip(f[a], 40); return roles; };
+      if (req.method === 'POST') {
+        const f = await form(req); // read at once, before anything slow
+        if (!sameSite(req) || !f.csrf || f.csrf !== user.csrf) return upage('<h1>Not saved</h1><div class="note bad">This page was open from an earlier login. Nothing was changed.</div><p><a href="/users">Back to Users</a> and try again.</p>', 403);
+        const id = clip(f.id, 60);
+        try {
+          if (p === '/users/save') {
+            const r = await access('setAccess', { id, roles: roleFields(f), active: f.active === 'yes' ? true : f.active === 'no' ? false : undefined });
+            return back(id, (r.changed || []).join('; ') || 'Nothing changed');
+          }
+          if (p === '/users/details') {
+            const r = await access('editUser', { id, name: clip(f.name, 80), mobile: clip(f.mobile, 20), designation: clip(f.designation, 60), team: clip(f.team, 40) });
+            return back(id, (r.changed || []).join('; ') || 'Nothing changed');
+          }
+          if (p === '/users/pin') {
+            await access('resetPin', { id, pin: clip(f.pin, 4) });
+            return back(id, 'Temporary PIN given. The person logs in with it once and then chooses a new PIN');
+          }
+          if (p === '/users/add') {
+            const r = await access('addUser', { name: clip(f.name, 80), mobile: clip(f.mobile, 20), designation: clip(f.designation, 60), team: clip(f.team, 40), pin: clip(f.pin, 4), roles: roleFields(f) });
+            return back(r.person.id, 'Added with Employee ID ' + r.person.id);
+          }
+        } catch (e) {
+          const msg = String(e.message || e);
+          if (p === '/users/add') { let dir = null; try { dir = await access('directory'); } catch (_) {} return upage(v.userAddPage({ choices: dir ? dir.choices : {}, user, apps: devices.APPS, error: msg, f }), 409); }
+          return go(res, '/users/edit?id=' + encodeURIComponent(id) + '&error=' + encodeURIComponent(msg.slice(0, 300)));
+        }
+        return go(res, '/users');
+      }
       let dir = null, dirError = '';
-      try { dir = await devices.directory(user); } catch (e) { dirError = String(e.message || e); }
-      const t = await devices.table(gas, dir);
-      t.dirError = dirError; t.saved = clip(q.saved, 300); t.savedName = clip(q.name, 120);
-      return send(res, 200, v.layout({ tab: '/users', title: 'Users', user, connected: true, sync: { good: null }, quiet: true, body: v.usersPage(t) }));
-    }
-    // a founder changes one person's app roles or switches the person off
-    if (p === '/users/edit' || p === '/users/save') {
-      if (!user.admin) return send(res, 403, 'This page is for the founders.', 'text/plain');
-      const upage = (body, code) => send(res, code || 200, v.layout({ tab: '/users', title: 'App access', user, connected: true, sync: { good: null }, quiet: true, body }));
-      let dir;
-      try { dir = await devices.directory(user); } catch (e) { return upage(`<h1>App access</h1><div class="note bad">${v.esc(String(e.message || e))}</div><p><a href="/users">Back to Users</a></p>`, 409); }
+      try { dir = await access('directory'); } catch (e) { dirError = String(e.message || e); }
+      if (p === '/users/new') {
+        if (!dir || !moved) return go(res, '/users');
+        return upage(v.userAddPage({ choices: dir.choices, user, apps: devices.APPS, f: {} }));
+      }
       if (p === '/users/edit') {
-        const person = dir.people.find((x) => x.id === clip(q.id, 60));
+        const person = dir && dir.people.find((x) => x.id === clip(q.id, 60));
         if (!person) return go(res, '/users');
-        return upage(v.userEditPage({ person, choices: dir.choices, user, apps: devices.APPS }));
+        return upage(v.userEditPage({ person, choices: dir.choices, user, apps: devices.APPS, moved, saved: clip(q.saved, 300), error: clip(q.error, 300) }));
       }
-      if (req.method !== 'POST') return go(res, '/users');
-      const f = await form(req);
-      if (!sameSite(req) || f.csrf !== user.csrf) return send(res, 403, 'Not allowed', 'text/plain');
-      const person = dir.people.find((x) => x.id === clip(f.id, 60));
-      if (!person) return go(res, '/users');
-      const roles = {};
-      for (const [a] of devices.APPS) if (typeof f[a] === 'string') roles[a] = clip(f[a], 40);
-      try {
-        const r = await devices.setAccess(user, person.id, roles, f.active === 'yes' ? true : f.active === 'no' ? false : undefined);
-        return go(res, '/users?name=' + encodeURIComponent(person.name) + '&saved=' + encodeURIComponent((r.changed || []).join('; ') || 'nothing changed'));
-      } catch (e) {
-        return upage(v.userEditPage({ person, choices: dir.choices, user, apps: devices.APPS, error: String(e.message || e), picked: roles, pickedActive: f.active }), 409);
-      }
+      if (p !== '/users') return go(res, '/users');
+      const t = await devices.table(gas, dir);
+      t.dirError = dirError; t.saved = clip(q.saved, 300); t.moved = moved;
+      return upage(v.usersPage(t));
     }
     const per = ex.period(q);
 

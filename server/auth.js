@@ -19,10 +19,11 @@ function tooMany(ip) {
 
 async function checkPin(mobile, pin) {
   let data;
-  try { data = (await bridge.ask('erpAuth', { authKind: 'login', body: { mobile, pin, appVersion: 'erp-web' } }, 45000)).auth; }
+  const gas = require('./gas'); // after its move the login service is on this server; before, it is asked through the Expense office script
+  try { data = gas.auth.isMaster() ? await gas.auth.login(mobile, pin) : (await bridge.ask('erpAuth', { authKind: 'login', body: { mobile, pin, appVersion: 'erp-web' } }, 45000)).auth; }
   catch (e) {
     // the login service's own words (wrong PIN, locked, not registered) are shown as they are
-    if (/PIN|mobile|login|access|Locked|registered/i.test(e.message) && !/not set up|did not answer/.test(e.message)) throw new Error(String(e.message).slice(0, 200));
+    if (/PIN|mobile|login|access|Locked|registered|disabled/i.test(e.message) && !/not set up|did not answer|starting|moving|busy/.test(e.message)) throw new Error(String(e.message).slice(0, 200));
     throw new Error('The login service did not answer. Try again in a minute.');
   }
   if (data.mustSetPin) throw new Error('Set your own PIN in the AVIP Solar Expense app first, then log in here.');

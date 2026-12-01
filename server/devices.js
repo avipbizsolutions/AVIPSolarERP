@@ -75,16 +75,18 @@ async function table(gas, dir) {
 }
 
 
-// ---- app access: kept in the Team Directory sheet, read and changed through the common login service
+// ---- app access: people, roles and PINs. Kept by the login service: on this server after its move, in the Team Directory sheet before.
 const bridge = require('./gas/bridge');
-const authAsk = async (kind, body) => (await bridge.ask('erpAuth', { authKind: kind, body }, 45000)).auth;
-/** Everyone in the Team Directory with their roles, and the roles each app has. Founders only (the login service checks again). */
-const directory = (user) => authAsk('directory', { byId: user.id });
-/** Sets one person's app roles and Active / Disabled. The login service refuses anything a founder may not do and keeps the Access Log. */
-async function setAccess(user, id, roles, active) {
-  const r = await authAsk('setAccess', { byId: user.id, id, roles, active });
-  rosterCache = { at: 0, v: null };
+const viaSheet = async (kind, body) => (await bridge.ask('erpAuth', { authKind: kind, body }, 45000)).auth;
+/** kind: directory | setAccess | addUser | editUser | resetPin. The login service checks again that the asker is a founder and keeps the Access Log. */
+async function access(gas, user, kind, body) {
+  const b = Object.assign({}, body || {}, { byId: user.id });
+  let r;
+  if (gas.auth.isMaster()) r = await gas.auth.admin(kind, b);
+  else if (kind === 'directory' || kind === 'setAccess') r = await viaSheet(kind, b);
+  else throw new Error('This needs the login service on the server. It has not been moved yet.');
+  if (kind !== 'directory') rosterCache = { at: 0, v: null };
   return r;
 }
 
-module.exports = { isReport, report, table, newer, PERMS, directory, setAccess, APPS };
+module.exports = { isReport, report, table, newer, PERMS, access, APPS };

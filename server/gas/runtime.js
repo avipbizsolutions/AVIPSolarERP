@@ -242,11 +242,11 @@ function makeContext(sheets, opt) {
       base64EncodeWebSafe: (b) => toBuf(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'),
       base64Decode: (s) => Buffer.from(String(s), 'base64'), base64Encode: (b) => toBuf(b).toString('base64'),
       getUuid: () => crypto.randomUUID(),
-      newBlob: (data, mime, name) => ({ getBytes: () => toBuf(data), getContentType: () => mime, getName: () => name, name, mime }),
+      newBlob: (data, mime, name) => ({ getBytes: () => (typeof data === 'string' ? signed(toBuf(data)) : toBuf(data)), getContentType: () => mime, getName: () => name, name, mime }),
       formatDate, sleep: (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(ms, 5000)); },
     },
     UrlFetchApp: { fetch: opt.http || (() => { throw new Error('no fetch in test'); }) },
-    _props: props, _files: files,
+    _props: props, _files: files, _clearCache: () => cache.clear(),
     Date, JSON, Math, String, Number, Object, Array, Error, isFinite, parseInt, parseFloat, RegExp, Buffer,
   };
   for (const sh of Object.values(sheets)) { sh.journal = opt.journal || null; sh.display = opt.display || null; }

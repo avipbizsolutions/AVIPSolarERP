@@ -5,6 +5,7 @@ process.env.TABLE_PREFIX = 'selftest_';
 const fs = require('fs'), path = require('path'), assert = require('assert');
 require('./env');
 const db = require('./db'), sync = require('./sync'), ex = require('./expense'), v = require('./views');
+const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'Installation']];
 
 (async () => {
   const data = require('./test/expense-export.json');
@@ -185,6 +186,35 @@ const db = require('./db'), sync = require('./sync'), ex = require('./expense'),
     const [[so2]] = await db.pool.query(`SELECT COUNT(*) n FROM ${db.T('sales_outbox')}`); assert.ok(so2.n >= 3, 'sales changes queued for the sheet');
     assert.ok(fs.readdirSync(fileDir).some((f) => f.endsWith('.dir.json')) && fs.readdirSync(fileDir).some((f) => /^F/.test(f) && !f.includes('.')), 'PDF on disk');
     fs.rmSync(fileDir, { recursive: true, force: true });
+  }
+  if (fs.existsSync(path.join(__dirname, 'gas/auth/Code.gs'))) { // the login service as a worker: logins, a founder's changes, saved to the database with a copy queued for the sheet
+    const HU = ['Employee ID', 'Name', 'Mobile', 'Designation', 'Team', 'Status', 'Sales App Role', 'Installation App Role', 'Expense App Role', 'PIN', 'PIN Salt', 'Must Set PIN', 'Failed Attempts', 'Locked Until', 'Device ID', 'Last Login', 'Added On'];
+    await db.pool.query(`DELETE FROM ${db.T('auth_rows')}`); await db.pool.query(`DELETE FROM ${db.T('auth_outbox')}`);
+    await db.pool.query(`INSERT INTO ${db.T('auth_rows')} (sheet, row_no, cells) VALUES ?`, [[
+      ['Users', 1, JSON.stringify(HU)],
+      ['Users', 2, JSON.stringify(['AVIP001', 'Self Founder', 9800000001, 'CEO', 'Management', 'Active', 'Founder', '', 'Admin', 4826, '', true, 0, '', '', '', ''])],
+      ['Login Log', 1, JSON.stringify(['Time', 'Mobile', 'App', 'Result', 'Device', 'Version'])]]]);
+    const wa = new Worker(path.join(__dirname, 'gas/worker.js'), { workerData: { app: 'auth', scriptDir: path.join(__dirname, 'gas/auth'), testProps: { SECRET: 'self-test-secret', SERVER_KEY: 'avk_selftest' } } });
+    let an = 0; const aw = new Map();
+    wa.on('message', (m) => { const f = aw.get(m.id); aw.delete(m.id); m.error ? f[1](new Error(m.error)) : f[0](m.result); });
+    const sendA = (m) => new Promise((res, rej) => { const id = ++an; aw.set(id, [res, rej]); wa.postMessage(Object.assign({ id }, m)); });
+    assert.strictEqual((await sendA({ type: 'load' })).sheets, 2);
+    const askA = async (kind, body) => JSON.parse((await sendA({ type: 'post', body: JSON.stringify(Object.assign({ serverKey: 'avk_selftest', kind, app: 'expense' }, body)) })).text);
+    let la = await askA('login', { mobile: '9800000001', pin: '4826' }); assert.ok(la.ok && la.mustSetPin, la.error);
+    la = await askA('setPin', { token: la.token, newPin: '7391' }); assert.ok(la.ok, la.error);
+    assert.ok((await askA('verify', { token: la.token })).ok);
+    assert.strictEqual((await askA('login', { serverKey: 'wrong', mobile: '9800000001', pin: '7391' })).ok, false);
+    let ad = await sendA({ type: 'authAdmin', kind: 'addUser', body: { byId: 'AVIP001', name: 'Self Added', mobile: '9800000002', pin: '0421', roles: { sales: 'Sales Executive' } } });
+    assert.ok(ad.ok && ad.wrote && ad.result.person.id === 'AVIP002', ad.error);
+    ad = await sendA({ type: 'authAdmin', kind: 'setAccess', body: { byId: 'AVIP002', id: 'AVIP001', active: false } }); assert.ok(ad.ok === false && /founder/.test(ad.error));
+    ad = await sendA({ type: 'authAdmin', kind: 'directory', body: { byId: 'AVIP001' } }); assert.ok(ad.ok && !ad.wrote && ad.result.people.length === 2);
+    assert.strictEqual((await sendA({ type: 'authAdmin', kind: 'erpExport', body: {} })).ok, false);
+    await wa.terminate();
+    const [[ar]] = await db.pool.query(`SELECT COUNT(*) n FROM ${db.T('auth_rows')} WHERE sheet = 'Users'`); assert.strictEqual(ar.n, 3, 'the new person is saved');
+    const [[ao]] = await db.pool.query(`SELECT COUNT(*) n FROM ${db.T('auth_outbox')}`); assert.ok(ao.n >= 3, 'changes queued for the sheet copy');
+    const [[pr]] = await db.pool.query(`SELECT cells FROM ${db.T('auth_rows')} WHERE sheet = 'Users' AND row_no = 2`);
+    const cellsA = typeof pr.cells === 'string' ? JSON.parse(pr.cells) : pr.cells; assert.ok(String(cellsA[9]).startsWith('#') && cellsA[11] === false, 'own PIN kept as a code');
+    assert.ok(v.userEditPage({ person: ad.result.people[1], choices: ad.result.choices, user: { id: 'AVIP001', csrf: 'c' }, apps: dvApps, moved: true }).includes('Temporary PIN') && v.userAddPage({ choices: ad.result.choices, user: { csrf: 'c' }, apps: dvApps, f: {} }).includes('/users/add'));
   }
   { // phones report themselves; the founders' Users page lists them beside each person's roles
     const dv = require('./devices');
