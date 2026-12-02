@@ -145,7 +145,8 @@ http.createServer(async (req, res) => {
       console.log(new Date().toISOString(), 'receipt deleted', no, 'by', user.name);
       return go(res, '/sales/receipts?removed=' + encodeURIComponent(no));
     }
-    if (req.method !== 'GET') return send(res, 405, 'Not allowed', 'text/plain');
+    // only the Users pages (further down) take a POST here; everything else below is read-only
+    if (req.method !== 'GET' && !(req.method === 'POST' && p.startsWith('/users/'))) return send(res, 405, 'Not allowed', 'text/plain');
 
     const limited = user.role === 'Approver'; // managers do not see founders' advances
     const hideFounders = (list) => (limited ? list.map((r) => (r.role === 'Admin' ? Object.assign(r, { hidden: true, given: 0, adjusted: 0, balance: 0, advPending: 0 }) : r)) : list);
