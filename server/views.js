@@ -319,7 +319,7 @@ ${d.errors.length ? `<div class="note bad">Could not read the people list for ${
 }
 
 const fld = (id, label, name, value, extra) => `<label for="${id}" style="display:block;font-size:13px;color:var(--mut);margin:14px 0 4px">${label}</label><input id="${id}" name="${name}" value="${esc(value || '')}" style="min-width:260px;font-size:15px;padding:6px" ${extra || ''}>`;
-const roleSel = (d, pick) => ([app, label]) => `<label for="r_${app}" style="display:block;font-size:13px;color:var(--mut);margin:14px 0 4px">AVIP Solar ${label}</label>
+const roleSel = (d, pick) => ([app, label]) => `<label for="r_${app}" style="display:block;font-size:13px;color:var(--mut);margin:14px 0 4px">${/^Bihar/.test(label) ? label : 'AVIP Solar ' + label}</label>
 <select id="r_${app}" name="${app}" style="min-width:260px;font-size:15px;padding:6px"><option value=""${pick(app) === '' ? ' selected' : ''}>No access</option>${((d.choices || {})[app] || []).map((r) => `<option value="${esc(r)}"${pick(app) === r ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select>`;
 const BOX = 'background:#fff;border-radius:14px;padding:6px 22px 22px;max-width:520px;margin-bottom:18px';
 const BTN = 'font-size:15px;padding:8px 20px';

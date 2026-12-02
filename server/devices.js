@@ -33,7 +33,7 @@ function newer(a, b) {
   return false;
 }
 
-const APPS = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'Installation']];
+const APPS = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'Installation'], ['circle', 'Bihar Solar Circle']];
 let rosterCache = { at: 0, v: null };
 async function rosters(gas) {
   if (rosterCache.v && Date.now() - rosterCache.at < 5 * 60000) return rosterCache.v;
