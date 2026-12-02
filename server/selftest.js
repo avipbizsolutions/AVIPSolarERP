@@ -232,7 +232,7 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
     assert.ok(dv.newer('1.0.168', '1.0.99') && !dv.newer('1.0.9', '1.0.10'));
     tb.status = (person) => dv.status(person, tb); assert.strictEqual(dv.summary(tb).people, tb.people.length);
     const page = v.usersPage(tb);
-    assert.ok(page.includes('Redmi &lt;b&gt;') && page.includes('No Phone') && page.includes('Has not opened the updated app yet') && page.includes('does not report phone details yet'));
+    assert.ok(page.includes('Redmi &lt;b&gt;') && page.includes('No Phone') && page.includes('Has not opened the updated app yet'));
   }
   { // the home page: every query runs, for a manager and for a founder
     const hm = require('./home'), noInv = async () => ({ ok: true, list: { invoices: [{ number: 'X', date: Date.now(), total: 1000, cancelled: false }] } });

@@ -26,6 +26,22 @@ async function report(app, body, g) {
   return { ok: true };
 }
 
+/**
+ * The apps whose office script is not on this server report straight to it. The login they send is checked by the
+ * login service (a Bihar Solar Circle team login can be one made under the Sales role).
+ */
+const DIRECT = { installation: ['installation'], circle: ['circle', 'sales'] };
+async function reportDirect(body, auth) {
+  let d;
+  try { d = JSON.parse(body); } catch (_) { return { ok: false, error: 'Bad message' }; }
+  const tries = DIRECT[String(d.app)];
+  if (!tries || !auth.isMaster()) return { ok: false, error: 'Not available' };
+  let user = null;
+  for (const a of tries) { try { user = await auth.verify(a, d.token); } catch (_) { user = null; } if (user) break; }
+  if (!user) return { ok: false, error: 'SESSION: Please login.' };
+  return report(String(d.app), body, { admin: async () => ({ ok: true, user }) });
+}
+
 /** "1.0.168" against "1.0.99": by numbers, not by letters. */
 function newer(a, b) {
   const x = String(a || '').split(/[^\d]+/).filter(Boolean).map(Number), y = String(b || '').split(/[^\d]+/).filter(Boolean).map(Number);
@@ -71,7 +87,7 @@ async function table(gas, dir) {
     if (!latest[r.app] || newer(r.app_version, latest[r.app])) latest[r.app] = r.app_version;
   }
   const list = [...people.values()].sort((a, b) => a.name.localeCompare(b.name));
-  return { people: list, latest, errors, apps: APPS, reporting: ['sales', 'expense'], editable: !!dir };
+  return { people: list, latest, errors, apps: APPS, reporting: ['sales', 'expense', 'installation', 'circle'], editable: !!dir };
 }
 
 
@@ -109,4 +125,4 @@ async function access(gas, user, kind, body) {
   return r;
 }
 
-module.exports = { isReport, report, table, newer, PERMS, access, APPS, status, summary };
+module.exports = { reportDirect, isReport, report, table, newer, PERMS, access, APPS, status, summary };

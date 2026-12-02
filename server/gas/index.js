@@ -145,6 +145,11 @@ const auth = {
     return authApp.post(JSON.stringify(d));
   },
   /** The dashboard's own login. */
+  /** Is this a valid login of that app? For the apps whose office script is not on this server (Installation, Bihar Solar Circle). */
+  async verify(app, token) {
+    const r = JSON.parse(await authApp.post(JSON.stringify({ serverKey: authKey, kind: 'verify', app, token: String(token || '') })));
+    return r.ok ? r.user : null;
+  },
   async login(mobile, pin) {
     const r = JSON.parse(await authApp.post(JSON.stringify({ serverKey: authKey, kind: 'login', app: 'expense', mobile, pin, appVersion: 'erp-web' })));
     if (!r.ok) throw new Error(r.error || 'Login failed.');

@@ -97,6 +97,13 @@ http.createServer(async (req, res) => {
     }
 
     // the login service: asked by the office scripts on this server, and by the ones still on Google (through the Team Directory script)
+    // phones of the apps whose office script is not on this server (Installation, Bihar Solar Circle) say here what they run
+    if (p === '/api/device') {
+      if (req.method !== 'POST') return send(res, 200, JSON.stringify({ ok: true }), 'application/json');
+      let body;
+      try { body = await raw(req, 8000); } catch (_) { return send(res, 413, JSON.stringify({ ok: false, error: 'Too large' }), 'application/json'); }
+      return send(res, 200, JSON.stringify(await devices.reportDirect(body, gas.auth)), 'application/json');
+    }
     if (p === '/api/auth') {
       if (req.method !== 'POST') return send(res, 200, JSON.stringify({ ok: true, app: 'AVIP Auth' }), 'application/json');
       let body;
