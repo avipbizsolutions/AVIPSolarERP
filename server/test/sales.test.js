@@ -97,15 +97,17 @@ assert.strictEqual(leadIds('mgr2'), 'LD-1-AVIP005'); assert.strictEqual(leadIds(
 // the backend team enters a lead: it waits unassigned; a manager gives it to an executive, only a founder to a franchisee
 r = ask('back', 'leadSave', { lead: { id: 'LD-B1-BK1', name: 'Backend Lead', mobile: '9555555552', stage: 'New', createdAt: Date.now(), exec: 'Back Office', execMobile: '9222222222' } });
 assert.ok(r.ok && r.lead.exec === '' && r.lead.execMobile === '', JSON.stringify(r.lead));
-assert.strictEqual(leadIds('back'), 'LD-B1-BK1');
+assert.strictEqual(leadIds('back'), '', 'the backend team does not see the leads it entered');
+assert.ok(ask('back', 'leadSave', { lead: { id: 'LD-B1-BK1', name: 'Backend Lead', mobile: '9555555552', stage: 'New' } }).ok, 'the same entry sent again is accepted');
 assert.ok(leadIds('mgr2').includes('LD-B1-BK1'));
 const teamOf = (who) => ask(who, 'leads', {}).team.map((x) => x.name).sort().join(',');
-assert.strictEqual(teamOf('mgr2'), 'Atul Ujjawal,Plain Manager,Sikesh Kumar,Vicky Kumar'); assert.ok(teamOf('founder').includes('Franchise One') && !teamOf('founder').includes('Back Office'));
+assert.strictEqual(teamOf('mgr2'), 'Atul Ujjawal,Back Office,Plain Manager,Sikesh Kumar,Vicky Kumar'); assert.ok(teamOf('founder').includes('Franchise One') && teamOf('founder').includes('Back Office'));
 r = ask('mgr2', 'leadSave', { lead: { id: 'LD-B1-BK1', name: 'Backend Lead', mobile: '9555555552', stage: 'New', exec: 'Franchise One', execMobile: '9111111111' } });
 assert.ok(r.ok === false && /founder/.test(r.error));
 r = ask('founder', 'leadSave', { lead: { id: 'LD-B1-BK1', name: 'Backend Lead', mobile: '9555555552', stage: 'New', exec: 'Franchise One', execMobile: '9111111111' } });
 assert.ok(r.ok && r.lead.exec === 'Franchise One');
-assert.ok(leadIds('fr').includes('LD-B1-BK1') && leadIds('back') === 'LD-B1-BK1' && !leadIds('mgr2').includes('LD-B1-BK1'), 'assigned to the franchisee: off the manager list, still on the backend list');
+assert.ok(leadIds('fr').includes('LD-B1-BK1') && leadIds('back') === '' && !leadIds('mgr2').includes('LD-B1-BK1'), 'assigned to the franchisee: off the manager list, never on the backend list');
+assert.strictEqual(ask('back', 'leadSave', { lead: { id: 'LD-B1-BK1', name: 'Changed', mobile: '9555555552' } }).ok, false, 'once assigned, the backend team cannot change it');
 // quotation PDF through the app: for those who may see the visit
 assert.strictEqual(Buffer.from(ask('back', 'visitFile', { number: 'AVQ-FR-1' }).data, 'base64').toString(), '%PDF-F');
 assert.ok(ask('founder', 'visitFile', { number: 'AVQ-FR-1' }).ok && ask('fr', 'visitFile', { number: 'AVQ-FR-1' }).ok);
@@ -188,5 +190,12 @@ assert.strictEqual(inv('founder', {}).invoice.number, 'AVS/' + fyNow + '/004', '
   assert.ok(!leadIds('exec').split(',').includes(before.id), 'it leaves the first executive');
   give(people.founder, people.exec); // back, for the checks that follow
 }
+
+// ---- a lead given to someone of the backend team: now it is theirs to see and work
+r = ask('back', 'leadSave', { lead: { id: 'LD-B2-BK1', name: 'For Backend', mobile: '9555555553', stage: 'New', createdAt: Date.now() } }); assert.ok(r.ok);
+assert.ok(!leadIds('back').includes('LD-B2-BK1'));
+r = ask('mgr2', 'leadSave', { lead: { id: 'LD-B2-BK1', name: 'For Backend', mobile: '9555555553', stage: 'New', exec: 'Back Office', execMobile: '9222222222' } }); assert.ok(r.ok && r.lead.exec === 'Back Office', r.error);
+assert.ok(leadIds('back').includes('LD-B2-BK1'));
+r = ask('back', 'leadSave', { lead: { id: 'LD-B2-BK1', name: 'For Backend', mobile: '9555555553', stage: 'Called' } }); assert.ok(r.ok && r.lead.stage === 'Called' && r.lead.exec === 'Back Office');
 
 console.log('sales tests passed');

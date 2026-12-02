@@ -304,7 +304,8 @@ http.createServer(async (req, res) => {
       const SOURCES = ['Ad Campaign', 'Cold Calling', 'Referral', 'Walk-in'], PAYMENTS = ['Loan', 'Cash', 'Unknown'];
       let team = null;
       if (!user.backend) { const t = await lead('team'); team = t.ok ? t.team : []; }
-      const [today] = await db.pool.query(`SELECT customer, area, source, executive FROM ${db.T('sales_leads')} WHERE created_by = ? AND created >= ? ORDER BY created DESC LIMIT 8`, [user.name, ex.today() + ' 00:00:00']);
+      // (not for the backend team: what they enter is not shown back to them)
+      const [today] = user.backend ? [null] : await db.pool.query(`SELECT customer, area, source, executive FROM ${db.T('sales_leads')} WHERE created_by = ? AND created >= ? ORDER BY created DESC LIMIT 8`, [user.name, ex.today() + ' 00:00:00']);
       const show = (o, code) => lpage(v.leadFormPage(Object.assign({ user, team, today, SOURCES, PAYMENTS }, o)), code);
       if (req.method !== 'POST') return show({ f: { ref: crypto.randomUUID(), finance: 'Unknown' }, saved: clip(q.saved, 100) });
       const f = await form(req);
@@ -392,6 +393,7 @@ http.createServer(async (req, res) => {
       }
       if (p === '/sales/leads' || p === '/sales/leads.csv') {
         const lf = { from: isDay(q.from), to: isDay(q.to), stage: clip(q.stage, 40), exec: clip(q.exec, 120), source: clip(q.source, 80), q: clip(q.q, 80), scope };
+        if (user.backend) lf.exec = user.name; // the backend team sees only the leads assigned to it, as in the app
         const rows = await sl.leads(lf);
         if (p.endsWith('.csv')) return send(res, 200, v.leadsCsv(rows), 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="avip-leads-${ex.today()}.csv"` });
         let assign = null; // founders and managers can give leads to people from this list

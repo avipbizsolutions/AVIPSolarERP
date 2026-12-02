@@ -395,10 +395,10 @@ ${d.dup ? `<label style="font-weight:400;margin-top:6px"><input type="checkbox" 
 <div><label class="lbl" for="l_note">Note</label><textarea class="fin" id="l_note" name="notes" rows="3" maxlength="500" style="padding:10px 12px" placeholder="e.g. roof 1200 sq ft, home in the evening">${esc(f.notes || '')}</textarea></div>
 <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><button class="pbtn" name="then" value="list" style="font:inherit;font-weight:600">Save lead</button><button class="pbtn o" name="then" value="more" style="font:inherit;font-weight:600">Save and add another</button><a href="/sales/leads" style="padding:10px 6px">Cancel</a></div>
 </form>
-<div class="box" style="flex:1 1 280px;min-width:0"><b style="font-size:17px;display:block;padding-bottom:10px">Leads you added today</b>
+${d.today ? `<div class="box" style="flex:1 1 280px;min-width:0"><b style="font-size:17px;display:block;padding-bottom:10px">Leads you added today</b>
 ${d.today.length ? d.today.map((r) => `<div style="padding:10px 0;border-top:1px solid var(--line)"><div style="font-weight:600">${esc(r.customer)}</div><div class="mut" style="font-size:13px">${esc([r.area, r.source].filter(Boolean).join(' · '))}</div><div class="mut" style="font-size:13px">${r.executive ? 'Given to ' + esc(r.executive) : 'Not assigned yet'}</div></div>`).join('') : '<div class="mut" style="border-top:1px solid var(--line);padding-top:10px">None yet today.</div>'}
-<div style="border-top:1px solid var(--line);padding-top:10px;margin-top:6px"><a href="/sales/leads" style="font-weight:600">See all leads</a></div></div></div>
-${d.team ? '' : '<p class="sub">A manager or founder gives your leads to the sales team.</p>'}`;
+<div style="border-top:1px solid var(--line);padding-top:10px;margin-top:6px"><a href="/sales/leads" style="font-weight:600">See all leads</a></div></div>` : ''}</div>
+${d.team ? '' : '<p class="sub">A manager or founder gives your leads to the sales team. A lead shows in your own list only when it is assigned to you.</p>'}`;
 }
 const fld = (id, label, name, value, extra) => `<label for="${id}" style="display:block;font-size:13px;color:var(--mut);margin:14px 0 4px">${label}</label><input id="${id}" name="${name}" value="${esc(value || '')}" style="min-width:260px;font-size:15px;padding:6px" ${extra || ''}>`;
 const roleSel = (d, pick) => ([app, label]) => `<label for="r_${app}" style="display:block;font-size:13px;color:var(--mut);margin:14px 0 4px">${/^Bihar/.test(label) ? label : 'AVIP Solar ' + label}</label>
