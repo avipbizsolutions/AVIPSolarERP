@@ -230,8 +230,19 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
     const me = tb.people.find((p) => p.mobile === '9800000098');
     assert.ok(me && me.apps.sales.phones[0].version === '1.0.169' && me.apps.sales.phones[0].perms.camera === false && me.apps.sales.phones[0].perms.junk === undefined && me.apps.installation.phones.length === 0);
     assert.ok(dv.newer('1.0.168', '1.0.99') && !dv.newer('1.0.9', '1.0.10'));
+    tb.status = (person) => dv.status(person, tb); assert.strictEqual(dv.summary(tb).people, tb.people.length);
     const page = v.usersPage(tb);
     assert.ok(page.includes('Redmi &lt;b&gt;') && page.includes('No Phone') && page.includes('Has not opened the updated app yet') && page.includes('does not report phone details yet'));
+  }
+  { // the home page: every query runs, for a manager and for a founder
+    const hm = require('./home'), noInv = async () => ({ ok: true, list: { invoices: [{ number: 'X', date: Date.now(), total: 1000, cancelled: false }] } });
+    const g2 = { auth: { isMaster: () => true, admin: async () => { throw new Error('no'); } }, sales: { admin: async (m) => ({ ok: true, people: [] }) }, expense: { admin: async () => ({ ok: true, people: [] }) } };
+    const mgr = await hm.data({ id: 'E1', name: 'Self Test', expense: true, sales: true, admin: false, backend: false }, g2, noInv);
+    assert.ok(mgr.boxes.length === 3 && mgr.quick.length === 2, 'manager home');
+    const fnd = await hm.data({ id: 'E1', name: 'Self Test', expense: true, sales: true, admin: true, backend: false }, g2, noInv);
+    assert.ok(fnd.boxes.length === 4 && fnd.boxes[2].stats.length === 3, 'founder home');
+    assert.ok(v.homePage(Object.assign({ user: { name: 'Self Test' } }, fnd)).includes('Needs you today'));
+    assert.ok((await sl.leads({ exec: '(not assigned)' })).every((r) => !r.executive));
   }
   await db.dropAll();
   console.log(`self-test passed: ${t.n} claims, ${c.advances} advances, ${c.requests} requests, ${bal.length} people`);

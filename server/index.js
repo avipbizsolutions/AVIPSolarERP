@@ -16,6 +16,7 @@ const gas = require('./gas');
 const sl = require('./sales');
 const syncSales = require('./sync-sales');
 const devices = require('./devices');
+const home = require('./home');
 const bridge = require('./gas/bridge');
 
 const PORT = Number(process.env.PORT) || 3210;
@@ -216,6 +217,7 @@ http.createServer(async (req, res) => {
       if (p !== '/users') return go(res, '/users');
       const t = await devices.table(gas, dir);
       t.dirError = dirError; t.saved = clip(q.saved, 300); t.moved = moved;
+      t.q = clip(q.q, 80); t.f = ['attention', 'noaccess', 'disabled'].includes(q.f) ? q.f : ''; t.status = (person) => devices.status(person, t);
       return upage(v.usersPage(t));
     }
     const per = ex.period(q);
@@ -242,14 +244,54 @@ http.createServer(async (req, res) => {
         { 'Cache-Control': 'private, max-age=3600', 'Content-Disposition': `${ok ? 'inline' : 'attachment'}; filename="${String(m.name || 'file').replace(/[^-\w. ]/g, '_')}"`, 'Content-Security-Policy': "default-src 'none'; sandbox" });
     }
 
+    // the logged-in person as the Sales office script knows them (older logins did not keep the mobile number)
+    const salesUser = async () => {
+      let mobile = user.mobile || '';
+      if (!mobile) { try { const r = await gas.sales.admin({ type: 'roster', app: 'sales' }); mobile = String(((r.people || []).find((x) => x.id === user.id) || {}).mobile || '').replace(/\D/g, '').slice(-10); } catch (_) {} }
+      return { name: user.name, mobile, role: user.salesRole, roles: { sales: user.salesRole, expense: user.role } };
+    };
+
+    // a lead entered on the web: founders, managers and the backend team
+    if (p === '/sales/leads/new') {
+      if (!user.sales) return send(res, 403, 'Leads are for founders, sales managers and the backend team.', 'text/plain');
+      const lpage = async (body, code) => send(res, code || 200, v.layout({ tab: '/sales/leads', title: 'New lead', body, user, sales: true, connected: true, sync: await sync.lastSync('sales'), live: true }));
+      if (!gas.sales.isMaster()) return lpage('<h1>New lead</h1><div class="note bad">Not available right now.</div>', 409);
+      const me = await salesUser();
+      const lead = (op, extra) => gas.sales.admin(Object.assign({ type: 'lead', op, user: me }, extra || {}));
+      const SOURCES = ['Ad Campaign', 'Cold Calling', 'Referral', 'Walk-in'], PAYMENTS = ['Loan', 'Cash', 'Unknown'];
+      let team = null;
+      if (!user.backend) { const t = await lead('team'); team = t.ok ? t.team : []; }
+      const [today] = await db.pool.query(`SELECT customer, area, source, executive FROM ${db.T('sales_leads')} WHERE created_by = ? AND created >= ? ORDER BY created DESC LIMIT 8`, [user.name, ex.today() + ' 00:00:00']);
+      const show = (o, code) => lpage(v.leadFormPage(Object.assign({ user, team, today, SOURCES, PAYMENTS }, o)), code);
+      if (req.method !== 'POST') return show({ f: { ref: crypto.randomUUID(), finance: 'Unknown' }, saved: clip(q.saved, 100) });
+      const f = await form(req);
+      if (!sameSite(req) || !f.csrf || f.csrf !== user.csrf) return lpage('<h1>Not saved</h1><div class="note bad">This page was open from an earlier login. Nothing was saved.</div><p><a href="/sales/leads/new">Open the form again</a></p>', 403);
+      const name = clip(f.name, 100), mobile = String(f.mobile || '').replace(/\D/g, '').slice(-10), area = clip(f.area, 120);
+      let error = '';
+      if (name.length < 2) error = 'Enter the customer name.';
+      else if (mobile.length !== 10) error = 'Enter the 10-digit mobile number.';
+      else if (area.length < 2) error = 'Enter the area or village.';
+      else if (!SOURCES.includes(f.source)) error = 'Choose where the lead came from.';
+      else if (!me.mobile) error = 'Log out and log in once, then try again.';
+      if (error) return show({ f, error }, 409);
+      if (f.again !== 'yes') { const c = await lead('check', { mobile }); if (c.ok && c.found) return show({ f, dup: c.found }, 409); }
+      const to = team && f.exec ? team.find((x) => String(x.mobile) === String(f.exec)) : null;
+      const now = Date.now(), id = 'LD-W-' + String(f.ref || '').replace(/[^0-9a-zA-Z]/g, '').slice(0, 24);
+      const nextAt = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(String(f.next || '')) ? Date.parse(f.next + ':00+05:30') : 0;
+      const history = [{ id: id + '-c', at: now, by: user.name, kind: 'created', text: 'Lead entered on the web' }];
+      if (to) history.push({ id: id + '-a', at: now + 1, by: user.name, kind: 'assign', text: 'Assigned to ' + to.name });
+      const r = await lead('make', { lead: { id, createdAt: now, name, mobile, area, bill: String(f.bill || '').replace(/[^\d]/g, '').slice(0, 8), source: f.source, finance: PAYMENTS.includes(f.finance) ? f.finance : 'Unknown',
+        notes: clip(f.notes, 500), stage: 'New', exec: to ? to.name : '', execMobile: to ? to.mobile : '', nextAt, nextNote: nextAt ? 'Call the customer' : '', history } });
+      if (!r.ok) return show({ f, error: r.error || 'Could not save the lead.' }, 409);
+      return go(res, f.then === 'more' ? '/sales/leads/new?saved=' + encodeURIComponent(name) : '/sales/leads?added=' + encodeURIComponent(name));
+    }
+
     // tax invoices: made by founders, managers and the backend team; founders see all of them and can cancel one
     if (p.startsWith('/sales/invoices')) {
       if (!user.sales) return send(res, 403, 'Tax invoices are for founders, sales managers and the backend team.', 'text/plain');
       const ipage = async (title, body, code) => send(res, code || 200, v.layout({ tab: '/sales/invoices', title, body, user, sales: true, connected: true, sync: await sync.lastSync('sales'), live: true }));
       if (!gas.sales.isMaster()) return ipage('Tax invoices', '<h1>Tax invoices</h1><div class="note bad">Not available right now.</div>', 409);
-      let mobile = user.mobile || '';
-      if (!mobile) { try { const r = await gas.sales.admin({ type: 'roster', app: 'sales' }); mobile = String(((r.people || []).find((x) => x.id === user.id) || {}).mobile || '').replace(/\D/g, '').slice(-10); } catch (_) {} }
-      const me = { name: user.name, mobile, role: user.salesRole, roles: { sales: user.salesRole, expense: user.role } };
+      const me = await salesUser(), mobile = me.mobile;
       const inv = (op, extra) => gas.sales.admin(Object.assign({ type: 'invoice', op, user: me }, extra || {}));
       const CO = { name: 'AVIP Business Solutions LLP', address: 'AIIMS - Naubatpur New Nahar Road, Patna - 801109, Bihar', contact: '+91 92881 76289 · contact@avipsolar.in · avipsolar.in', gstin: '10ABNFA7064N1Z7' };
       const isDay = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? x : '');
@@ -341,10 +383,16 @@ http.createServer(async (req, res) => {
       }
       return send(res, 404, 'Not found', 'text/plain');
     }
-    if (!user.expense) return p === '/' ? go(res, '/sales') : send(res, 403, 'The Expense pages are for founders, managers and accounts.', 'text/plain');
+    if (p === '/') {
+      const meU = user.sales ? await salesUser() : {};
+      const inv = (op) => (user.sales && gas.sales.isMaster() ? gas.sales.admin({ type: 'invoice', op, user: meU }) : Promise.resolve({ ok: false }));
+      const d = await home.data(user, gas, inv);
+      return send(res, 200, v.layout({ tab: '/', title: 'Home', user, connected: true, sync: { good: null }, quiet: true, body: v.homePage(Object.assign({ user }, d)) }));
+    }
+    if (!user.expense) return send(res, 403, 'The Expense pages are for founders, managers and accounts.', 'text/plain');
     const f = { member: clip(q.member, 120), status: clip(q.status, 40), category: clip(q.category, 120), paidBy: clip(q.paidBy, 40), q: clip(q.q, 80) };
 
-    if (p === '/') return page('/', 'Expense', v.overviewPage({ per, ov: await ex.overview(per), bal: hideFounders(await ex.balances()), norm: ex.norm }));
+    if (p === '/expense') return page('/expense', 'Expense', v.overviewPage({ per, ov: await ex.overview(per), bal: hideFounders(await ex.balances()), norm: ex.norm }));
     if (p === '/expense/claims') return page(p, 'Claims', v.claimsPage({ per, f, rows: await ex.claims(per, f), ch: await ex.claimChoices() }));
     if (p === '/expense/claims.csv') {
       return send(res, 200, v.csv(await ex.claims(per, f)), 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="avip-expense-claims-${ex.today()}.csv"` });

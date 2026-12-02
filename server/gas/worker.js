@@ -142,6 +142,19 @@ async function handle(m) {
     catch (e) { return { ok: false, error: String(e.message || e) }; }
   }
   if (m.type === 'deleteVisit' && SALES) return deleteVisit(m);
+  if (m.type === 'lead' && SALES) {
+    // a lead entered on the dashboard: the office script's own rules save it (who may assign, to whom) exactly as from the app
+    const book = ctx.SpreadsheetApp.getActiveSpreadsheet(), u = m.user || {};
+    let out;
+    try {
+      if (m.op === 'team') return { ok: true, team: ctx.leadsFor(book, u).team || [] };
+      if (m.op === 'check') return { ok: true, found: ctx.leadCheck(book, u, { mobile: String(m.mobile || '') }).found };
+      if (m.op === 'make') out = ctx.saveLead(book, u, m.lead || {});
+      else throw new Error('unknown');
+    } catch (e) { journal.length = 0; if (changed()) { try { await loadAll(); } catch (_) { ctx = null; } } return { ok: false, error: String((e && e.message) || e) }; }
+    if (changed()) { try { await save(); } catch (e) { console.error('save failed:', e.message); try { await loadAll(); } catch (_) { ctx = null; } return { ok: false, error: 'Could not save. Try again in a minute.' }; } }
+    return Object.assign({ ok: true, wrote: true }, out);
+  }
   if (m.type === 'invoice' && SALES) {
     // tax invoices from the dashboard: the office script's own rules number them, work out the GST and decide who may do what
     const book = ctx.SpreadsheetApp.getActiveSpreadsheet(), u = m.user || {};

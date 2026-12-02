@@ -6,6 +6,14 @@ const qs = (o) => Object.entries(o).filter(([, v]) => v !== '' && v !== undefine
 
 const CSS = `:root{--p:#4a2a85;--pl:#efe9f9;--ink:#1f1a2b;--mut:#6b6478;--line:#e4dfee;--bg:#f6f4fa;--ok:#1b7f4c;--warn:#a15c00;--bad:#b3261e}
 *{box-sizing:border-box}body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);margin:0;font-size:15px;line-height:1.45}
+.subnav{background:#fff;border-bottom:1px solid var(--line)}.subnav>div{max-width:1280px;margin:0 auto;padding:6px 20px;display:flex;gap:4px;flex-wrap:wrap}.subnav a{padding:8px 14px;border-radius:8px;text-decoration:none;color:var(--ink);font-size:14.5px}.subnav a.on{background:var(--pl);color:var(--p);font-weight:600}
+.pbtn{display:inline-flex;align-items:center;min-height:42px;padding:0 18px;border-radius:10px;font-weight:600;text-decoration:none;background:var(--p);color:#fff;border:1px solid var(--p)}.pbtn.o{background:#fff;color:var(--p)}
+.box{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px}.chip{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:600;white-space:nowrap;margin:1px 4px 1px 0}
+.need{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}.need>b{width:44px;font-size:22px;color:var(--p)}.need>div{flex:1;min-width:220px}
+.urow{border-top:1px solid var(--line)}.urow>summary{display:grid;grid-template-columns:minmax(200px,2.2fr) repeat(3,minmax(110px,1fr)) minmax(150px,1.3fr) minmax(110px,.9fr) 70px;gap:10px;align-items:center;padding:12px 16px;cursor:pointer;list-style:none}.urow>summary::-webkit-details-marker{display:none}.urow[open]>summary{background:var(--bg)}
+.uhead{display:grid;grid-template-columns:minmax(200px,2.2fr) repeat(3,minmax(110px,1fr)) minmax(150px,1.3fr) minmax(110px,.9fr) 70px;gap:10px;padding:10px 16px;font-size:13px;color:var(--mut);font-weight:600}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}.fgrid label,.lbl{display:block;font-size:14px;font-weight:600;margin-bottom:6px}.fin{width:100%;min-height:44px;padding:0 12px;border:1px solid #b9b1c9;border-radius:10px;font:inherit;background:#fff}
+.opt{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:999px;border:1px solid #b9b1c9;background:#fff;margin:0 8px 8px 0;cursor:pointer}.opt:has(input:checked){border-color:var(--p);background:var(--pl);font-weight:600}
 .num{text-align:right;white-space:nowrap}th.num{text-align:right}a{color:var(--p)}header{background:var(--p);color:#fff;padding:10px 20px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
 header b{font-size:17px}header nav{display:flex;gap:4px;flex-wrap:wrap;flex:1}header nav a{color:#e6dcf7;text-decoration:none;padding:6px 12px;border-radius:8px}
 header nav a.on,header nav a:hover{background:rgba(255,255,255,.16);color:#fff}header .who{font-size:13px;color:#e6dcf7}header .who a{color:#fff}
@@ -30,8 +38,14 @@ input,select,button{font:inherit;padding:7px 10px;border:1px solid #cfc7de;borde
 const head = (title) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${esc(title)} · AVIP Solar ERP</title><style>${CSS}</style></head>`;
 
 function layout(o) {
-  const tabs = [].concat(o.user.expense ? [['/', 'Expense'], ['/expense/claims', 'Claims'], ['/expense/advances', 'Advances']] : [],
-    o.user.sales ? (o.user.backend ? [] : [['/sales', 'Sales']]).concat([['/sales/leads', 'Leads'], ['/sales/visits', 'Site visits']], o.user.admin ? [['/sales/receipts', 'Receipts']] : [], [['/sales/invoices', 'Tax invoices']]) : [], o.user.admin ? [['/users', 'Users']] : []);
+  const u = o.user, tab = String(o.tab || '');
+  // five places; what is inside Sales and Expense is on a second line
+  const main = [['home', '/', 'Home', true], ['sales', u.backend ? '/sales/leads' : '/sales', 'Sales', u.sales], ['expense', '/expense', 'Expense', u.expense],
+    ['invoices', '/sales/invoices', 'Tax invoices', u.sales], ['users', '/users', 'Users', u.admin]].filter((x) => x[3]);
+  const at = tab === '/' ? 'home' : tab.startsWith('/sales/invoices') ? 'invoices' : tab.startsWith('/sales') ? 'sales' : tab.startsWith('/users') ? 'users' : 'expense';
+  const sub = at === 'sales' ? [].concat(u.backend ? [] : [['/sales', 'Overview']], [['/sales/leads', 'Leads'], ['/sales/visits', 'Site visits']], u.admin ? [['/sales/receipts', 'Cash receipts']] : [])
+    : at === 'expense' ? [['/expense', 'Overview'], ['/expense/claims', 'Claims'], ['/expense/advances', 'Advances']] : [];
+  const subOn = (h) => (h === '/sales' || h === '/expense' ? tab === h : tab.startsWith(h));
   const s = o.sync || {}, src = o.sales ? 'visit log sheet' : 'Expense sheet';
   let note = '';
   if (o.quiet) note = '';
@@ -39,11 +53,12 @@ function layout(o) {
   else if (!s.good) note = `<div class="note bad"><b>No copy of the ${src} has arrived yet.</b>${s.last ? ' Last try: ' + esc(s.last.message) : ' The first copy is on its way; refresh in a minute.'}</div>`;
   else if (s.last && !s.last.ok) note = `<div class="note">The latest copy from the ${src} failed (${esc(s.last.message)}). Showing the copy of ${esc(dmy(s.good.at))} ${esc(String(s.good.at).slice(11, 16))}.</div>`;
   if (o.live && o.mirror && (o.mirror.error || o.mirror.waiting > 20)) note += `<div class="note">The copy into the Google Sheet is behind (${o.mirror.waiting} change(s) waiting${o.mirror.error ? ': ' + esc(o.mirror.error) : ''}). Nothing is lost: the figures here are right and the sheet catches up by itself.</div>`;
-  const foot = o.live ? (s.good ? `Live data from the ${o.sales ? 'Sales' : 'Expense'} app · updated ${esc(String(s.good.at).slice(11, 16))} on ${esc(dmy(s.good.at))} · ${esc(s.good.message)}` : '')
+  const foot = o.quiet ? '' : o.live ? (s.good ? `Live data from the ${o.sales ? 'Sales' : 'Expense'} app · updated ${esc(String(s.good.at).slice(11, 16))} on ${esc(dmy(s.good.at))} · ${esc(s.good.message)}` : '')
     : s.good ? `Copied from the ${src} at ${esc(String(s.good.at).slice(11, 16))} on ${esc(dmy(s.good.at))} · ${esc(s.good.message)} · refreshed every 5 minutes · read-only` : '';
-  const role = o.user.role === 'Admin' || o.user.salesRole === 'Founder' ? 'Founder' : o.user.role === 'Approver' ? 'Manager' : o.user.role === 'Accounts' ? 'Accounts' : o.user.backend ? 'Backend team' : 'Sales manager';
-  return `${head(o.title)}<body><header><b>AVIP Solar ERP</b><nav>${tabs.map(([h, t]) => `<a href="${h}" class="${o.tab === h ? 'on' : ''}">${t}</a>`).join('')}</nav>
-<span class="who">${esc(o.user.name)} · ${role} · <form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf" value="${esc(o.user.csrf)}"><button style="background:none;border:0;color:#fff;text-decoration:underline;padding:0">Log out</button></form></span></header>
+  const role = u.role === 'Admin' || u.salesRole === 'Founder' ? 'Founder' : u.role === 'Approver' ? 'Manager' : u.role === 'Accounts' ? 'Accounts' : u.backend ? 'Backend team' : 'Sales manager';
+  return `${head(o.title)}<body><header><b>AVIP Solar ERP</b><nav>${main.map(([k, h, t]) => `<a href="${h}" class="${at === k ? 'on' : ''}">${t}</a>`).join('')}</nav>
+<span class="who">${esc(u.name)} · ${role} · <form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf" value="${esc(u.csrf)}"><button style="background:none;border:0;color:#fff;text-decoration:underline;padding:0">Log out</button></form></span></header>
+${sub.length ? `<div class="subnav"><div>${sub.map(([h, t]) => `<a href="${h}" class="${subOn(h) ? 'on' : ''}">${t}</a>`).join('')}</div></div>` : ''}
 <main>${note}${o.body}<p class="sub" style="margin-top:26px">${foot}</p></main></body></html>`;
 }
 
@@ -64,7 +79,7 @@ function overviewPage(d) {
   const inPeriod = new Map(d.ov.members.map((m) => [d.norm(m.member), m]));
   const people = d.bal.filter((r) => inPeriod.has(d.norm(r.name)) || r.given || r.pending || r.toReimburse);
   const catMax = Math.max(1, ...d.ov.cats.map((c) => Number(c.amt)));
-  return `<h1>Expense</h1><p class="sub">${esc(d.per.label)}${d.per.key !== 'all' ? ' · ' + esc(dmy(d.per.from)) + ' to ' + esc(dmy(d.per.to)) : ''} · by date of expense</p>${pills('/', d.per, {})}
+  return `<h1>Expense</h1><p class="sub">${esc(d.per.label)}${d.per.key !== 'all' ? ' · ' + esc(dmy(d.per.from)) + ' to ' + esc(dmy(d.per.to)) : ''} · by date of expense</p>${pills('/expense', d.per, {})}
 <div class="cards">
 <div class="card"><small>Claimed (not rejected)</small><b>${inr(spent)}</b><i>${count} claims</i></div>
 <div class="card"><small>Waiting for approval</small><b>${inr(st('Pending').amt)}</b><i><a href="${link({ status: 'Pending' })}">${st('Pending').n} claims</a></i></div>
@@ -162,7 +177,7 @@ ${o.source.map((r) => `<tr><td>${esc(r.source)}</td><td class="n">${r.n}</td><td
 
 function leadsPage(d) {
   const f = d.f, t = d.today + ' 00:00:00';
-  return `<h1>Leads</h1><p class="sub">${d.rows.length} leads${d.rows.length >= 5000 ? ' (first 5,000)' : ''} · newest change first</p>
+  return `<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center"><h1>Leads</h1><a class="pbtn" href="/sales/leads/new">New lead</a></div><p class="sub">${d.rows.length} leads${d.rows.length >= 5000 ? ' (first 5,000)' : ''} · newest change first</p>
 <form class="f" method="get" action="/sales/leads"><label>Created from<input type="date" name="from" value="${esc(f.from)}"></label><label>To<input type="date" name="to" value="${esc(f.to)}"></label>
 ${d.pickTeam ? `<label>Team<select name="team"><option value="">Everyone</option><option value="own"${f.scope === 'own' ? ' selected' : ''}>Own team</option><option value="fr"${f.scope === 'fr' ? ' selected' : ''}>Franchisees</option></select></label>` : ''}
 <label>Stage${selBox('stage', ['Open'].concat(d.STAGES), f.stage, 'Any')}</label><label>Executive${selBox('exec', d.ch.execs, f.exec, 'Everyone')}</label><label>Source${selBox('source', d.ch.sources, f.source, 'Any')}</label>
@@ -285,39 +300,89 @@ function csv(rows) {
 // ---- founders: people, their apps and their phones
 const PERM_NAMES = { location: 'Location', locationAlways: 'Location all the time', camera: 'Camera', mic: 'Microphone', notifications: 'Notifications', battery: 'Runs in background', updates: 'Can install updates' };
 function usersPage(d) {
-  const chip = (ok, t) => `<span style="display:inline-block;margin:1px 4px 1px 0;padding:1px 7px;border-radius:9px;font-size:12px;white-space:nowrap;background:${ok ? '#E6F4EA' : '#FDECEC'};color:${ok ? '#14602B' : '#A12626'}">${ok ? '✓' : '✗'} ${t}</span>`;
-  let rows = '', n = 0, old = 0, off = 0;
-  const personCell = (p, span) => `<td rowspan="${span}" style="vertical-align:top"><b>${esc(p.name || '—')}</b>${p.active === false ? ' <span style="padding:1px 7px;border-radius:9px;font-size:12px;background:#FDECEC;color:#A12626">Disabled</span>' : ''}<br><span class="mut">${esc(p.mobile)}${p.designation ? ' · ' + esc(p.designation) : ''}</span>${d.editable && p.id ? `<br><a href="/users/edit?id=${encodeURIComponent(p.id)}">Change</a>` : ''}</td>`;
-  for (const p of d.people) {
-    const apps = d.apps.filter(([a]) => p.apps[a]);
-    if (!apps.length) { rows += `<tr>${personCell(p, 1)}<td colspan="6" class="mut">No app access</td></tr>`; continue; }
-    apps.forEach(([a, label], i) => {
+  const chip = (t, fg, bg) => `<span class="chip" style="color:${fg};background:${bg}">${t}</span>`;
+  const perm = (ok, t) => chip((ok ? '✓ ' : '✗ ') + t, ok ? '#14602B' : '#A12626', ok ? '#E6F4EA' : '#FDECEC');
+  const role = (x) => (x && !x.gone && x.role ? chip(esc(x.role), 'var(--p)', 'var(--pl)') : '<span class="mut">No access</span>');
+  const q = String(d.q || '').toLowerCase().trim(), f = d.f || '';
+  const count = { all: d.people.length, attention: 0, noaccess: 0, disabled: 0 };
+  const list = d.people.map((p) => { const st = d.status(p); if (st.attention) count.attention++; if (!st.apps) count.noaccess++; if (p.active === false) count.disabled++; return { p, st }; });
+  const shown = list.filter(({ p, st }) => (f === 'attention' ? st.attention : f === 'noaccess' ? !st.apps : f === 'disabled' ? p.active === false : true)
+    && (!q || String(p.name).toLowerCase().includes(q) || String(p.mobile).includes(q)));
+  const fl = (k, t, c) => `<a href="/users?${qs({ f: k, q: d.q })}" style="display:inline-flex;align-items:center;min-height:42px;padding:0 16px;border-radius:999px;text-decoration:none;font-size:14px;border:1px solid ${f === k ? 'var(--p)' : 'var(--line)'};background:${f === k ? 'var(--p)' : '#fff'};color:${f === k ? '#fff' : 'var(--ink)'};font-weight:${f === k ? 600 : 500}">${t} ${c}</a>`;
+  const rows = shown.map(({ p, st }) => {
+    const phone = [st.off ? chip('Permission off', '#A12626', '#FDECEC') : '', st.old ? chip('Old app version', '#8A4F00', '#FFF3DC') : '', st.none ? chip('Not opened yet', '#6b6478', '#f0eef4') : '',
+      !st.off && !st.old && !st.none && st.seen ? chip('All fine', '#14602B', '#E6F4EA') : ''].join('') || '<span class="mut">—</span>';
+    const detail = d.apps.filter(([a]) => p.apps[a]).map(([a, label]) => {
       const x = p.apps[a], ph = x.phones[0];
-      const who = i === 0 ? personCell(p, apps.length) : '';
-      const role = x.gone ? '<span class="mut">Not in the Team Directory now</span>' : esc(x.role || '—');
-      let rest;
-      if (ph) {
-        n++;
-        const behind = d.latest[a] && ph.version && ph.version !== d.latest[a]; if (behind) old++;
-        const keys = Object.keys(PERM_NAMES).filter((k) => typeof ph.perms[k] === 'boolean');
-        if (keys.some((k) => !ph.perms[k])) off++;
-        rest = `<td>${behind ? `<b style="color:#A12626">${esc(ph.version)}</b><br><span class="mut">latest ${esc(d.latest[a])}</span>` : esc(ph.version || '—')}</td>
-<td>${esc(ph.model || '—')}<br><span class="mut">${ph.android ? 'Android ' + esc(ph.android) : ''}${x.phones.length > 1 ? ` · +${x.phones.length - 1} other phone${x.phones.length > 2 ? 's' : ''}` : ''}</span></td>
-<td>${keys.map((k) => chip(ph.perms[k], PERM_NAMES[k])).join('') || '<span class="mut">—</span>'}</td><td style="white-space:nowrap">${esc(dmy(ph.seen))} ${esc(String(ph.seen).slice(11, 16))}</td>`;
-      } else rest = `<td colspan="4" class="mut">${d.reporting.includes(a) ? 'Has not opened the updated app yet' : 'This app does not report phone details yet'}</td>`;
-      rows += `<tr>${who}<td>${label}</td><td>${role}</td>${rest}</tr>`;
-    });
-  }
-  return `<h1>Users</h1><p class="sub">Everyone in the Team Directory, the apps they may use, and what their phone reported the last time each app was opened. ${d.people.length} people · ${n} app installs reporting · ${old} on an older version · ${off} with a permission switched off.</p>
-${d.saved ? `<div class="note">${esc(d.saved)}.</div>` : ''}
-${d.editable && d.moved ? '<p><a href="/users/new" style="display:inline-block;background:var(--p);color:#fff;padding:8px 16px;border-radius:9px;text-decoration:none">Add a person</a></p>' : ''}
-${d.dirError ? `<div class="note bad"><b>Roles cannot be changed here yet.</b> ${/unknown kind/i.test(d.dirError) ? 'One step is left: the AVIP Auth script in the Team Directory sheet needs its new version.' : esc(d.dirError)} Until then this page shows only active people.</div>` : ''}
-${d.errors.length ? `<div class="note bad">Could not read the people list for ${esc(d.errors.join('; '))}. Roles for that app are missing below; refresh in a minute.</div>` : ''}
-<div class="tw"><table><thead><tr><th>Person</th><th>App</th><th>Role</th><th>App version</th><th>Phone</th><th>Permissions</th><th>Last opened</th></tr></thead>
-<tbody>${rows || '<tr><td colspan="7" class="mut">Nobody yet.</td></tr>'}</tbody></table></div>
-<p class="sub">A red cross means the person switched that permission off on the phone; they can turn it on in the phone's Settings → Apps. "Latest" is the newest version any phone has reported. ${d.moved ? 'People, roles and PINs are kept on this server; the Team Directory sheet is a copy, and typing in it changes nothing.' : 'Roles are also kept in the Team Directory sheet.'}</p>`;
+      if (!ph) return `<div style="flex:1;min-width:260px"><b>${label} app</b><div class="mut" style="font-size:13px;padding-top:2px">${d.reporting.includes(a) ? 'Has not opened the updated app yet' : 'This app does not report phone details yet'}</div></div>`;
+      const behind = d.latest[a] && ph.version && ph.version !== d.latest[a];
+      const keys = Object.keys(PERM_NAMES).filter((k) => typeof ph.perms[k] === 'boolean');
+      return `<div style="flex:1;min-width:260px"><b>${label} app</b><div class="mut" style="font-size:13px;padding:2px 0 8px">Version ${esc(ph.version || '—')}${behind ? ` <b style="color:#A12626">(latest ${esc(d.latest[a])})</b>` : ' (latest)'} · ${esc(ph.model || 'phone')}${ph.android ? ' · Android ' + esc(ph.android) : ''}${x.phones.length > 1 ? ` · +${x.phones.length - 1} other phone${x.phones.length > 2 ? 's' : ''}` : ''}<br>Last opened ${esc(dmy(ph.seen))} ${esc(String(ph.seen).slice(11, 16))}</div>${keys.map((k) => perm(ph.perms[k], PERM_NAMES[k])).join('')}</div>`;
+    }).join('') || '<div class="mut">No app access.</div>';
+    return `<details class="urow"><summary><div><b>${esc(p.name || '—')}</b>${p.active === false ? ' ' + chip('Disabled', '#A12626', '#FDECEC') : ''}<br><span class="mut" style="font-size:13px">${esc(p.mobile)}${p.designation ? ' · ' + esc(p.designation) : ''}</span></div>
+<div>${role(p.apps.sales)}</div><div>${role(p.apps.expense)}</div><div>${role(p.apps.installation)}</div><div>${phone}</div><div class="mut" style="font-size:13.5px">${st.seen ? esc(dmy(st.seen)) + ' ' + esc(String(st.seen).slice(11, 16)) : 'Never'}</div>
+<div>${d.editable && p.id ? `<a href="/users/edit?id=${encodeURIComponent(p.id)}" style="font-weight:600">Change</a>` : ''}</div></summary>
+<div style="padding:4px 16px 16px"><div style="background:var(--bg);border-radius:12px;padding:16px;display:flex;flex-wrap:wrap;gap:20px">${detail}</div></div></details>`;
+  }).join('');
+  return `<div style="display:flex;flex-wrap:wrap;gap:12px 20px;justify-content:space-between;align-items:center"><div><h1 style="font-size:26px;margin:0">Users</h1><div class="mut">${count.all} people · ${count.attention} need attention</div></div>
+${d.editable && d.moved ? '<a class="pbtn" href="/users/new">Add a person</a>' : ''}</div>
+${d.saved ? `<div class="note" style="margin-top:14px">${esc(d.saved)}.</div>` : ''}
+${d.dirError ? `<div class="note bad" style="margin-top:14px"><b>Roles cannot be changed here right now.</b> ${esc(d.dirError)} Showing only active people.</div>` : ''}
+${d.errors.length ? `<div class="note bad" style="margin-top:14px">Could not read the people list for ${esc(d.errors.join('; '))}. Refresh in a minute.</div>` : ''}
+<form method="get" action="/users" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:18px 0 14px"><input type="hidden" name="f" value="${esc(f)}">
+<label for="u_q" style="position:absolute;left:-9999px">Search people</label><input class="fin" id="u_q" name="q" type="search" value="${esc(d.q || '')}" placeholder="Search name or mobile" style="flex:1;min-width:220px;max-width:340px">
+<button class="pbtn o" style="font:inherit;font-weight:600">Search</button>
+${fl('', 'All', count.all)}${fl('attention', 'Needs attention', count.attention)}${fl('noaccess', 'No app access', count.noaccess)}${fl('disabled', 'Disabled', count.disabled)}</form>
+<div style="background:#fff;border:1px solid var(--line);border-radius:14px;overflow-x:auto"><div style="min-width:920px">
+<div class="uhead"><div>Person</div><div>Sales</div><div>Expense</div><div>Installation</div><div>Phone</div><div>Last opened</div><div></div></div>
+${rows || '<div class="mut" style="padding:16px;border-top:1px solid var(--line)">Nobody matches.</div>'}</div></div>
+<p class="sub">Click a line to see the phone details for each app. "Old app version" compares with the newest version any phone has reported. ${d.moved ? 'People, roles and PINs are kept on this server; the Team Directory sheet is only a copy.' : ''}</p>`;
 }
 
+
+// ---- home
+function homePage(d) {
+  const hour = Number(new Date(Date.now() + 5.5 * 3600000).getUTCHours());
+  const hello = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const day = new Date(Date.now() + 5.5 * 3600000).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const box = (b) => `<div class="box" style="display:flex;flex-direction:column;gap:12px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px"><b style="font-size:17px">${esc(b.title)}</b><span class="mut" style="font-size:13px">${esc(b.period)}</span></div>
+<div style="display:grid;grid-template-columns:repeat(${b.stats.length},minmax(0,1fr));gap:12px">${b.stats.map(([a, t]) => `<div><div style="font-size:22px;font-weight:700">${esc(a)}</div><div class="mut" style="font-size:13px">${esc(t)}</div></div>`).join('')}</div>
+<div style="display:flex;flex-wrap:wrap;gap:4px 20px;border-top:1px solid var(--line);padding-top:10px">${b.links.map(([h, t]) => `<a href="${h}" style="font-weight:600;padding:6px 0">${esc(t)}</a>`).join('')}</div></div>`;
+  return `<div style="display:flex;flex-wrap:wrap;gap:12px 20px;justify-content:space-between;align-items:center;margin-bottom:20px">
+<div><h1 style="font-size:26px;margin:0">${hello}, ${esc(String(d.user.name).split(' ')[0])}</h1><div class="mut">${esc(day)}</div></div>
+<div style="display:flex;flex-wrap:wrap;gap:10px">${d.quick.map(([h, t], i) => `<a class="pbtn${i ? ' o' : ''}" href="${h}">${esc(t)}</a>`).join('')}</div></div>
+<div class="box" style="margin-bottom:20px"><b style="font-size:17px;display:block;padding-bottom:10px">Needs you today</b>
+${d.needs.length ? d.needs.map((x) => `<div class="need"><b>${x.n}</b><div><div style="font-weight:600">${esc(x.what)}</div><div class="mut" style="font-size:13px">${esc(x.sub)}</div></div><a class="pbtn o" href="${esc(x.href)}">${esc(x.act)}</a></div>`).join('') : '<div class="need mut">Nothing is waiting for you.</div>'}</div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px">${d.boxes.map(box).join('')}</div>`;
+}
+
+// ---- new lead
+function leadFormPage(d) {
+  const f = d.f || {};
+  const opts = (name, list, sel) => list.map((o) => `<label class="opt"><input type="radio" name="${name}" value="${esc(o)}"${o === sel ? ' checked' : ''} style="accent-color:var(--p)">${esc(o)}</label>`).join('');
+  const inp = (id, label, name, ph, extra) => `<div><label for="${id}">${label}</label><input class="fin" id="${id}" name="${name}" value="${esc(f[name] || '')}" placeholder="${esc(ph || '')}" ${extra || ''}></div>`;
+  return `<p class="sub" style="margin:0"><a href="/sales/leads">Leads</a> › New lead</p><h1 style="font-size:26px">New lead</h1><p class="sub">The lead appears at once in the Sales app of the person it is given to.</p>
+${d.saved ? `<div class="note"><b>Saved:</b> ${esc(d.saved)}. You can add the next one.</div>` : ''}${d.error ? `<div class="note bad"><b>Not saved.</b> ${esc(d.error)}</div>` : ''}
+${d.dup ? `<div class="note bad"><b>This mobile number is already a lead:</b> ${esc(d.dup.name)} · ${esc(d.dup.stage)} · with ${esc(d.dup.exec)}. Tick the box below the mobile number if you still want to add it.</div>` : ''}
+<div style="display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start">
+<form method="post" action="/sales/leads/new" class="box" style="flex:999 1 560px;min-width:0;display:flex;flex-direction:column;gap:18px" autocomplete="off">
+<input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><input type="hidden" name="ref" value="${esc(f.ref || '')}">
+<div class="fgrid">${inp('l_name', 'Customer name *', 'name', 'Full name', 'required maxlength="100"')}
+<div><label for="l_mob">Mobile *</label><input class="fin" id="l_mob" name="mobile" value="${esc(f.mobile || '')}" placeholder="10-digit mobile" required inputmode="numeric" pattern="[0-9]{10}" maxlength="10">
+${d.dup ? `<label style="font-weight:400;margin-top:6px"><input type="checkbox" name="again" value="yes"> Add it even though this number is already a lead</label>` : '<div class="mut" style="font-size:13px;padding-top:4px">Checked against the leads already entered.</div>'}</div></div>
+<div class="fgrid">${inp('l_area', 'Area / village *', 'area', 'e.g. Naubatpur', 'required maxlength="120"')}${inp('l_bill', 'Monthly electricity bill (₹)', 'bill', 'e.g. 3000', 'inputmode="numeric" maxlength="8"')}</div>
+<fieldset style="border:0;margin:0;padding:0"><legend class="lbl">Lead came from *</legend>${opts('source', d.SOURCES, f.source || '')}</fieldset>
+<fieldset style="border:0;margin:0;padding:0"><legend class="lbl">Payment</legend>${opts('finance', d.PAYMENTS, f.finance || 'Unknown')}</fieldset>
+<div class="fgrid">${d.team ? `<div><label for="l_exec">Give this lead to</label><select class="fin" id="l_exec" name="exec"><option value="">Not assigned yet</option>${d.team.map((p) => `<option value="${esc(p.mobile)}"${f.exec === p.mobile ? ' selected' : ''}>${esc(p.name)}${p.role === 'Franchisee' ? ' (Franchisee)' : ''}</option>`).join('')}</select></div>` : ''}
+<div><label for="l_next">Call the customer on</label><input class="fin" id="l_next" name="next" type="datetime-local" value="${esc(f.next || '')}"></div></div>
+<div><label class="lbl" for="l_note">Note</label><textarea class="fin" id="l_note" name="notes" rows="3" maxlength="500" style="padding:10px 12px" placeholder="e.g. roof 1200 sq ft, home in the evening">${esc(f.notes || '')}</textarea></div>
+<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><button class="pbtn" name="then" value="list" style="font:inherit;font-weight:600">Save lead</button><button class="pbtn o" name="then" value="more" style="font:inherit;font-weight:600">Save and add another</button><a href="/sales/leads" style="padding:10px 6px">Cancel</a></div>
+</form>
+<div class="box" style="flex:1 1 280px;min-width:0"><b style="font-size:17px;display:block;padding-bottom:10px">Leads you added today</b>
+${d.today.length ? d.today.map((r) => `<div style="padding:10px 0;border-top:1px solid var(--line)"><div style="font-weight:600">${esc(r.customer)}</div><div class="mut" style="font-size:13px">${esc([r.area, r.source].filter(Boolean).join(' · '))}</div><div class="mut" style="font-size:13px">${r.executive ? 'Given to ' + esc(r.executive) : 'Not assigned yet'}</div></div>`).join('') : '<div class="mut" style="border-top:1px solid var(--line);padding-top:10px">None yet today.</div>'}
+<div style="border-top:1px solid var(--line);padding-top:10px;margin-top:6px"><a href="/sales/leads" style="font-weight:600">See all leads</a></div></div></div>
+${d.team ? '' : '<p class="sub">A manager or founder gives your leads to the sales team.</p>'}`;
+}
 const fld = (id, label, name, value, extra) => `<label for="${id}" style="display:block;font-size:13px;color:var(--mut);margin:14px 0 4px">${label}</label><input id="${id}" name="${name}" value="${esc(value || '')}" style="min-width:260px;font-size:15px;padding:6px" ${extra || ''}>`;
 const roleSel = (d, pick) => ([app, label]) => `<label for="r_${app}" style="display:block;font-size:13px;color:var(--mut);margin:14px 0 4px">${/^Bihar/.test(label) ? label : 'AVIP Solar ' + label}</label>
 <select id="r_${app}" name="${app}" style="min-width:260px;font-size:15px;padding:6px"><option value=""${pick(app) === '' ? ' selected' : ''}>No access</option>${((d.choices || {})[app] || []).map((r) => `<option value="${esc(r)}"${pick(app) === r ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select>`;
@@ -424,4 +489,4 @@ ${Math.abs(r.roundOff) >= 0.005 ? `<tr><td colspan="5">Round off</td><td class="
 </main></body></html>`;
 }
 
-module.exports = { invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };
+module.exports = { homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };

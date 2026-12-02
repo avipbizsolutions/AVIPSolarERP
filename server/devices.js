@@ -75,6 +75,26 @@ async function table(gas, dir) {
 }
 
 
+/** What each person's phones say, in one word: old (an app version behind the newest seen), off (a permission switched off), none (never reported). */
+function status(p, t) {
+  let old = false, off = false, any = false, seen = '';
+  for (const [app] of t.apps) {
+    const x = p.apps[app], ph = x && x.phones[0];
+    if (!ph) continue;
+    any = true;
+    if (t.latest[app] && ph.version && ph.version !== t.latest[app]) old = true;
+    if (Object.keys(ph.perms || {}).some((k) => ph.perms[k] === false)) off = true;
+    if (String(ph.seen) > seen) seen = String(ph.seen);
+  }
+  const expects = t.reporting.some((a) => p.apps[a]);
+  return { old, off, none: !any && expects, attention: old || off, seen, apps: t.apps.filter(([a]) => p.apps[a]).length };
+}
+function summary(t) {
+  const s = { people: t.people.length, disabled: 0, attention: 0, old: 0, off: 0, noAccess: 0 };
+  for (const p of t.people) { const x = status(p, t); if (p.active === false) s.disabled++; if (x.attention) s.attention++; if (x.old) s.old++; if (x.off) s.off++; if (!x.apps) s.noAccess++; }
+  return s;
+}
+
 // ---- app access: people, roles and PINs. Kept by the login service: on this server after its move, in the Team Directory sheet before.
 const bridge = require('./gas/bridge');
 const viaSheet = async (kind, body) => (await bridge.ask('erpAuth', { authKind: kind, body }, 45000)).auth;
@@ -89,4 +109,4 @@ async function access(gas, user, kind, body) {
   return r;
 }
 
-module.exports = { isReport, report, table, newer, PERMS, access, APPS };
+module.exports = { isReport, report, table, newer, PERMS, access, APPS, status, summary };

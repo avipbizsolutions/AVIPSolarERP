@@ -41,7 +41,7 @@ const like = (q) => '%' + q.replace(/[\\%_]/g, '\\$&') + '%';
 async function leads(f) {
   const where = ['1=1' + scopeSql(f.scope)], args = [];
   if (f.stage === 'Open') { where.push('stage IN (?)'); args.push(OPEN); } else if (f.stage) { where.push('stage = ?'); args.push(f.stage); }
-  if (f.exec) { where.push('executive = ?'); args.push(f.exec); }
+  if (f.exec === '(not assigned)') where.push("(executive IS NULL OR executive = '')"); else if (f.exec) { where.push('executive = ?'); args.push(f.exec); }
   if (f.source) { where.push('source = ?'); args.push(f.source); }
   if (f.from) { where.push('created >= ?'); args.push(f.from + ' 00:00:00'); }
   if (f.to) { where.push('created <= ?'); args.push(f.to + ' 23:59:59'); }
