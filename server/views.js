@@ -107,16 +107,47 @@ function claimsPage(d) {
   const f = d.f, base = { p: d.per.key === 'custom' ? '' : d.per.key, from: d.per.key === 'custom' ? d.per.from : '', to: d.per.key === 'custom' ? d.per.to : '' };
   const sel = (name, list, cur, any) => `<select name="${name}"><option value="">${any}</option>${list.map((v) => `<option${v === cur ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
   const total = d.rows.reduce((a, r) => a + (r.status === 'Rejected' ? 0 : Number(r.amount)), 0);
-  return `<h1>Claims</h1><p class="sub">${esc(d.per.label)} · ${d.rows.length} claims · ${inr(total)} (rejected left out)${d.rows.length >= 5000 ? ' · showing the first 5,000' : ''}</p>${pills('/expense/claims', d.per, f)}
+  return `<h1>Claims</h1><p class="sub">${esc(d.per.label)} · ${d.rows.length} claims · ${inr(total)} (rejected left out)${d.rows.length >= 5000 ? ' · showing the first 5,000' : ''}</p>
+${d.done ? `<div class="note" style="background:#e1f3e8;border-color:#b5dcc4"><b>Done.</b> ${esc(d.done)}</div>` : ''}${d.back ? `<div class="note"><b>Done.</b> ${esc(d.back)}</div>` : ''}${pills('/expense/claims', d.per, f)}
 <form class="f" method="get" action="/expense/claims"><label>From<input type="date" name="from" value="${esc(d.per.key === 'all' ? '' : d.per.from)}"></label><label>To<input type="date" name="to" value="${esc(d.per.key === 'all' ? '' : d.per.to)}"></label>
 <label>Person${sel('member', d.ch.members, f.member, 'Everyone')}</label><label>Status<select name="status"><option value="">Any</option>${['Pending', 'Correction', 'Approved', 'Reimbursed', 'Rejected'].map((x) => `<option value="${x}"${x === f.status ? ' selected' : ''}>${stName(x)}</option>`).join('')}</select></label>
 <label>Category${sel('category', d.ch.categories, f.category, 'Any')}</label><label>Paid from${sel('paidBy', ['Self', 'Advance'], f.paidBy, 'Any')}</label>
 <label>Search<input name="q" value="${esc(f.q)}" placeholder="site, purpose, claim no."></label><button>Show</button>
 <a class="btn o" href="/expense/claims.csv?${qs(Object.assign({}, base, f))}">Download CSV</a></form>
-<div class="tw"><table><thead><tr><th>Date</th><th>Person</th><th>Category</th><th>Purpose</th><th>Site</th><th class="n">KM</th><th class="n">Amount</th><th>Paid from</th><th>Status</th><th>Decided by</th><th>Bill</th></tr></thead><tbody>
+<div class="tw"><table><thead><tr><th>Date</th><th>Person</th><th>Category</th><th>Purpose</th><th>Site</th><th class="n">KM</th><th class="n">Amount</th><th>Paid from</th><th>Status</th><th>Decided by</th><th>Bill</th>${d.approver ? '<th></th>' : ''}</tr></thead><tbody>
 ${d.rows.map((r) => `<tr><td style="white-space:nowrap">${esc(dmy(r.date))}</td><td>${esc(r.member)}</td><td>${esc(r.category)}${r.bike ? '<br><span class="mut">' + esc(r.bike) + '</span>' : ''}</td><td>${esc(r.description)}${r.remarks ? (r.status === 'Correction' ? '<br><span style="color:#b45309">To correct: ' + esc(r.remarks) + '</span>' : r.status === 'Rejected' ? '<br><span class="late">Rejected: ' + esc(r.remarks) + '</span>' : '<br><span class="mut">' + esc(r.remarks) + '</span>') : ''}</td><td>${esc(r.site)}${r.district ? '<br><span class="mut">' + esc(r.district) + '</span>' : ''}</td>
-<td class="n">${r.km === null ? '' : r.km}${r.gps_km !== null ? '<br><span class="mut">GPS ' + r.gps_km + '</span>' : ''}</td><td class="n">${inr(r.amount)}</td><td>${esc(r.paid_by)}</td><td><span class="tag ${esc(r.status || 'Pending')}">${esc(stName(r.status || 'Pending'))}</span>${r.reimbursed_on ? '<br><span class="mut">' + esc(dmy(r.reimbursed_on)) + '</span>' : ''}</td><td>${esc(r.approved_by)}${r.approved_by && r.status === 'Correction' ? '<br><span class="mut">sent back</span>' : ''}</td><td>${r.has_bill ? `<a href="/expense/photo?${qs({ claim: r.claim_id })}" target="_blank" rel="noopener">View</a>` : '<span class="mut">No</span>'}</td></tr>`).join('') || '<tr><td colspan="11" class="mut">No claims match.</td></tr>'}
+<td class="n">${r.km === null ? '' : r.km}${r.gps_km !== null ? '<br><span class="mut">GPS ' + r.gps_km + '</span>' : ''}</td><td class="n">${inr(r.amount)}</td><td>${esc(r.paid_by)}</td><td><span class="tag ${esc(r.status || 'Pending')}">${esc(stName(r.status || 'Pending'))}</span>${r.reimbursed_on ? '<br><span class="mut">' + esc(dmy(r.reimbursed_on)) + '</span>' : ''}</td><td>${esc(r.approved_by)}${r.approved_by && r.status === 'Correction' ? '<br><span class="mut">sent back</span>' : ''}</td><td>${r.has_bill ? `<a href="/expense/photo?${qs({ claim: r.claim_id })}" target="_blank" rel="noopener">View</a>` : '<span class="mut">No</span>'}</td>${d.approver ? `<td>${(r.status || 'Pending') === 'Pending' ? `<a class="btn" style="white-space:nowrap" href="/expense/claims/review?${qs({ claim: r.claim_id })}">Review</a>` : ''}</td>` : ''}</tr>`).join('') || '<tr><td colspan="12" class="mut">No claims match.</td></tr>'}
 </tbody></table></div>`;
+}
+
+// one claim, for an approver: everything the app shows, the photos, and the three answers
+function claimReviewPage(d) {
+  const r = d.row, raw = d.raw, c = d.check || {}, st = r.status || 'Pending';
+  const kv = (k, val) => (val === '' || val === null || val === undefined ? '' : `<tr><td class="mut" style="width:38%">${esc(k)}</td><td>${val}</td></tr>`);
+  const num = (x) => (x === '' || x === null || x === undefined || isNaN(Number(x)) ? '' : esc(String(Number(x))));
+  const fuel = /fuel|petrol/i.test(r.category || '');
+  return `<h1>Review claim</h1><p class="sub">${esc(r.claim_id)} · <a href="${esc(d.listUrl)}">Back to claims waiting for approval</a></p>
+${d.error ? `<div class="note bad">${esc(d.error)}</div>` : ''}
+<div class="grid2"><div><div class="tw"><table><tbody>
+${kv('Person', esc(r.member) + (r.team ? ' <span class="mut">· ' + esc(r.team) + '</span>' : ''))}${kv('Date of expense', esc(dmy(r.date)))}${kv('Category', esc(r.category) + (r.bike ? ' <span class="mut">· ' + esc(r.bike) + '</span>' : ''))}
+${kv('Amount', '<b style="font-size:18px">' + inr(r.amount) + '</b>')}${kv('Paid from', esc(r.paid_by) + (r.pay_mode ? ' <span class="mut">· ' + esc(r.pay_mode) + '</span>' : ''))}${kv('Purpose', esc(r.description))}
+${kv('Customer / site', esc(r.site || ''))}${kv('District', esc(r.district || ''))}${kv('Bill / voucher no.', esc(String(raw['Bill / Voucher No.'] || '').replace(/^'/, '')))}
+${fuel ? kv('Odometer', num(raw['Odometer Start']) && num(raw['Odometer End']) ? num(raw['Odometer Start']) + ' → ' + num(raw['Odometer End']) + ' km' : '') + kv('Distance', r.km === null ? '' : esc(String(r.km)) + ' km' + (num(raw['Rate per KM (₹)']) && Number(raw['Rate per KM (₹)']) > 0 ? ' <span class="mut">× ₹' + num(raw['Rate per KM (₹)']) + ' per km</span>' : '')) + kv('GPS distance', r.gps_km === null ? '' : esc(String(r.gps_km)) + ' km') + kv('Claimed through', esc(r.via || '')) : kv('KM', r.km === null ? '' : esc(String(r.km)))}
+${kv('Status', `<span class="tag ${esc(st)}">${esc(stName(st))}</span>${r.approved_by ? ' <span class="mut">· ' + esc(r.approved_by) + '</span>' : ''}`)}${kv('Note on the claim', esc(r.remarks || ''))}
+</tbody></table></div>
+${c.dupOf && c.dupOf.length ? `<div class="note" style="margin-top:12px"><b>Possible double claim.</b> This person has a similar claim: ${c.dupOf.map(esc).join(', ')}.</div>` : ''}
+${c.can ? `<form method="post" action="/expense/claims/review" style="margin-top:16px"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><input type="hidden" name="claim" value="${esc(r.claim_id)}">
+<label style="display:block;font-weight:600;margin-bottom:6px" for="rv_note">Note for the person</label>
+<textarea id="rv_note" name="note" rows="3" maxlength="300" style="width:100%;box-sizing:border-box;font:inherit;padding:10px 12px;border:1px solid #cfc7de;border-radius:9px" placeholder="Needed to send for correction or to reject. e.g. Bill photo is blurred, take it again">${esc(d.note || '')}</textarea>
+<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
+<button name="action" value="approve" style="background:#1b7f4b;border-color:#1b7f4b;padding:10px 22px">Approve</button>
+<button name="action" value="correct" style="background:#ffe8d6;border-color:#f0c9a4;color:#b45309;padding:10px 18px">Send for correction</button>
+<button name="action" value="reject" style="background:#fdeceb;border-color:#f3c3bf;color:var(--bad);padding:10px 18px">Reject</button></div>
+<p class="sub" style="margin-top:10px">Send for correction returns the claim to the person with your note; they correct it in the Expense app and send it again. Reject closes it.</p></form>`
+    : `<div class="note" style="margin-top:16px">${esc(c.why || (st === 'Pending' ? 'You cannot decide this claim.' : 'This claim is not waiting for approval any more.'))}</div>`}
+</div><div><h2 style="margin-top:0">Photos</h2>
+${d.pics.length ? d.pics.map((p) => `<div style="margin:0 0 14px"><div class="mut" style="margin-bottom:4px">${esc(p.label)}</div>${p.has ? `<a href="${esc(p.href)}" target="_blank" rel="noopener"><img src="${esc(p.href)}" alt="${esc(p.label)}" style="max-width:100%;max-height:520px;border-radius:10px;border:1px solid #e3ddef"></a>` : '<span class="mut">Not copied to this server yet. Open it in the Expense app.</span>'}</div>`).join('') : '<p class="mut">This claim has no photo.</p>'}
+</div></div>`;
 }
 
 function advancesPage(d) {
@@ -510,4 +541,4 @@ ${Math.abs(r.roundOff) >= 0.005 ? `<tr><td colspan="5">Round off</td><td class="
 </main></body></html>`;
 }
 
-module.exports = { assignConfirmPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };
+module.exports = { assignConfirmPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };

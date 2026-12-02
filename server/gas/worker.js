@@ -193,6 +193,19 @@ async function handle(m) {
     try { await save(); } catch (e) { console.error('save failed:', e.message); try { await loadAll(); } catch (_) { ctx = null; } return { ok: false, error: 'Could not save. Try again in a minute.' }; }
     return { ok: true, wrote: true, receipt: gone };
   }
+  if (m.type === 'claim' && !SALES && !AUTH) {
+    // an approver decides a claim on the dashboard: the office script's own rule does it, exactly as from the app
+    // (who may decide which claim, a reason for a rejection, what to correct when it is sent back)
+    let out;
+    try {
+      const p = ctx.authUsers_('expense').find((x) => String(x.id) === String(m.userId));
+      if (!p) throw new Error('You do not have a role in the Expense app.');
+      out = ctx.webClaim_(p, m.op === 'decide' ? 'decide' : 'check', { claimId: String(m.claimId || ''), action: String(m.action || ''), note: String(m.note || '') });
+      if (m.op !== 'decide') return { ok: true, check: out };
+    } catch (e) { journal.length = 0; if (changed()) { try { await loadAll(); } catch (_) { ctx = null; } } return { ok: false, error: String((e && e.message) || e) }; }
+    if (changed()) { try { await save(); } catch (e) { console.error('save failed:', e.message); try { await loadAll(); } catch (_) { ctx = null; } return { ok: false, error: 'Could not save. Try again in a minute.' }; } }
+    return { ok: true, wrote: true, result: out };
+  }
   if (m.type === 'post') {
     let text;
     if (SALES && deletedVisits().size && m.body.length < 60 * 1024 * 1024) {

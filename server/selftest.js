@@ -78,6 +78,12 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
   // a fresh worker sees what was saved
   await k.w.terminate(); k = mk(); await k.send({ type: 'load' });
   assert.deepStrictEqual((await k.send({ type: 'export' })).claims, e2.claims, 'saved and loaded again');
+  // the dashboard's approval goes through the office script's own rule: a member may not decide; an unknown person neither
+  const wc = await k.send({ type: 'claim', op: 'check', userId: 'AVIP005', claimId: 'CLM-SELFTEST-1' });
+  assert.ok(wc.ok && wc.check.found && wc.check.status === 'Pending' && wc.check.can === false && /approvers/.test(wc.check.why), 'claim check: ' + JSON.stringify(wc));
+  const wd = await k.send({ type: 'claim', op: 'decide', userId: 'AVIP005', claimId: 'CLM-SELFTEST-1', action: 'approve', note: '' });
+  assert.ok(wd.ok === false && /approvers/.test(wd.error), 'a member cannot approve: ' + JSON.stringify(wd));
+  assert.strictEqual((await k.send({ type: 'claim', op: 'check', userId: 'NOBODY', claimId: 'CLM-SELFTEST-1' })).ok, false);
   const dl = await ask('deleteClaim', { claimId: 'CLM-SELFTEST-1' }); assert.ok(dl.ok, 'delete: ' + dl.error);
   await k.w.terminate(); k = mk(); await k.send({ type: 'load' });
   assert.deepStrictEqual((await k.send({ type: 'export' })).claims, e1.claims, 'after delete: as before');

@@ -45,7 +45,7 @@ async function health() {
 }
 
 const SEC = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
-  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   'Strict-Transport-Security': 'max-age=15552000' };
 const send = (res, code, body, type, extra) => { res.writeHead(code, Object.assign({ 'Content-Type': type || 'text/html; charset=utf-8' }, SEC, extra || {})); res.end(body); };
 const go = (res, to, cookie) => { res.writeHead(303, Object.assign({ Location: to }, SEC, cookie ? { 'Set-Cookie': cookie } : {})); res.end(); };
@@ -440,7 +440,44 @@ http.createServer(async (req, res) => {
     const f = { member: clip(q.member, 120), status: clip(q.status, 40), category: clip(q.category, 120), paidBy: clip(q.paidBy, 40), q: clip(q.q, 80) };
 
     if (p === '/expense') return page('/expense', 'Expense', v.overviewPage({ per, ov: await ex.overview(per), bal: hideFounders(await ex.balances()), norm: ex.norm }));
-    if (p === '/expense/claims') return page(p, 'Claims', v.claimsPage({ per, f, rows: await ex.claims(per, f), ch: await ex.claimChoices() }));
+    const approver = ['Approver', 'Admin'].includes(user.role);
+    if (p === '/expense/claims') return page(p, 'Claims', v.claimsPage({ per, f, rows: await ex.claims(per, f), ch: await ex.claimChoices(), approver: approver && gas.expense.isMaster(),
+      done: clip(q.done, 200), back: clip(q.back, 200) }));
+    // an approver opens one claim and approves it, rejects it, or sends it back to the person for correction
+    if (p === '/expense/claims/review') {
+      if (!approver) return send(res, 403, 'Only approvers can decide claims.', 'text/plain');
+      const fm = req.method === 'POST' ? await form(req) : null;
+      const id = clip((fm ? fm.claim : q.claim) || '', 90);
+      const [[row]] = await db.pool.query(`SELECT claim_id, date, member, team, category, description, site, district, km, amount, pay_mode, paid_by, status, approved_by, remarks, bike, via, gps_km, raw FROM ${db.T('exp_claims')} WHERE claim_id = ?`, [id]);
+      if (!row) return send(res, 404, 'No such claim.', 'text/plain');
+      const raw = typeof row.raw === 'string' ? JSON.parse(row.raw) : row.raw || {};
+      const pics = [];
+      for (const [col, which, label] of [['Bill Photo Link', '', 'Bill'], ['Start Odometer Photo', 'odoStart', 'Start odometer'], ['End Odometer Photo', 'odoEnd', 'End odometer']]) {
+        gas.idsIn(raw[col]).forEach((pid, i, all) => pics.push({ label: label + (all.length > 1 ? ' ' + (i + 1) : ''), has: gas.photos.has(pid), href: '/expense/photo?' + new URLSearchParams(Object.assign({ claim: id, i: String(i) }, which ? { which } : {})).toString() }));
+      }
+      const listUrl = '/expense/claims?p=all&status=Pending';
+      const show = async (o, code) => {
+        let check = { can: false, why: 'Deciding claims on the web is not available right now. Use the Expense app.' };
+        if (gas.expense.isMaster()) { const c = await gas.expense.admin({ type: 'claim', op: 'check', userId: user.id, claimId: id }); check = c.ok ? c.check : { can: false, why: c.error || 'Try again in a minute.' }; }
+        return send(res, code || 200, v.layout({ tab: '/expense/claims', title: 'Review claim', user, connected: connected(), sync: await sync.lastSync('expense'), live: gas.expense.isMaster(),
+          body: v.claimReviewPage(Object.assign({ user, row, raw, pics, check, listUrl }, o)) }));
+      };
+      if (!fm) return show({ note: '' });
+      if (!sameSite(req) || !fm.csrf || fm.csrf !== user.csrf) return show({ note: '', error: 'This page was open from an earlier login. Nothing was changed. Try again.' }, 403);
+      const action = ['approve', 'correct', 'reject'].includes(fm.action) ? fm.action : '', note = clip(fm.note, 300);
+      if (!action) return show({ note, error: 'Choose Approve, Send for correction or Reject.' }, 409);
+      if (action === 'correct' && note.length < 3) return show({ note, error: 'Write what the person has to correct, then press Send for correction.' }, 409);
+      if (action === 'reject' && note.length < 3) return show({ note, error: 'Write why the claim is rejected, then press Reject.' }, 409);
+      if (!gas.expense.isMaster()) return show({ note }, 409);
+      const r = await gas.expense.admin({ type: 'claim', op: 'decide', userId: user.id, claimId: id, action, note });
+      if (!r.ok) return show({ note, error: r.error || 'Could not save. Try again in a minute.' }, 409);
+      if (!r.result || r.result.done !== 1) return show({ note, error: 'Nothing was changed: ' + (((r.result && r.result.skipped) || []).join('; ') || 'the claim could not be decided') + '.' }, 409);
+      // the list is rebuilt from the live data a moment later; until then this row shows the answer already
+      const st = action === 'approve' ? 'Approved' : action === 'correct' ? 'Correction' : 'Rejected';
+      try { await db.pool.query(`UPDATE ${db.T('exp_claims')} SET status = ?, approved_by = ?${action === 'approve' ? '' : ', remarks = ?'} WHERE claim_id = ?`, action === 'approve' ? [st, user.name, id] : [st, user.name, note, id]); } catch (_) {}
+      const what = `${row.member} · ₹${Number(row.amount).toLocaleString('en-IN')} · ${row.category}`;
+      return go(res, listUrl + '&' + new URLSearchParams(action === 'approve' ? { done: 'Approved: ' + what } : { back: (action === 'correct' ? 'Sent back for correction: ' : 'Rejected: ') + what }).toString());
+    }
     if (p === '/expense/claims.csv') {
       return send(res, 200, v.csv(await ex.claims(per, f)), 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="avip-expense-claims-${ex.today()}.csv"` });
     }
