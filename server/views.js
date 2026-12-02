@@ -10,8 +10,8 @@ const CSS = `:root{--p:#4a2a85;--pl:#efe9f9;--ink:#1f1a2b;--mut:#6b6478;--line:#
 .pbtn{display:inline-flex;align-items:center;min-height:42px;padding:0 18px;border-radius:10px;font-weight:600;text-decoration:none;background:var(--p);color:#fff;border:1px solid var(--p)}.pbtn.o{background:#fff;color:var(--p)}
 .box{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px}.chip{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:600;white-space:nowrap;margin:1px 4px 1px 0}
 .need{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}.need>b{width:44px;font-size:22px;color:var(--p)}.need>div{flex:1;min-width:220px}
-.urow{border-top:1px solid var(--line)}.urow>summary{display:grid;grid-template-columns:minmax(200px,2.2fr) repeat(3,minmax(110px,1fr)) minmax(150px,1.3fr) minmax(110px,.9fr) 70px;gap:10px;align-items:center;padding:12px 16px;cursor:pointer;list-style:none}.urow>summary::-webkit-details-marker{display:none}.urow[open]>summary{background:var(--bg)}
-.uhead{display:grid;grid-template-columns:minmax(200px,2.2fr) repeat(3,minmax(110px,1fr)) minmax(150px,1.3fr) minmax(110px,.9fr) 70px;gap:10px;padding:10px 16px;font-size:13px;color:var(--mut);font-weight:600}
+.urow{border-top:1px solid var(--line)}.urow>summary{display:grid;grid-template-columns:minmax(200px,2.2fr) minmax(110px,1fr) repeat(3,minmax(105px,1fr)) minmax(150px,1.3fr) minmax(110px,.9fr) 70px;gap:10px;align-items:center;padding:12px 16px;cursor:pointer;list-style:none}.urow>summary::-webkit-details-marker{display:none}.urow[open]>summary{background:var(--bg)}
+.uhead{display:grid;grid-template-columns:minmax(200px,2.2fr) minmax(110px,1fr) repeat(3,minmax(105px,1fr)) minmax(150px,1.3fr) minmax(110px,.9fr) 70px;gap:10px;padding:10px 16px;font-size:13px;color:var(--mut);font-weight:600}
 .fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}.fgrid label,.lbl{display:block;font-size:14px;font-weight:600;margin-bottom:6px}.fin{width:100%;min-height:44px;padding:0 12px;border:1px solid #b9b1c9;border-radius:10px;font:inherit;background:#fff}
 .opt{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:999px;border:1px solid #b9b1c9;background:#fff;margin:0 8px 8px 0;cursor:pointer}.opt:has(input:checked){border-color:var(--p);background:var(--pl);font-weight:600}
 .num{text-align:right;white-space:nowrap}th.num{text-align:right}a{color:var(--p)}header{background:var(--p);color:#fff;padding:10px 20px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
@@ -355,12 +355,15 @@ function usersPage(d) {
   const chip = (t, fg, bg) => `<span class="chip" style="color:${fg};background:${bg}">${t}</span>`;
   const perm = (ok, t) => chip((ok ? '✓ ' : '✗ ') + t, ok ? '#14602B' : '#A12626', ok ? '#E6F4EA' : '#FDECEC');
   const role = (x) => (x && !x.gone && x.role ? chip(esc(x.role), 'var(--p)', 'var(--pl)') : '<span class="mut">No access</span>');
-  const q = String(d.q || '').toLowerCase().trim(), f = d.f || '';
-  const count = { all: d.people.length, attention: 0, noaccess: 0, disabled: 0 };
-  const list = d.people.map((p) => { const st = d.status(p); if (st.attention) count.attention++; if (!st.apps) count.noaccess++; if (p.active === false) count.disabled++; return { p, st }; });
+  const q = String(d.q || '').toLowerCase().trim(), f = d.f || '', t = d.t || '';
+  const teamOf = (p) => String(p.team || (Object.values(p.apps || {}).find((x) => x && x.team) || {}).team || '').trim();
+  const teams = d.teams || [], noTeam = d.people.filter((p) => !teamOf(p)).length;
+  const inTeam = d.people.filter((p) => (t === '-' ? !teamOf(p) : t ? teamOf(p).toLowerCase() === t.toLowerCase() : true));
+  const count = { all: inTeam.length, attention: 0, noaccess: 0, disabled: 0 };
+  const list = inTeam.map((p) => { const st = d.status(p); if (st.attention) count.attention++; if (!st.apps) count.noaccess++; if (p.active === false) count.disabled++; return { p, st }; });
   const shown = list.filter(({ p, st }) => (f === 'attention' ? st.attention : f === 'noaccess' ? !st.apps : f === 'disabled' ? p.active === false : true)
     && (!q || String(p.name).toLowerCase().includes(q) || String(p.mobile).includes(q)));
-  const fl = (k, t, c) => `<a href="/users?${qs({ f: k, q: d.q })}" style="display:inline-flex;align-items:center;min-height:42px;padding:0 16px;border-radius:999px;text-decoration:none;font-size:14px;border:1px solid ${f === k ? 'var(--p)' : 'var(--line)'};background:${f === k ? 'var(--p)' : '#fff'};color:${f === k ? '#fff' : 'var(--ink)'};font-weight:${f === k ? 600 : 500}">${t} ${c}</a>`;
+  const fl = (k, t, c) => `<a href="/users?${qs({ f: k, q: d.q, t: d.t })}" style="display:inline-flex;align-items:center;min-height:42px;padding:0 16px;border-radius:999px;text-decoration:none;font-size:14px;border:1px solid ${f === k ? 'var(--p)' : 'var(--line)'};background:${f === k ? 'var(--p)' : '#fff'};color:${f === k ? '#fff' : 'var(--ink)'};font-weight:${f === k ? 600 : 500}">${t} ${c}</a>`;
   const rows = shown.map(({ p, st }) => {
     const phone = [st.off ? chip('Permission off', '#A12626', '#FDECEC') : '', st.old ? chip('Old app version', '#8A4F00', '#FFF3DC') : '', st.none ? chip('Not opened yet', '#6b6478', '#f0eef4') : '',
       !st.off && !st.old && !st.none && st.seen ? chip('All fine', '#14602B', '#E6F4EA') : ''].join('') || '<span class="mut">—</span>';
@@ -372,21 +375,25 @@ function usersPage(d) {
       return `<div style="flex:1;min-width:260px"><b>${label} app</b><div class="mut" style="font-size:13px;padding:2px 0 8px">Version ${esc(ph.version || '—')}${behind ? ` <b style="color:#A12626">(latest ${esc(d.latest[a])})</b>` : ' (latest)'} · ${esc(ph.model || 'phone')}${ph.android ? ' · Android ' + esc(ph.android) : ''}${x.phones.length > 1 ? ` · +${x.phones.length - 1} other phone${x.phones.length > 2 ? 's' : ''}` : ''}<br>Last opened ${esc(dmy(ph.seen))} ${esc(String(ph.seen).slice(11, 16))}</div>${keys.map((k) => perm(ph.perms[k], PERM_NAMES[k])).join('')}</div>`;
     }).join('') || '<div class="mut">No app access.</div>';
     return `<details class="urow"><summary><div><b>${esc(p.name || '—')}</b>${p.active === false ? ' ' + chip('Disabled', '#A12626', '#FDECEC') : ''}<br><span class="mut" style="font-size:13px">${esc(p.mobile)}${p.designation ? ' · ' + esc(p.designation) : ''}</span></div>
-<div>${role(p.apps.sales)}</div><div>${role(p.apps.expense)}</div><div>${role(p.apps.installation)}</div><div>${phone}</div><div class="mut" style="font-size:13.5px">${st.seen ? esc(dmy(st.seen)) + ' ' + esc(String(st.seen).slice(11, 16)) : 'Never'}</div>
+<div>${teamOf(p) ? `<a href="/users?${qs({ t: teamOf(p) })}" style="color:var(--ink)">${esc(teamOf(p))}</a>` : '<span class="mut">No team</span>'}</div><div>${role(p.apps.sales)}</div><div>${role(p.apps.expense)}</div><div>${role(p.apps.installation)}</div><div>${phone}</div><div class="mut" style="font-size:13.5px">${st.seen ? esc(dmy(st.seen)) + ' ' + esc(String(st.seen).slice(11, 16)) : 'Never'}</div>
 <div>${d.editable && p.id ? `<a href="/users/edit?id=${encodeURIComponent(p.id)}" style="font-weight:600">Change</a>` : ''}</div></summary>
-<div style="padding:4px 16px 16px"><div style="background:var(--bg);border-radius:12px;padding:16px;display:flex;flex-wrap:wrap;gap:20px">${detail}</div></div></details>`;
+<div style="padding:4px 16px 16px"><div style="background:var(--bg);border-radius:12px;padding:16px;display:flex;flex-wrap:wrap;gap:20px">${detail}</div>
+${d.editable && d.moved && p.id ? `<form method="post" action="/users/team" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 4px 0"><input type="hidden" name="csrf" value="${esc(d.csrf)}"><input type="hidden" name="id" value="${esc(p.id)}"><input type="hidden" name="back_t" value="${esc(t)}">
+<label for="tm_${esc(p.id)}" style="font-weight:600">Team</label><select id="tm_${esc(p.id)}" name="team" style="min-width:200px"><option value="">No team</option>${teams.map((x) => `<option${x.toLowerCase() === teamOf(p).toLowerCase() ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>
+<button>Save team</button><span class="mut" style="font-size:13px">A new team name is added under Change.</span></form>` : ''}</div></details>`;
   }).join('');
-  return `<div style="display:flex;flex-wrap:wrap;gap:12px 20px;justify-content:space-between;align-items:center"><div><h1 style="font-size:26px;margin:0">Users</h1><div class="mut">${count.all} people · ${count.attention} need attention</div></div>
+  return `<div style="display:flex;flex-wrap:wrap;gap:12px 20px;justify-content:space-between;align-items:center"><div><h1 style="font-size:26px;margin:0">Users</h1><div class="mut">${t ? esc(t === '-' ? 'No team' : t) + ' · ' : ''}${count.all} ${count.all === 1 ? 'person' : 'people'} · ${count.attention} need attention${t ? ' · <a href="/users">Show all teams</a>' : ''}</div></div>
 ${d.editable && d.moved ? '<a class="pbtn" href="/users/new">Add a person</a>' : ''}</div>
 ${d.saved ? `<div class="note" style="margin-top:14px">${esc(d.saved)}.</div>` : ''}
 ${d.dirError ? `<div class="note bad" style="margin-top:14px"><b>Roles cannot be changed here right now.</b> ${esc(d.dirError)} Showing only active people.</div>` : ''}
 ${d.errors.length ? `<div class="note bad" style="margin-top:14px">Could not read the people list for ${esc(d.errors.join('; '))}. Refresh in a minute.</div>` : ''}
 <form method="get" action="/users" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:18px 0 14px"><input type="hidden" name="f" value="${esc(f)}">
 <label for="u_q" style="position:absolute;left:-9999px">Search people</label><input class="fin" id="u_q" name="q" type="search" value="${esc(d.q || '')}" placeholder="Search name or mobile" style="flex:1;min-width:220px;max-width:340px">
-<button class="pbtn o" style="font:inherit;font-weight:600">Search</button>
+<label for="u_t" style="position:absolute;left:-9999px">Team</label><select class="fin" id="u_t" name="t" style="width:auto;min-width:170px"><option value="">All teams (${d.people.length})</option>${teams.map((x) => `<option value="${esc(x)}"${x.toLowerCase() === t.toLowerCase() ? ' selected' : ''}>${esc(x)} (${d.people.filter((p) => teamOf(p).toLowerCase() === x.toLowerCase()).length})</option>`).join('')}${noTeam ? `<option value="-"${t === '-' ? ' selected' : ''}>No team (${noTeam})</option>` : ''}</select>
+<button class="pbtn o" style="font:inherit;font-weight:600">Show</button>
 ${fl('', 'All', count.all)}${fl('attention', 'Needs attention', count.attention)}${fl('noaccess', 'No app access', count.noaccess)}${fl('disabled', 'Disabled', count.disabled)}</form>
-<div style="background:#fff;border:1px solid var(--line);border-radius:14px;overflow-x:auto"><div style="min-width:920px">
-<div class="uhead"><div>Person</div><div>Sales</div><div>Expense</div><div>Installation</div><div>Phone</div><div>Last opened</div><div></div></div>
+<div style="background:#fff;border:1px solid var(--line);border-radius:14px;overflow-x:auto"><div style="min-width:1040px">
+<div class="uhead"><div>Person</div><div>Team</div><div>Sales</div><div>Expense</div><div>Installation</div><div>Phone</div><div>Last opened</div><div></div></div>
 ${rows || '<div class="mut" style="padding:16px;border-top:1px solid var(--line)">Nobody matches.</div>'}</div></div>
 <p class="sub">Click a line to see the phone details for each app. "Old app version" compares with the newest version any phone has reported. ${d.moved ? 'People, roles and PINs are kept on this server; the Team Directory sheet is only a copy.' : ''}</p>`;
 }
@@ -441,6 +448,11 @@ const roleSel = (d, pick) => ([app, label]) => `<label for="r_${app}" style="dis
 const BOX = 'background:#fff;border-radius:14px;padding:6px 22px 22px;max-width:520px;margin-bottom:18px';
 const BTN = 'font-size:15px;padding:8px 20px';
 
+// Team: one of the teams already in use, or a new name typed below it
+const teamFld = (id, cur, teams) => { const c = String(cur || '').trim(), list = (teams || []).slice(); if (c && !list.some((x) => x.toLowerCase() === c.toLowerCase())) list.push(c);
+  return `<label for="${id}" style="display:block;font-size:13px;color:var(--mut);margin:14px 0 4px">Team</label><select id="${id}" name="team" style="min-width:260px;font-size:15px;padding:6px"><option value="">No team</option>${list.map((x) => `<option${x.toLowerCase() === c.toLowerCase() ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>
+<label for="${id}_new" style="display:block;font-size:13px;color:var(--mut);margin:10px 0 4px">Or start a new team (type its name)</label><input id="${id}_new" name="team_new" maxlength="40" style="min-width:260px;font-size:15px;padding:6px" placeholder="e.g. Service">`; };
+
 function userEditPage(d) {
   const p = d.person, me = p.id === d.user.id, csrf = `<input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><input type="hidden" name="id" value="${esc(p.id)}">`;
   const active = p.active !== false;
@@ -453,7 +465,7 @@ ${d.apps.map(roleSel(d, (app) => p.roles[app] || '')).join('')}
 <p style="margin:18px 0 0"><button style="${BTN}">Save access</button></p></form>
 ${d.moved ? `<form method="post" action="/users/details" style="${BOX}">${csrf}<h2 style="margin:16px 0 0;font-size:17px">Details</h2>
 ${fld('d_name', 'Name', 'name', p.name, 'required maxlength="80"')}${fld('d_mobile', 'Mobile number (the login)', 'mobile', p.mobile, 'required inputmode="numeric" pattern="[0-9]{10}" maxlength="10"')}
-${fld('d_des', 'Designation', 'designation', p.designation, 'maxlength="60"')}${fld('d_team', 'Team', 'team', p.team, 'maxlength="40"')}
+${fld('d_des', 'Designation', 'designation', p.designation, 'maxlength="60"')}${teamFld('d_team', p.team, d.teams)}
 <p style="margin:18px 0 0"><button style="${BTN}">Save details</button></p></form>
 <form method="post" action="/users/pin" style="${BOX}" autocomplete="off">${csrf}<h2 style="margin:16px 0 0;font-size:17px">Temporary PIN</h2>
 <p class="sub" style="margin:6px 0 0">For a forgotten PIN or a locked number. The person is logged out of every app, logs in once with this PIN and must then choose their own. Tell it to them yourself; it is not shown again.</p>
@@ -468,7 +480,7 @@ function userAddPage(d) {
 ${d.error ? `<div class="note bad"><b>Not added.</b> ${esc(d.error)}</div>` : ''}
 <form method="post" action="/users/add" style="${BOX}" autocomplete="off"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}">
 ${fld('a_name', 'Name', 'name', f.name, 'required maxlength="80"')}${fld('a_mobile', 'Mobile number (the login)', 'mobile', f.mobile, 'required inputmode="numeric" pattern="[0-9]{10}" maxlength="10"')}
-${fld('a_des', 'Designation', 'designation', f.designation, 'maxlength="60"')}${fld('a_team', 'Team', 'team', f.team, 'maxlength="40"')}
+${fld('a_des', 'Designation', 'designation', f.designation, 'maxlength="60"')}${teamFld('a_team', f.team_new || f.team, d.teams)}
 ${d.apps.map(roleSel(d, (app) => (typeof f[app] === 'string' ? f[app] : ''))).join('')}
 ${fld('a_pin', 'Temporary PIN (4 digits)', 'pin', '', 'required inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off"')}
 <p style="margin:18px 0 0"><button style="${BTN}">Add</button></p></form>

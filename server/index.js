@@ -181,6 +181,8 @@ http.createServer(async (req, res) => {
       const upage = (body, code) => send(res, code || 200, v.layout({ tab: '/users', title: 'Users', user, connected: true, sync: { good: null }, quiet: true, body }));
       const back = (id, msg) => go(res, '/users' + (id ? '/edit?id=' + encodeURIComponent(id) + '&' : '?') + 'saved=' + encodeURIComponent(String(msg).slice(0, 300)));
       const access = (kind, body) => devices.access(gas, user, kind, body);
+      const teamIn = (f) => clip(f.team_new, 40).trim() || clip(f.team, 40).trim();
+      const teamsOf = (dir) => [...new Map(((dir && dir.people) || []).map((x) => String(x.team || '').trim()).filter(Boolean).map((x) => [x.toLowerCase(), x])).values()].sort((a, b) => a.localeCompare(b));
       const roleFields = (f) => { const roles = {}; for (const [a] of devices.APPS) if (typeof f[a] === 'string') roles[a] = clip(f[a], 40); return roles; };
       if (req.method === 'POST') {
         const f = await form(req); // read at once, before anything slow
@@ -192,20 +194,25 @@ http.createServer(async (req, res) => {
             return back(id, (r.changed || []).join('; ') || 'Nothing changed');
           }
           if (p === '/users/details') {
-            const r = await access('editUser', { id, name: clip(f.name, 80), mobile: clip(f.mobile, 20), designation: clip(f.designation, 60), team: clip(f.team, 40) });
+            const r = await access('editUser', { id, name: clip(f.name, 80), mobile: clip(f.mobile, 20), designation: clip(f.designation, 60), team: teamIn(f) });
             return back(id, (r.changed || []).join('; ') || 'Nothing changed');
+          }
+          if (p === '/users/team') { // from the list: only the team changes
+            const r = await access('editUser', { id, team: clip(f.team, 40).trim() });
+            return go(res, '/users?' + new URLSearchParams(Object.assign(clip(f.back_t, 40) ? { t: clip(f.back_t, 40) } : {}, { saved: String((r.changed || []).join('; ') || 'Nothing changed').slice(0, 300) })).toString());
           }
           if (p === '/users/pin') {
             await access('resetPin', { id, pin: clip(f.pin, 4) });
             return back(id, 'Temporary PIN given. The person logs in with it once and then chooses a new PIN');
           }
           if (p === '/users/add') {
-            const r = await access('addUser', { name: clip(f.name, 80), mobile: clip(f.mobile, 20), designation: clip(f.designation, 60), team: clip(f.team, 40), pin: clip(f.pin, 4), roles: roleFields(f) });
+            const r = await access('addUser', { name: clip(f.name, 80), mobile: clip(f.mobile, 20), designation: clip(f.designation, 60), team: teamIn(f), pin: clip(f.pin, 4), roles: roleFields(f) });
             return back(r.person.id, 'Added with Employee ID ' + r.person.id);
           }
         } catch (e) {
           const msg = String(e.message || e);
-          if (p === '/users/add') { let dir = null; try { dir = await access('directory'); } catch (_) {} return upage(v.userAddPage({ choices: dir ? dir.choices : {}, user, apps: devices.APPS, error: msg, f }), 409); }
+          if (p === '/users/add') { let dir = null; try { dir = await access('directory'); } catch (_) {} return upage(v.userAddPage({ choices: dir ? dir.choices : {}, teams: teamsOf(dir), user, apps: devices.APPS, error: msg, f }), 409); }
+          if (p === '/users/team') return go(res, '/users?saved=' + encodeURIComponent('Not saved: ' + msg.slice(0, 250)));
           return go(res, '/users/edit?id=' + encodeURIComponent(id) + '&error=' + encodeURIComponent(msg.slice(0, 300)));
         }
         return go(res, '/users');
@@ -214,16 +221,18 @@ http.createServer(async (req, res) => {
       try { dir = await access('directory'); } catch (e) { dirError = String(e.message || e); }
       if (p === '/users/new') {
         if (!dir || !moved) return go(res, '/users');
-        return upage(v.userAddPage({ choices: dir.choices, user, apps: devices.APPS, f: {} }));
+        return upage(v.userAddPage({ choices: dir.choices, teams: teamsOf(dir), user, apps: devices.APPS, f: {} }));
       }
       if (p === '/users/edit') {
         const person = dir && dir.people.find((x) => x.id === clip(q.id, 60));
         if (!person) return go(res, '/users');
-        return upage(v.userEditPage({ person, choices: dir.choices, user, apps: devices.APPS, moved, saved: clip(q.saved, 300), error: clip(q.error, 300) }));
+        return upage(v.userEditPage({ person, choices: dir.choices, teams: teamsOf(dir), user, apps: devices.APPS, moved, saved: clip(q.saved, 300), error: clip(q.error, 300) }));
       }
       if (p !== '/users') return go(res, '/users');
       const t = await devices.table(gas, dir);
       t.dirError = dirError; t.saved = clip(q.saved, 300); t.moved = moved;
+      t.t = clip(q.t, 40).trim(); t.csrf = user.csrf;
+      t.teams = dir ? teamsOf(dir) : [...new Set(t.people.map((x) => String(x.team || '').trim()).filter(Boolean))].sort();
       t.q = clip(q.q, 80); t.f = ['attention', 'noaccess', 'disabled'].includes(q.f) ? q.f : ''; t.status = (person) => devices.status(person, t);
       return upage(v.usersPage(t));
     }
