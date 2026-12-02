@@ -142,6 +142,28 @@ async function handle(m) {
     catch (e) { return { ok: false, error: String(e.message || e) }; }
   }
   if (m.type === 'deleteVisit' && SALES) return deleteVisit(m);
+  if (m.type === 'settings' && SALES) {
+    // the dashboard's Settings page: the sales office script keeps what the founders changed ("App Settings" tab) and gives it to the phones
+    const book = ctx.SpreadsheetApp.getActiveSpreadsheet();
+    if (m.op !== 'set') return { ok: true, settings: ctx.appSettings_(book) };
+    let out;
+    try { out = ctx.saveAppSettings_(book, m.user || {}, m.values || {}); }
+    catch (e) { journal.length = 0; if (changed()) { try { await loadAll(); } catch (_) { ctx = null; } } return { ok: false, error: String((e && e.message) || e) }; }
+    if (changed()) { try { await save(); } catch (e) { console.error('save failed:', e.message); try { await loadAll(); } catch (_) { ctx = null; } return { ok: false, error: 'Could not save. Try again in a minute.' }; } }
+    return Object.assign({ ok: true, wrote: true }, out);
+  }
+  if (m.type === 'settings' && !SALES && !AUTH) {
+    // the Expense app's two office settings (fuel rate, manager approval limit): the office script reads and changes its own "Settings" tab
+    let out;
+    try {
+      const p = ctx.authUsers_('expense').find((x) => String(x.id) === String(m.userId));
+      if (!p) throw new Error('You do not have a role in the Expense app.');
+      out = ctx.webSettings_(p, m.op === 'set' ? 'set' : 'get', m.values || {});
+      if (m.op !== 'set') return { ok: true, settings: out };
+    } catch (e) { journal.length = 0; if (changed()) { try { await loadAll(); } catch (_) { ctx = null; } } return { ok: false, error: String((e && e.message) || e) }; }
+    if (changed()) { try { await save(); } catch (e) { console.error('save failed:', e.message); try { await loadAll(); } catch (_) { ctx = null; } return { ok: false, error: 'Could not save. Try again in a minute.' }; } }
+    return { ok: true, wrote: true, settings: out };
+  }
   if (m.type === 'lead' && SALES) {
     // a lead entered on the dashboard: the office script's own rules save it (who may assign, to whom) exactly as from the app
     const book = ctx.SpreadsheetApp.getActiveSpreadsheet(), u = m.user || {};

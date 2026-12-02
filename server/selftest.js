@@ -84,6 +84,13 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
   const wd = await k.send({ type: 'claim', op: 'decide', userId: 'AVIP005', claimId: 'CLM-SELFTEST-1', action: 'approve', note: '' });
   assert.ok(wd.ok === false && /approvers/.test(wd.error), 'a member cannot approve: ' + JSON.stringify(wd));
   assert.strictEqual((await k.send({ type: 'claim', op: 'check', userId: 'NOBODY', claimId: 'CLM-SELFTEST-1' })).ok, false);
+  const es = await k.send({ type: 'settings', op: 'get', userId: 'AVIP005' });
+  assert.ok(es.ok && es.settings.fuelRate > 0 && es.settings.approvalLimit > 0, 'expense settings: ' + JSON.stringify(es));
+  const es2 = await k.send({ type: 'settings', op: 'set', userId: 'AVIP005', values: { fuelRate: 9 } });
+  assert.ok(es2.ok === false && /founder/.test(es2.error), 'a member cannot change settings: ' + JSON.stringify(es2));
+  { const as = require('./appsettings'); const cur = as.current({ announcement: 'Hi' }, { cibil_min: '700' });
+    assert.ok(cur.announcement.from === 'web' && cur.cibil_min.v === '700' && cur.brand_name.from === 'app');
+    assert.ok(v.settingsPage({ user, groups: as.GROUPS, salesOn: true, expenseOn: true, cur, sheetOk: true, exp: es.settings }).includes('name="cibil_min" value="700"')); }
   const dl = await ask('deleteClaim', { claimId: 'CLM-SELFTEST-1' }); assert.ok(dl.ok, 'delete: ' + dl.error);
   await k.w.terminate(); k = mk(); await k.send({ type: 'load' });
   assert.deepStrictEqual((await k.send({ type: 'export' })).claims, e1.claims, 'after delete: as before');
@@ -162,6 +169,12 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
     const [[sl1]] = await db.pool.query(`SELECT stage FROM ${db.T('sales_leads')} WHERE lead_id = 'LD-9-AVIP005'`); assert.strictEqual(sl1.stage, 'Quoted');
     await k2.w.terminate(); k2 = mkS(); await k2.send({ type: 'load' });
     assert.deepStrictEqual(await k2.send({ type: 'export' }), x1, 'sales: saved and loaded again');
+    // the dashboard's Settings page: only a founder changes them; a blank is a real value
+    const fu = { id: 'AVIP001', name: 'Atul Ujjawal', mobile: '7739876289', role: 'Founder', roles: { sales: 'Founder', expense: 'Admin' } };
+    let stg = await k2.send({ type: 'settings', op: 'set', user: su, values: { cibil_min: '700' } }); assert.ok(stg.ok === false && /founder/.test(stg.error), JSON.stringify(stg));
+    stg = await k2.send({ type: 'settings', op: 'set', user: fu, values: { cibil_min: '700', announcement: '' } }); assert.ok(stg.ok && stg.changed.length === 2, JSON.stringify(stg));
+    stg = await k2.send({ type: 'settings', op: 'get' }); assert.ok(stg.ok && stg.settings.cibil_min === '700' && stg.settings.announcement === '', JSON.stringify(stg));
+    assert.strictEqual((await askS('leads', {})).settings.cibil_min, '700');
     const tv = await askS('team', {}); assert.ok(tv.ok && tv.visits.length === 1 && /^\d+\/\d+\/\d{4}$/.test(tv.visits[0]['Visit Date']), JSON.stringify(tv).slice(0, 300));
     // a cash receipt made in the app: on the dashboard, printable, and deleted only through the founder's action
     const [[pre]] = await db.pool.query(`SELECT COUNT(*) n FROM ${db.T('sales_receipts')}`); assert.strictEqual(pre.n, 0);

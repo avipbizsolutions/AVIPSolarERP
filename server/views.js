@@ -41,8 +41,8 @@ function layout(o) {
   const u = o.user, tab = String(o.tab || '');
   // five places; what is inside Sales and Expense is on a second line
   const main = [['home', '/', 'Home', true], ['sales', u.backend ? '/sales/leads' : '/sales', 'Sales', u.sales], ['expense', '/expense', 'Expense', u.expense],
-    ['invoices', '/sales/invoices', 'Tax invoices', u.sales], ['users', '/users', 'Users', u.admin]].filter((x) => x[3]);
-  const at = tab === '/' ? 'home' : tab.startsWith('/sales/invoices') ? 'invoices' : tab.startsWith('/sales') ? 'sales' : tab.startsWith('/users') ? 'users' : 'expense';
+    ['invoices', '/sales/invoices', 'Tax invoices', u.sales], ['users', '/users', 'Users', u.admin], ['settings', '/settings', 'Settings', u.admin]].filter((x) => x[3]);
+  const at = tab === '/' ? 'home' : tab.startsWith('/sales/invoices') ? 'invoices' : tab.startsWith('/sales') ? 'sales' : tab.startsWith('/users') ? 'users' : tab.startsWith('/settings') ? 'settings' : 'expense';
   const sub = at === 'sales' ? [].concat(u.backend ? [] : [['/sales', 'Overview']], [['/sales/leads', 'Leads'], ['/sales/visits', 'Site visits']], u.admin ? [['/sales/receipts', 'Cash receipts']] : [])
     : at === 'expense' ? [['/expense', 'Overview'], ['/expense/claims', 'Claims'], ['/expense/advances', 'Advances']] : [];
   const subOn = (h) => (h === '/sales' || h === '/expense' ? tab === h : tab.startsWith(h));
@@ -118,6 +118,36 @@ ${d.done ? `<div class="note" style="background:#e1f3e8;border-color:#b5dcc4"><b
 ${d.rows.map((r) => `<tr><td style="white-space:nowrap">${esc(dmy(r.date))}</td><td>${esc(r.member)}</td><td>${esc(r.category)}${r.bike ? '<br><span class="mut">' + esc(r.bike) + '</span>' : ''}</td><td>${esc(r.description)}${r.remarks ? (r.status === 'Correction' ? '<br><span style="color:#b45309">To correct: ' + esc(r.remarks) + '</span>' : r.status === 'Rejected' ? '<br><span class="late">Rejected: ' + esc(r.remarks) + '</span>' : '<br><span class="mut">' + esc(r.remarks) + '</span>') : ''}</td><td>${esc(r.site)}${r.district ? '<br><span class="mut">' + esc(r.district) + '</span>' : ''}</td>
 <td class="n">${r.km === null ? '' : r.km}${r.gps_km !== null ? '<br><span class="mut">GPS ' + r.gps_km + '</span>' : ''}</td><td class="n">${inr(r.amount)}</td><td>${esc(r.paid_by)}</td><td><span class="tag ${esc(r.status || 'Pending')}">${esc(stName(r.status || 'Pending'))}</span>${r.reimbursed_on ? '<br><span class="mut">' + esc(dmy(r.reimbursed_on)) + '</span>' : ''}</td><td>${esc(r.approved_by)}${r.approved_by && r.status === 'Correction' ? '<br><span class="mut">sent back</span>' : ''}</td><td>${r.has_bill ? `<a href="/expense/photo?${qs({ claim: r.claim_id })}" target="_blank" rel="noopener">View</a>` : '<span class="mut">No</span>'}</td>${d.approver ? `<td>${(r.status || 'Pending') === 'Pending' ? `<a class="btn" style="white-space:nowrap" href="/expense/claims/review?${qs({ claim: r.claim_id })}">Review</a>` : ''}</td>` : ''}</tr>`).join('') || '<tr><td colspan="12" class="mut">No claims match.</td></tr>'}
 </tbody></table></div>`;
+}
+
+// the office settings of the apps, for founders
+function settingsPage(d) {
+  const csrf = `<input type="hidden" name="csrf" value="${esc(d.user.csrf)}">`;
+  const inp = 'style="width:100%;box-sizing:border-box;font:inherit;padding:8px 10px;border:1px solid #cfc7de;border-radius:9px"';
+  const src = { web: ['Set here', '#e1f3e8', '#1b7f4b'], sheet: ['From the price sheet', '#fff3d6', '#8a5a00'], app: ['Standard', '#efeaf7', '#5b5470'] };
+  const field = ([k, label, kind, hint]) => {
+    const c = d.cur[k], val = d.typed && d.typed[k] !== undefined ? d.typed[k] : c.v, id = 's_' + k, s = src[c.from];
+    const two = (a, b, la, lb) => `<select id="${id}" name="${k}" ${inp}><option value="${a}"${val !== b ? ' selected' : ''}>${la}</option><option value="${b}"${val === b ? ' selected' : ''}>${lb}</option></select>`;
+    const box = kind === 'onoff' ? two('on', 'off', 'On', 'Off') : kind === 'yesno' ? two('yes', 'no', 'Yes', 'No')
+      : kind === 'long' ? `<textarea id="${id}" name="${k}" rows="2" maxlength="600" ${inp}>${esc(val)}</textarea>`
+        : `<input id="${id}" name="${k}" value="${esc(val)}" maxlength="${kind === 'text' ? 200 : 12}" ${kind === 'text' ? '' : 'inputmode="decimal"'} ${inp}>`;
+    return `<div style="margin:0 0 14px"><label for="${id}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-weight:600;margin-bottom:4px">${esc(label)}<span style="font-weight:500;font-size:12px;padding:1px 8px;border-radius:99px;background:${s[1]};color:${s[2]}">${s[0]}</span></label>${box}${hint ? `<div class="mut" style="font-size:13px;margin-top:3px">${esc(hint)}</div>` : ''}</div>`;
+  };
+  const sales = !d.salesOn ? '<div class="note">The Sales settings cannot be changed here right now.</div>' : !d.cur ? `<div class="note bad">${esc(d.salesError || 'Could not read the settings.')}</div>`
+    : `${d.sheetOk ? '' : '<div class="note bad"><b>The price sheet could not be read just now.</b> A setting that was changed only in the price sheet may show its standard value below. Change only the fields you mean to change; the others are left as they are.</div>'}
+<form method="post" action="/settings">${csrf}<input type="hidden" name="which" value="sales">
+${d.groups.map(([title, sub, fields]) => `<details class="box" style="margin:0 0 12px"${title === 'Team' ? ' open' : ''}><summary style="cursor:pointer;font-weight:700;font-size:17px">${esc(title)}${sub ? ` <span class="mut" style="font-weight:400;font-size:14px">· ${esc(sub)}</span>` : ''}</summary><div style="padding-top:14px">${fields.map(field).join('')}</div></details>`).join('')}
+<p><button class="pbtn" style="font:inherit;font-weight:600">Save Sales app settings</button> <span class="mut" style="font-size:13px">Only the fields you changed are saved. Phones pick them up within a few minutes of opening the app.</span></p></form>`;
+  const e = d.exp, et = d.expTyped || {};
+  const expense = !d.expenseOn ? '<div class="note">The Expense settings cannot be changed here right now.</div>' : !e ? `<div class="note bad">${esc(d.expError || 'Could not read the settings.')}</div>`
+    : `<form method="post" action="/settings" class="box">${csrf}<input type="hidden" name="which" value="expense">
+<div style="display:flex;flex-wrap:wrap;gap:18px"><div style="flex:1 1 240px"><label for="e_fuel" style="display:block;font-weight:600;margin-bottom:4px">Fuel rate (₹ per km)</label><input id="e_fuel" name="fuelRate" value="${esc(et.fuelRate !== undefined ? et.fuelRate : e.fuelRate)}" inputmode="decimal" maxlength="8" ${inp}><div class="mut" style="font-size:13px;margin-top:3px">Paid per km on fuel claims made from now on.</div></div>
+<div style="flex:1 1 240px"><label for="e_lim" style="display:block;font-weight:600;margin-bottom:4px">Manager approval limit (₹)</label><input id="e_lim" name="approvalLimit" value="${esc(et.approvalLimit !== undefined ? et.approvalLimit : e.approvalLimit)}" inputmode="numeric" maxlength="8" ${inp}><div class="mut" style="font-size:13px;margin-top:3px">A claim above this amount can be approved only by a founder.</div></div></div>
+<p style="margin:16px 0 0"><button class="pbtn" style="font:inherit;font-weight:600">Save Expense app settings</button></p></form>`;
+  return `<h1>Settings</h1><p class="sub">The office settings the apps read. Founders only. Every change is saved with your name.</p>
+${d.error ? `<div class="note bad">${esc(d.error)}</div>` : ''}${d.saved ? `<div class="note" style="background:#e1f3e8;border-color:#b5dcc4"><b>Saved.</b> ${esc(d.saved)}</div>` : ''}
+<h2>Sales app</h2>${sales}
+<h2 style="margin-top:28px">Expense app</h2>${expense}`;
 }
 
 // one claim, for an approver: everything the app shows, the photos, and the three answers
@@ -580,4 +610,4 @@ ${Math.abs(r.roundOff) >= 0.005 ? `<tr><td colspan="5">Round off</td><td class="
 </main></body></html>`;
 }
 
-module.exports = { assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };
+module.exports = { assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, settingsPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };

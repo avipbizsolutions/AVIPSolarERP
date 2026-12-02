@@ -155,7 +155,7 @@ http.createServer(async (req, res) => {
       return go(res, '/sales/receipts?removed=' + encodeURIComponent(no));
     }
     // the pages below that save something take a POST (each checks its own form token); everything else is read-only
-    const POSTS = ['/sales/leads/new', '/sales/leads/assign', '/sales/leads/delete', '/sales/invoices/new', '/sales/invoices/cancel', '/expense/claims/review'];
+    const POSTS = ['/settings', '/sales/leads/new', '/sales/leads/assign', '/sales/leads/delete', '/sales/invoices/new', '/sales/invoices/cancel', '/expense/claims/review'];
     if (req.method !== 'GET' && !(req.method === 'POST' && (p.startsWith('/users/') || POSTS.includes(p)))) return send(res, 405, 'This page cannot be saved. Go back and refresh.', 'text/plain');
 
     const limited = user.role === 'Approver'; // managers do not see founders' advances
@@ -176,6 +176,45 @@ http.createServer(async (req, res) => {
       return send(res, 200, fs.readFileSync(gas.photos.file(id)), /^image\/(jpeg|png|webp)$/.test(mime) ? mime : 'application/octet-stream', { 'Cache-Control': 'private, max-age=3600' });
     }
     // founders: every person, the apps they may use, what their phone last reported; and the changes a founder makes to access
+    // the office settings of the apps, for founders: one page, a form for each app
+    if (p === '/settings') {
+      if (!user.admin) return send(res, 403, 'Only founders can open the settings.', 'text/plain');
+      const as = require('./appsettings');
+      const spage = async (o, code) => send(res, code || 200, v.layout({ tab: '/settings', title: 'Settings', user, connected: true, sync: await sync.lastSync('sales'), live: true, body: v.settingsPage(o) }));
+      const load = async () => {
+        const o = { user, groups: as.GROUPS, salesOn: gas.sales.isMaster(), expenseOn: gas.expense.isMaster(), cur: null, sheetOk: false, exp: null };
+        if (o.salesOn) {
+          const [w, sheet] = await Promise.all([gas.sales.admin({ type: 'settings', op: 'get' }), as.priceSheet()]);
+          if (w.ok) { o.cur = as.current(w.settings || {}, sheet); o.sheetOk = !!sheet; } else o.salesError = w.error || 'Try again in a minute.';
+        }
+        if (o.expenseOn) { const e = await gas.expense.admin({ type: 'settings', op: 'get', userId: user.id }); if (e.ok) o.exp = e.settings; else o.expError = e.error || 'Try again in a minute.'; }
+        return o;
+      };
+      if (req.method !== 'POST') return spage(Object.assign(await load(), { saved: clip(q.saved, 400) }));
+      let fp;
+      try { fp = Object.fromEntries(new URLSearchParams(await raw(req, 60000))); } catch (_) { return send(res, 413, 'Too much text. Go back and shorten it.', 'text/plain'); }
+      const o = await load();
+      if (!sameSite(req) || !fp.csrf || fp.csrf !== user.csrf) return spage(Object.assign(o, { error: 'This page was open from an earlier login. Nothing was changed. Try again.' }), 403);
+      if (fp.which === 'expense') {
+        if (!o.exp) return spage(Object.assign(o, { error: 'The Expense settings cannot be changed right now.' }), 409);
+        const r = await gas.expense.admin({ type: 'settings', op: 'set', userId: user.id, values: { fuelRate: clip(fp.fuelRate, 12), approvalLimit: clip(fp.approvalLimit, 12) } });
+        if (!r.ok) return spage(Object.assign(o, { error: r.error || 'Could not save.', expTyped: { fuelRate: clip(fp.fuelRate, 12), approvalLimit: clip(fp.approvalLimit, 12) } }), 409);
+        const ch = (r.settings && r.settings.changed) || [];
+        if (ch.length) console.log(new Date().toISOString(), 'expense settings', ch.join('; '), 'by', user.name);
+        return go(res, '/settings?saved=' + encodeURIComponent(ch.length ? 'Expense app: ' + ch.join('; ') : 'Nothing was changed.'));
+      }
+      if (!o.cur) return spage(Object.assign(o, { error: 'The Sales settings cannot be changed right now.' }), 409);
+      const c = as.changes(fp, o.cur);
+      if (c.errors.length) return spage(Object.assign(o, { error: c.errors.join(' '), typed: c.typed }), 409);
+      const keys = Object.keys(c.values);
+      if (!keys.length) return go(res, '/settings?saved=' + encodeURIComponent('Nothing was changed.'));
+      const r = await gas.sales.admin({ type: 'settings', op: 'set', user: await salesUser(), values: c.values });
+      if (!r.ok) return spage(Object.assign(o, { error: r.error || 'Could not save.', typed: c.typed }), 409);
+      const names = Object.fromEntries(as.FIELDS.map((x) => [x[0], x[1]]));
+      console.log(new Date().toISOString(), 'sales settings', (r.changed || []).join(','), 'by', user.name);
+      return go(res, '/settings?saved=' + encodeURIComponent(('Sales app: ' + (r.changed || []).map((k) => names[k] || k).join('; ')).slice(0, 380)));
+    }
+
     if (p === '/users' || p.startsWith('/users/')) {
       if (!user.admin) return send(res, 403, 'This page is for the founders.', 'text/plain');
       const moved = gas.auth.isMaster();

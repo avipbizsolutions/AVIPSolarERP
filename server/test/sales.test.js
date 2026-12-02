@@ -216,4 +216,19 @@ r = ask('back', 'leadSave', { lead: { id: 'LD-B2-BK1', name: 'For Backend', mobi
   assert.ok(leadIds('founder').includes('LD-1-AVIP005'));
 }
 
+// ---- settings changed on the dashboard: founders only, and they travel with the leads
+{
+  const book = ctx.SpreadsheetApp.getActiveSpreadsheet();
+  assert.strictEqual(Object.keys(ctx.appSettings_(book)).length, 0);
+  assert.throws(() => ctx.saveAppSettings_(book, people.mgr2, { cibil_min: '700' }), /Only a founder/);
+  let o = ctx.saveAppSettings_(book, people.founder, { cibil_min: '700', announcement: '=Meeting at 5', route_logging: 'off', 'Bad Key': 'x' });
+  assert.strictEqual(o.changed.join(','), 'cibil_min,announcement,route_logging');
+  let m = ctx.appSettings_(book); assert.strictEqual(m.cibil_min, '700'); assert.strictEqual(m.announcement, '=Meeting at 5'); assert.strictEqual(m.route_logging, 'off'); assert.ok(!('Bad Key' in m));
+  o = ctx.saveAppSettings_(book, people.founder, { cibil_min: '700', announcement: '', route_logging: 'on' });
+  assert.strictEqual(o.changed.join(','), 'announcement,route_logging');
+  m = ctx.appSettings_(book); assert.strictEqual(m.announcement, ''); assert.strictEqual(m.route_logging, 'on');
+  assert.strictEqual(book.getSheetByName('App Settings').getLastRow(), 4);
+  r = ask('mgr2', 'leads', {}); assert.ok(r.ok !== false && r.settings && r.settings.cibil_min === '700', JSON.stringify(r).slice(0, 200));
+}
+
 console.log('sales tests passed');
