@@ -155,4 +155,24 @@ const tv = (who, no) => ask(who, 'team', {}).visits.find((x) => x['Visit No'] ==
 assert.strictEqual(tv('mgr2', 'AVQ-VK-1')['CIBIL Score'], '712'); assert.strictEqual(tv('mgr2', 'AVQ-VK-1')['CIBIL Default'], 'Yes'); assert.ok(/by Back Office/.test(tv('mgr2', 'AVQ-VK-1')['CIBIL']));
 assert.strictEqual(tv('founder', 'AVQ-FR-1')['CIBIL Score'], 'No history');
 
+// ---- tax invoices: numbered here one after the other, 70:30 GST, cancelled (not deleted) by a founder only
+const inv = (who, o) => ask(who, 'invoice', Object.assign({ ref: 'ref-' + Math.random().toString(36).slice(2, 12), name: 'Invoice Customer', mobile: '9000000001', address: 'Naubatpur, Patna', system: '3 kW On-grid solar system', kw: 3, total: 180000 }, o));
+r = inv('exec', {}); assert.ok(r.ok === false && /founder, a manager or the backend/.test(r.error));
+r = inv('fr', {}); assert.strictEqual(r.ok, false);
+r = inv('mgr2', { ref: 'ref-same-0001' }); assert.ok(r.ok, r.error);
+const fyNow = (() => { const d = new Date(Date.now() + 5.5 * 3600000), y = d.getUTCFullYear(), a = d.getUTCMonth() >= 3 ? y : y - 1; return String(a).slice(2) + '-' + String(a + 1).slice(2); })();
+assert.strictEqual(r.invoice.number, 'AVS/' + fyNow + '/001');
+{ const x = r.invoice; assert.strictEqual(Math.round((x.goods + x.goodsGst + x.service + x.serviceGst + x.roundOff) * 100), 18000000); assert.ok(Math.abs(x.goods - 115702.48) < 0.02 && Math.abs(x.service - 49586.78) < 0.02 && Math.abs(x.roundOff) < 0.05);
+  assert.strictEqual(Math.round(x.goodsGst * 100) % 2, 0); assert.strictEqual(Math.round(x.serviceGst * 100) % 2, 0); }
+assert.strictEqual(inv('mgr2', { ref: 'ref-same-0001', total: 999999 }).invoice.number, r.invoice.number, 'sent twice: one invoice');
+assert.strictEqual(inv('back', {}).invoice.number, 'AVS/' + fyNow + '/002'); assert.strictEqual(inv('founder', {}).invoice.number, 'AVS/' + fyNow + '/003');
+assert.strictEqual(inv('founder', { total: 50 }).ok, false); assert.strictEqual(inv('founder', { address: '' }).ok, false); assert.strictEqual(inv('founder', { gstin: 'BAD' }).ok, false);
+assert.strictEqual(inv('founder', { date: Date.now() + 3 * 86400000 }).ok, false);
+assert.strictEqual(ask('mgr2', 'invoices', {}).invoices.length, 1); assert.strictEqual(ask('back', 'invoices', {}).invoices.length, 1); assert.strictEqual(ask('exec', 'invoices', {}).invoices.length, 0);
+assert.strictEqual(ask('founder', 'invoices', {}).invoices.length, 3); assert.strictEqual(ask('founder', 'invoices', {}).invoices[0].number, 'AVS/' + fyNow + '/003');
+r = ask('mgr2', 'invoiceCancel', { number: 'AVS/' + fyNow + '/001' }); assert.ok(r.ok === false && /founder/.test(r.error));
+r = ask('founder', 'invoiceCancel', { number: 'AVS/' + fyNow + '/002' }); assert.ok(r.ok && r.invoice.cancelled && r.invoice.cancelledBy);
+assert.strictEqual(ask('founder', 'invoices', {}).invoices.length, 3, 'a cancelled invoice stays in the list');
+assert.strictEqual(inv('founder', {}).invoice.number, 'AVS/' + fyNow + '/004', 'a cancelled number is not used again');
+
 console.log('sales tests passed');
