@@ -26,7 +26,7 @@ main{max-width:1280px;margin:0 auto;padding:18px 20px 60px}h1{font-size:22px;mar
 th,td{padding:8px 11px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--pl);font-weight:600;white-space:nowrap;position:sticky;top:0}
 tr:last-child td{border-bottom:0}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}tfoot td{font-weight:600;background:#faf8fd}
 .tag{display:inline-block;padding:1px 9px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap;background:#eee9f6;color:#4b3f63}.Pending{background:#fff3dc;color:var(--warn)}.Approved{background:#e3ecfb;color:#1d4f9c}
-.Reimbursed,.Paid,.Booked,.Converted{background:#e1f3e8;color:var(--ok)}.Rejected,.Lost{background:#fbe4e2;color:var(--bad)}.Open,.Quoted,.Negotiation{background:#e3ecfb;color:#1d4f9c}.late{color:var(--bad);font-weight:600}
+.Reimbursed,.Paid,.Booked,.Converted{background:#e1f3e8;color:var(--ok)}.Rejected,.Lost{background:#fbe4e2;color:var(--bad)}.Correction{background:#ffe8d6;color:#b45309}.Open,.Quoted,.Negotiation{background:#e3ecfb;color:#1d4f9c}.late{color:var(--bad);font-weight:600}
 form.f{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:0 0 14px}form.f label{font-size:12px;color:var(--mut);display:flex;flex-direction:column;gap:3px}
 input,select,button{font:inherit;padding:7px 10px;border:1px solid #cfc7de;border-radius:9px;background:#fff;color:var(--ink)}button,.btn{background:var(--p);color:#fff;border-color:var(--p);cursor:pointer;text-decoration:none;padding:7px 14px;border-radius:9px;display:inline-block}
 .btn.o{background:#fff;color:var(--p)}.note{background:#fff8e6;border:1px solid #f0dca8;border-radius:12px;padding:10px 14px;margin:0 0 14px;font-size:13.5px}.note.bad{background:#fdeceb;border-color:#f3c3bf}
@@ -70,10 +70,13 @@ const loginPage = (err, mobile) => `${head('Log in')}<body class="login"><main><
 const pills = (base, per, extra) => `<div class="pills">${[['month', 'This month'], ['last', 'Last month'], ['30', 'Last 30 days'], ['fy', 'Financial year'], ['all', 'All time']]
   .map(([k, t]) => `<a class="${per.key === k ? 'on' : ''}" href="${base}?${qs(Object.assign({}, extra, { p: k }))}">${t}</a>`).join('')}${per.key === 'custom' ? `<a class="on">${esc(per.label)}</a>` : ''}</div>`;
 
+// how a claim's status reads on the page (the sheet keeps the short word)
+const stName = (s) => (s === 'Correction' ? 'Sent for correction' : s);
+
 function overviewPage(d) {
   const st = (name) => d.ov.status.find((x) => x.s === name) || { n: 0, amt: 0 };
-  const spent = ['Pending', 'Approved', 'Reimbursed'].reduce((a, k) => a + Number(st(k).amt || 0), 0);
-  const count = ['Pending', 'Approved', 'Reimbursed'].reduce((a, k) => a + Number(st(k).n || 0), 0);
+  const spent = ['Pending', 'Correction', 'Approved', 'Reimbursed'].reduce((a, k) => a + Number(st(k).amt || 0), 0);
+  const count = ['Pending', 'Correction', 'Approved', 'Reimbursed'].reduce((a, k) => a + Number(st(k).n || 0), 0);
   const tot = (k) => d.bal.reduce((a, r) => a + (r.hidden ? 0 : r[k]), 0);
   const link = (extra) => `/expense/claims?${qs(Object.assign({ p: d.per.key === 'custom' ? '' : d.per.key, from: d.per.key === 'custom' ? d.per.from : '', to: d.per.key === 'custom' ? d.per.to : '' }, extra))}`;
   const inPeriod = new Map(d.ov.members.map((m) => [d.norm(m.member), m]));
@@ -83,6 +86,7 @@ function overviewPage(d) {
 <div class="cards">
 <div class="card"><small>Claimed (not rejected)</small><b>${inr(spent)}</b><i>${count} claims</i></div>
 <div class="card"><small>Waiting for approval</small><b>${inr(st('Pending').amt)}</b><i><a href="${link({ status: 'Pending' })}">${st('Pending').n} claims</a></i></div>
+<div class="card"><small>Sent back for correction</small><b>${inr(st('Correction').amt)}</b><i><a href="${link({ status: 'Correction' })}">${st('Correction').n} claims</a> · with the claimant</i></div>
 <div class="card"><small>Approved, not yet settled</small><b>${inr(st('Approved').amt)}</b><i><a href="${link({ status: 'Approved' })}">${st('Approved').n} claims</a></i></div>
 <div class="card"><small>Reimbursed</small><b>${inr(st('Reimbursed').amt)}</b><i>${st('Reimbursed').n} claims</i></div>
 <div class="card"><small>Rejected</small><b>${inr(st('Rejected').amt)}</b><i>${st('Rejected').n} claims</i></div>
@@ -105,13 +109,13 @@ function claimsPage(d) {
   const total = d.rows.reduce((a, r) => a + (r.status === 'Rejected' ? 0 : Number(r.amount)), 0);
   return `<h1>Claims</h1><p class="sub">${esc(d.per.label)} · ${d.rows.length} claims · ${inr(total)} (rejected left out)${d.rows.length >= 5000 ? ' · showing the first 5,000' : ''}</p>${pills('/expense/claims', d.per, f)}
 <form class="f" method="get" action="/expense/claims"><label>From<input type="date" name="from" value="${esc(d.per.key === 'all' ? '' : d.per.from)}"></label><label>To<input type="date" name="to" value="${esc(d.per.key === 'all' ? '' : d.per.to)}"></label>
-<label>Person${sel('member', d.ch.members, f.member, 'Everyone')}</label><label>Status${sel('status', ['Pending', 'Approved', 'Reimbursed', 'Rejected'], f.status, 'Any')}</label>
+<label>Person${sel('member', d.ch.members, f.member, 'Everyone')}</label><label>Status<select name="status"><option value="">Any</option>${['Pending', 'Correction', 'Approved', 'Reimbursed', 'Rejected'].map((x) => `<option value="${x}"${x === f.status ? ' selected' : ''}>${stName(x)}</option>`).join('')}</select></label>
 <label>Category${sel('category', d.ch.categories, f.category, 'Any')}</label><label>Paid from${sel('paidBy', ['Self', 'Advance'], f.paidBy, 'Any')}</label>
 <label>Search<input name="q" value="${esc(f.q)}" placeholder="site, purpose, claim no."></label><button>Show</button>
 <a class="btn o" href="/expense/claims.csv?${qs(Object.assign({}, base, f))}">Download CSV</a></form>
-<div class="tw"><table><thead><tr><th>Date</th><th>Person</th><th>Category</th><th>Purpose</th><th>Site</th><th class="n">KM</th><th class="n">Amount</th><th>Paid from</th><th>Status</th><th>Approved by</th><th>Bill</th></tr></thead><tbody>
-${d.rows.map((r) => `<tr><td style="white-space:nowrap">${esc(dmy(r.date))}</td><td>${esc(r.member)}</td><td>${esc(r.category)}${r.bike ? '<br><span class="mut">' + esc(r.bike) + '</span>' : ''}</td><td>${esc(r.description)}${r.remarks ? '<br><span class="mut">' + esc(r.remarks) + '</span>' : ''}</td><td>${esc(r.site)}${r.district ? '<br><span class="mut">' + esc(r.district) + '</span>' : ''}</td>
-<td class="n">${r.km === null ? '' : r.km}${r.gps_km !== null ? '<br><span class="mut">GPS ' + r.gps_km + '</span>' : ''}</td><td class="n">${inr(r.amount)}</td><td>${esc(r.paid_by)}</td><td><span class="tag ${esc(r.status)}">${esc(r.status)}</span>${r.reimbursed_on ? '<br><span class="mut">' + esc(dmy(r.reimbursed_on)) + '</span>' : ''}</td><td>${esc(r.approved_by)}</td><td>${r.has_bill ? `<a href="/expense/photo?${qs({ claim: r.claim_id })}" target="_blank" rel="noopener">View</a>` : '<span class="mut">No</span>'}</td></tr>`).join('') || '<tr><td colspan="11" class="mut">No claims match.</td></tr>'}
+<div class="tw"><table><thead><tr><th>Date</th><th>Person</th><th>Category</th><th>Purpose</th><th>Site</th><th class="n">KM</th><th class="n">Amount</th><th>Paid from</th><th>Status</th><th>Decided by</th><th>Bill</th></tr></thead><tbody>
+${d.rows.map((r) => `<tr><td style="white-space:nowrap">${esc(dmy(r.date))}</td><td>${esc(r.member)}</td><td>${esc(r.category)}${r.bike ? '<br><span class="mut">' + esc(r.bike) + '</span>' : ''}</td><td>${esc(r.description)}${r.remarks ? (r.status === 'Correction' ? '<br><span style="color:#b45309">To correct: ' + esc(r.remarks) + '</span>' : r.status === 'Rejected' ? '<br><span class="late">Rejected: ' + esc(r.remarks) + '</span>' : '<br><span class="mut">' + esc(r.remarks) + '</span>') : ''}</td><td>${esc(r.site)}${r.district ? '<br><span class="mut">' + esc(r.district) + '</span>' : ''}</td>
+<td class="n">${r.km === null ? '' : r.km}${r.gps_km !== null ? '<br><span class="mut">GPS ' + r.gps_km + '</span>' : ''}</td><td class="n">${inr(r.amount)}</td><td>${esc(r.paid_by)}</td><td><span class="tag ${esc(r.status || 'Pending')}">${esc(stName(r.status || 'Pending'))}</span>${r.reimbursed_on ? '<br><span class="mut">' + esc(dmy(r.reimbursed_on)) + '</span>' : ''}</td><td>${esc(r.approved_by)}${r.approved_by && r.status === 'Correction' ? '<br><span class="mut">sent back</span>' : ''}</td><td>${r.has_bill ? `<a href="/expense/photo?${qs({ claim: r.claim_id })}" target="_blank" rel="noopener">View</a>` : '<span class="mut">No</span>'}</td></tr>`).join('') || '<tr><td colspan="11" class="mut">No claims match.</td></tr>'}
 </tbody></table></div>`;
 }
 

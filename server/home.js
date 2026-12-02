@@ -14,8 +14,9 @@ async function data(user, gas, inv) {
     const [[pend]] = await pool.query(`SELECT COUNT(*) c, COALESCE(SUM(amount),0) amt, COUNT(DISTINCT member) who FROM ${T('exp_claims')} WHERE status = 'Pending' OR status = '' OR status IS NULL`);
     const [[appr]] = await pool.query(`SELECT COALESCE(SUM(amount),0) amt FROM ${T('exp_claims')} WHERE status = 'Approved'`);
     const [[month]] = await pool.query(`SELECT COALESCE(SUM(amount),0) amt FROM ${T('exp_claims')} WHERE date BETWEEN ? AND ? AND status <> 'Rejected'`, [per.from, per.to]);
+    const [[fix]] = await pool.query(`SELECT COUNT(*) c, COALESCE(SUM(amount),0) amt FROM ${T('exp_claims')} WHERE status = 'Correction'`);
     if (n(pend.c)) out.needs.push({ n: n(pend.c), what: `Expense claim${n(pend.c) === 1 ? '' : 's'} waiting for approval`, sub: `${money(pend.amt)} from ${n(pend.who)} ${n(pend.who) === 1 ? 'person' : 'people'}`, act: 'Review claims', href: '/expense/claims?p=all&status=Pending' });
-    out.boxes.push({ title: 'Expense', period: 'This month', stats: [[money(month.amt), 'Claimed'], [money(pend.amt), 'Waiting for approval'], [money(appr.amt), 'Approved, to settle']],
+    out.boxes.push({ title: 'Expense', period: 'This month', stats: [[money(month.amt), 'Claimed'], [money(pend.amt), 'Waiting for approval'], [money(appr.amt), 'Approved, to settle']].concat(n(fix.c) ? [[String(n(fix.c)), 'Sent back for correction']] : []),
       links: [['/expense', 'Overview'], ['/expense/claims', 'Claims'], ['/expense/advances', 'Advances']] });
   }
   if (user.sales) {
