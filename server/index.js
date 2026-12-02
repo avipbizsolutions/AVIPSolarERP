@@ -9,6 +9,7 @@ require('./env');
 const db = require('./db');
 const sync = require('./sync');
 const auth = require('./auth');
+const crypto = require('crypto');
 const ex = require('./expense');
 const v = require('./views');
 const gas = require('./gas');
@@ -239,6 +240,58 @@ http.createServer(async (req, res) => {
       const m = gas.files.meta(id), mime = String(m.mime || ''), ok = /^(application\/pdf|audio\/(mp4|mpeg|aac|ogg)|video\/mp4|image\/(jpeg|png|webp))$/.test(mime);
       return send(res, 200, fs.readFileSync(gas.files.at(id)), ok ? mime : 'application/octet-stream',
         { 'Cache-Control': 'private, max-age=3600', 'Content-Disposition': `${ok ? 'inline' : 'attachment'}; filename="${String(m.name || 'file').replace(/[^-\w. ]/g, '_')}"`, 'Content-Security-Policy': "default-src 'none'; sandbox" });
+    }
+
+    // tax invoices: made by founders, managers and the backend team; founders see all of them and can cancel one
+    if (p.startsWith('/sales/invoices')) {
+      if (!user.sales) return send(res, 403, 'Tax invoices are for founders, sales managers and the backend team.', 'text/plain');
+      const ipage = async (title, body, code) => send(res, code || 200, v.layout({ tab: '/sales/invoices', title, body, user, sales: true, connected: true, sync: await sync.lastSync('sales'), live: true }));
+      if (!gas.sales.isMaster()) return ipage('Tax invoices', '<h1>Tax invoices</h1><div class="note bad">Not available right now.</div>', 409);
+      let mobile = user.mobile || '';
+      if (!mobile) { try { const r = await gas.sales.admin({ type: 'roster', app: 'sales' }); mobile = String(((r.people || []).find((x) => x.id === user.id) || {}).mobile || '').replace(/\D/g, '').slice(-10); } catch (_) {} }
+      const me = { name: user.name, mobile, role: user.salesRole, roles: { sales: user.salesRole, expense: user.role } };
+      const inv = (op, extra) => gas.sales.admin(Object.assign({ type: 'invoice', op, user: me }, extra || {}));
+      const CO = { name: 'AVIP Business Solutions LLP', address: 'AIIMS - Naubatpur New Nahar Road, Patna - 801109, Bihar', contact: '+91 92881 76289 · contact@avipsolar.in · avipsolar.in', gstin: '10ABNFA7064N1Z7' };
+      const isDay = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? x : '');
+      const today = ex.today(), fyStart = (today.slice(5, 7) >= '04' ? today.slice(0, 4) : String(Number(today.slice(0, 4)) - 1)) + '-04-01';
+      if (req.method === 'POST') {
+        const f = await form(req);
+        if (!sameSite(req) || !f.csrf || f.csrf !== user.csrf) return ipage('Tax invoices', '<h1>Not saved</h1><div class="note bad">This page was open from an earlier login. Nothing was changed.</div><p><a href="/sales/invoices">Back to tax invoices</a></p>', 403);
+        if (p === '/sales/invoices/new') {
+          if (!mobile) return ipage('New tax invoice', v.invoiceFormPage({ user, f, today, fyStart, error: 'Log out and log in once, then try again.' }), 409);
+          const kw = Number(f.kw) || 0, type = ['On-grid', 'Hybrid', 'Off-grid'].includes(f.type) ? f.type : 'On-grid';
+          let error = '';
+          if (!(kw > 0 && kw <= 1000)) error = 'Enter the capacity in kW.';
+          else if (!isDay(f.date)) error = 'Choose the invoice date.';
+          let r = null;
+          if (!error) {
+            r = await inv('make', { data: { ref: clip(f.ref, 60), name: clip(f.name, 100), mobile: clip(f.mobile, 20), address: clip(f.address, 300), gstin: clip(f.gstin, 15),
+              system: `${kw} kW ${type} solar power system` + (clip(f.details, 120) ? ` (${clip(f.details, 120)})` : ''), kw, total: Number(String(f.total || '').replace(/[^\d.]/g, '')) || 0,
+              date: Date.parse(f.date + 'T12:00:00+05:30'), visitNo: clip(f.visitNo, 40), appVersion: 'erp-web' } });
+            if (!r.ok) error = r.error || 'Could not make the invoice.';
+          }
+          if (error) return ipage('New tax invoice', v.invoiceFormPage({ user, f, today, fyStart, error }), 409);
+          return go(res, '/sales/invoices?made=' + encodeURIComponent(r.invoice.number));
+        }
+        if (p === '/sales/invoices/cancel') {
+          const r = await inv('cancel', { number: clip(f.no, 40) });
+          if (!r.ok) return ipage('Tax invoices', `<h1>Not cancelled</h1><div class="note bad">${v.esc(r.error || 'Something went wrong.')}</div><p><a href="/sales/invoices">Back to tax invoices</a></p>`, 409);
+          return go(res, '/sales/invoices?cancelled=' + encodeURIComponent(r.invoice.number));
+        }
+        return go(res, '/sales/invoices');
+      }
+      if (p === '/sales/invoices/new') return ipage('New tax invoice', v.invoiceFormPage({ user, f: { ref: crypto.randomUUID(), date: today }, today, fyStart }));
+      const got = await inv('list');
+      if (!got.ok) return ipage('Tax invoices', `<h1>Tax invoices</h1><div class="note bad">${v.esc(got.error || 'Not available right now.')}</div>`, 409);
+      const rows = got.list.invoices || [];
+      if (p === '/sales/invoices/view' || p === '/sales/invoices/cancel') {
+        const row = rows.find((x) => x.number === clip(q.no, 40));
+        if (!row) return go(res, '/sales/invoices');
+        if (p.endsWith('/cancel')) return user.admin && !row.cancelled ? ipage('Cancel invoice', v.invoiceCancelPage({ row, user })) : go(res, '/sales/invoices');
+        return send(res, 200, v.invoicePrintPage(row, CO));
+      }
+      if (p !== '/sales/invoices') return go(res, '/sales/invoices');
+      return ipage('Tax invoices', v.invoicesPage({ rows, all: !!got.list.all, canCancel: user.admin, made: clip(q.made, 40), cancelled: clip(q.cancelled, 40) }));
     }
 
     if (p === '/sales' || p.startsWith('/sales/')) {

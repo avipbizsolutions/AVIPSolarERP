@@ -30,7 +30,7 @@ async function checkPin(mobile, pin) {
   const u = data.user || {};
   const salesRole = String((u.roles && u.roles.sales) || '');
   if (!ALLOWED.includes(u.role) && !['Manager', 'Founder', 'Backend Team'].includes(salesRole)) throw new Error('The dashboard is for founders, managers and accounts only.');
-  return { id: String(u.id || ''), name: String(u.name || ''), role: String(u.role || ''), team: String(u.team || ''), salesRole };
+  return { id: String(u.id || ''), name: String(u.name || ''), mobile: String(u.mobile || '').replace(/\D/g, '').slice(-10), role: String(u.role || ''), team: String(u.team || ''), salesRole };
 }
 
 async function start(user) {

@@ -6,7 +6,7 @@ const qs = (o) => Object.entries(o).filter(([, v]) => v !== '' && v !== undefine
 
 const CSS = `:root{--p:#4a2a85;--pl:#efe9f9;--ink:#1f1a2b;--mut:#6b6478;--line:#e4dfee;--bg:#f6f4fa;--ok:#1b7f4c;--warn:#a15c00;--bad:#b3261e}
 *{box-sizing:border-box}body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);margin:0;font-size:15px;line-height:1.45}
-a{color:var(--p)}header{background:var(--p);color:#fff;padding:10px 20px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.num{text-align:right;white-space:nowrap}th.num{text-align:right}a{color:var(--p)}header{background:var(--p);color:#fff;padding:10px 20px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
 header b{font-size:17px}header nav{display:flex;gap:4px;flex-wrap:wrap;flex:1}header nav a{color:#e6dcf7;text-decoration:none;padding:6px 12px;border-radius:8px}
 header nav a.on,header nav a:hover{background:rgba(255,255,255,.16);color:#fff}header .who{font-size:13px;color:#e6dcf7}header .who a{color:#fff}
 main{max-width:1280px;margin:0 auto;padding:18px 20px 60px}h1{font-size:22px;margin:4px 0 2px}h2{font-size:16px;margin:26px 0 8px}
@@ -31,7 +31,7 @@ const head = (title) => `<!doctype html><html lang="en"><head><meta charset="utf
 
 function layout(o) {
   const tabs = [].concat(o.user.expense ? [['/', 'Expense'], ['/expense/claims', 'Claims'], ['/expense/advances', 'Advances']] : [],
-    o.user.sales ? (o.user.backend ? [] : [['/sales', 'Sales']]).concat([['/sales/leads', 'Leads'], ['/sales/visits', 'Site visits']], o.user.admin ? [['/sales/receipts', 'Receipts']] : []) : [], o.user.admin ? [['/users', 'Users']] : []);
+    o.user.sales ? (o.user.backend ? [] : [['/sales', 'Sales']]).concat([['/sales/leads', 'Leads'], ['/sales/visits', 'Site visits']], o.user.admin ? [['/sales/receipts', 'Receipts']] : [], [['/sales/invoices', 'Tax invoices']]) : [], o.user.admin ? [['/users', 'Users']] : []);
   const s = o.sync || {}, src = o.sales ? 'visit log sheet' : 'Expense sheet';
   let note = '';
   if (o.quiet) note = '';
@@ -358,4 +358,70 @@ ${fld('a_pin', 'Temporary PIN (4 digits)', 'pin', '', 'required inputmode="numer
 <p class="sub" style="max-width:560px">The Employee ID is given automatically. The person logs in with the mobile number and the temporary PIN, and chooses their own PIN at the first login.</p>`;
 }
 
-module.exports = { userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };
+// ---- tax invoices
+const money2 = (v) => Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const istDay = (ms) => { const d = new Date(Number(ms || 0) + 5.5 * 3600000); return `${String(d.getUTCDate()).padStart(2, '0')}-${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()]}-${d.getUTCFullYear()}`; };
+function invoicesPage(d) {
+  const live = d.rows.filter((r) => !r.cancelled);
+  const rows = d.rows.map((r) => `<tr${r.cancelled ? ' style="color:#888"' : ''}><td style="white-space:nowrap"><a href="/sales/invoices/view?no=${encodeURIComponent(r.number)}" target="_blank" rel="noopener"><b>${esc(r.number)}</b></a>${r.cancelled ? '<br><span style="color:#A12626;font-size:12px;font-weight:600">CANCELLED' + (r.cancelledBy ? ' by ' + esc(r.cancelledBy) : '') + '</span>' : ''}</td>
+<td style="white-space:nowrap">${esc(istDay(r.date))}</td><td><b>${esc(r.name)}</b><br><span class="mut">${esc(r.address)}</span></td><td>${esc(r.system)}</td><td class="num">${money2(r.goods + r.service)}</td><td class="num">${money2(r.goodsGst + r.serviceGst)}</td><td class="num"><b>${inr(r.total)}</b></td>
+<td>${esc(r.by)}<br><span class="mut">${esc(r.byRole)}</span></td><td style="white-space:nowrap"><a href="/sales/invoices/view?no=${encodeURIComponent(r.number)}" target="_blank" rel="noopener">Print</a>${d.canCancel && !r.cancelled ? ` · <a href="/sales/invoices/cancel?no=${encodeURIComponent(r.number)}" style="color:#A12626">Cancel</a>` : ''}</td></tr>`).join('');
+  return `<h1>Tax invoices</h1><p class="sub">${d.all ? 'Every tax invoice' : 'The tax invoices you made'} · ${live.length} invoice${live.length === 1 ? '' : 's'} · ${inr(live.reduce((a, r) => a + r.total, 0))}${d.rows.length > live.length ? ` · ${d.rows.length - live.length} cancelled` : ''}</p>
+${d.made ? `<div class="note">Invoice <b>${esc(d.made)}</b> is made. <a href="/sales/invoices/view?no=${encodeURIComponent(d.made)}" target="_blank" rel="noopener">Open it to print</a>.</div>` : ''}${d.cancelled ? `<div class="note">Invoice <b>${esc(d.cancelled)}</b> is cancelled. Its number will not be used again.</div>` : ''}
+<p><a href="/sales/invoices/new" style="display:inline-block;background:var(--p);color:#fff;padding:8px 16px;border-radius:9px;text-decoration:none">New tax invoice</a></p>
+<div class="tw"><table><thead><tr><th>Invoice no.</th><th>Date</th><th>Customer</th><th>System</th><th class="num">Taxable value</th><th class="num">GST</th><th class="num">Total</th><th>Made by</th><th></th></tr></thead>
+<tbody>${rows || '<tr><td colspan="9" class="mut">No tax invoices yet.</td></tr>'}</tbody></table></div>
+<p class="sub">Numbers run one after the other within the financial year. An invoice cannot be changed after it is made; a founder can cancel it, and a cancelled number is never used again. GST: 70% of the value as goods at 5%, 30% as installation service at 18%.</p>`;
+}
+
+function invoiceFormPage(d) {
+  const f = d.f || {}, type = f.type || 'On-grid';
+  return `<h1>New tax invoice</h1><p class="sub">For the bank, after the project is complete · <a href="/sales/invoices">Back to tax invoices</a></p>
+${d.error ? `<div class="note bad"><b>Not made.</b> ${esc(d.error)}</div>` : ''}
+<form method="post" action="/sales/invoices/new" style="${BOX}" autocomplete="off"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><input type="hidden" name="ref" value="${esc(f.ref || '')}">
+${fld('i_date', 'Invoice date', 'date', f.date || d.today, `type="date" required min="${esc(d.fyStart)}" max="${esc(d.today)}"`)}
+${fld('i_name', 'Customer name (as in the bank papers)', 'name', f.name, 'required maxlength="100"')}
+${fld('i_addr', 'Address', 'address', f.address, 'required maxlength="300" size="52"')}
+${fld('i_mob', 'Mobile (optional)', 'mobile', f.mobile, 'inputmode="numeric" pattern="[0-9]{10}" maxlength="10"')}
+${fld('i_gst', 'Customer GSTIN (only if they have one)', 'gstin', f.gstin, 'maxlength="15"')}
+<label for="i_type" style="display:block;font-size:13px;color:var(--mut);margin:14px 0 4px">Solar system type</label>
+<select id="i_type" name="type" style="min-width:260px;font-size:15px;padding:6px">${['On-grid', 'Hybrid', 'Off-grid'].map((t) => `<option${t === type ? ' selected' : ''}>${t}</option>`).join('')}</select>
+${fld('i_kw', 'Capacity (kW)', 'kw', f.kw, 'required type="number" step="0.01" min="0.1" max="1000"')}
+${fld('i_det', 'Make / details (optional)', 'details', f.details, 'maxlength="120"')}
+${fld('i_total', 'Project cost in ₹, GST included', 'total', f.total, 'required type="number" step="1" min="1000"')}
+${fld('i_visit', 'Quotation / visit no. (optional)', 'visitNo', f.visitNo, 'maxlength="40"')}
+<p style="margin:18px 0 0"><button style="${BTN}">Make tax invoice</button></p></form>
+<p class="sub" style="max-width:560px">Check every detail first: the invoice gets the next invoice number and cannot be changed afterwards. The date can be today or an earlier day of this financial year.</p>`;
+}
+
+function invoiceCancelPage(d) {
+  const r = d.row;
+  return `<h1>Cancel invoice ${esc(r.number)}?</h1><div class="note bad">${inr(r.total)} for <b>${esc(r.name)}</b>, dated ${esc(istDay(r.date))}, made by ${esc(r.by)}.<br>It stays in the list marked CANCELLED with your name, and its number is not used again. This cannot be undone. Tell your accountant.</div>
+<form method="post" action="/sales/invoices/cancel"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><input type="hidden" name="no" value="${esc(r.number)}">
+<p><button style="${BTN};background:#A12626;color:#fff;border:0;border-radius:8px">Cancel this invoice</button> &nbsp; <a href="/sales/invoices">Keep it</a></p></form>`;
+}
+
+function invoicePrintPage(r, co) {
+  const half = (x) => money2(x / 2), pct = (x) => (x / 2) + '%';
+  const line = (desc, code, val, gst, rate) => `<tr><td>${desc}</td><td>${code}</td><td class="num">${money2(val)}</td><td class="num">${half(gst)}<br><span class="mut" style="font-size:11px">@ ${pct(rate)}</span></td><td class="num">${half(gst)}<br><span class="mut" style="font-size:11px">@ ${pct(rate)}</span></td><td class="num"><b>${money2(val + gst)}</b></td></tr>`;
+  const gst = r.goodsGst + r.serviceGst;
+  return `${head('Tax invoice ' + r.number)}<body style="background:#fff"><main style="max-width:780px;border:1px solid var(--line);border-radius:10px;margin:24px auto;padding:28px 32px;position:relative">
+${r.cancelled ? '<div style="position:absolute;top:40%;left:0;right:0;text-align:center;font-size:96px;font-weight:800;color:rgba(214,69,69,.3);transform:rotate(-28deg);pointer-events:none">CANCELLED</div>' : ''}
+<div style="display:flex;justify-content:space-between;gap:20px;align-items:flex-start;border-bottom:3px solid #f7a21b;padding-bottom:14px">
+<div><b style="font-size:17px">${esc(co.name)}</b><br><span class="mut" style="font-size:12.5px">${esc(co.address)}<br>${esc(co.contact)}<br>GSTIN: ${esc(co.gstin)}</span></div>
+<div style="background:#0e6b3a;color:#fff;border-radius:8px;padding:10px 16px;text-align:center;white-space:nowrap"><b>TAX INVOICE</b><br><span style="font-size:12.5px">No: ${esc(r.number)}<br>Date: ${esc(istDay(r.date))}</span></div></div>
+<p class="mut" style="margin:18px 0 2px;font-size:12px;font-weight:600">BILLED TO</p><p style="margin:0;font-size:17px"><b>${esc(r.name)}</b></p>
+<p style="margin:2px 0 0;font-size:14px">${esc(r.address)}${r.mobile ? '<br>Mobile: ' + esc(r.mobile) : ''}<br>GSTIN: ${esc(r.gstin || 'Unregistered')}<br>Place of supply: Bihar (10)${r.visitNo ? '<br>Reference: ' + esc(r.visitNo) : ''}</p>
+<table style="font-size:13.5px;margin-top:16px"><thead><tr><th>Description</th><th>HSN / SAC</th><th class="num">Taxable value (₹)</th><th class="num">CGST (₹)</th><th class="num">SGST (₹)</th><th class="num">Amount (₹)</th></tr></thead><tbody>
+${line('Supply of solar power generating system: ' + esc(r.system), '8541', r.goods, r.goodsGst, r.goodsRate)}
+${line('Installation and commissioning of the solar power generating system', '9954', r.service, r.serviceGst, r.serviceRate)}
+<tr><td><b>Total</b></td><td></td><td class="num"><b>${money2(r.goods + r.service)}</b></td><td class="num"><b>${half(gst)}</b></td><td class="num"><b>${half(gst)}</b></td><td class="num"><b>${money2(r.goods + r.service + gst)}</b></td></tr>
+${Math.abs(r.roundOff) >= 0.005 ? `<tr><td colspan="5">Round off</td><td class="num">${money2(r.roundOff)}</td></tr>` : ''}</tbody></table>
+<div style="background:#e8f3ec;border-radius:8px;padding:14px 16px;margin:16px 0;display:flex;justify-content:space-between;gap:16px;align-items:center"><div><span class="mut" style="font-size:12px;font-weight:600">INVOICE TOTAL (INCLUDING GST)</span><br><b style="font-size:24px">₹${money2(r.total)}</b></div><b style="max-width:55%">${esc(rupeesInWords(r.total))}</b></div>
+<p style="font-size:12.5px">Value of supply is taken as 70% goods and 30% service, as provided under GST for a solar power generating system supplied with installation. The solar system named above has been supplied, installed and commissioned at the customer's address.</p>
+<p style="font-size:12.5px">We declare that this invoice shows the actual price of the goods and services described and that all particulars are true and correct.</p>
+<div style="display:flex;justify-content:space-between;margin-top:70px;font-size:13px"><div class="mut">Made by ${esc(r.by)}${r.byRole ? ' (' + esc(r.byRole) + ')' : ''}</div><div style="border-top:1px solid #333;padding-top:6px;width:40%">For ${esc(co.name)}<br>Authorised signatory</div></div>
+</main></body></html>`;
+}
+
+module.exports = { invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };

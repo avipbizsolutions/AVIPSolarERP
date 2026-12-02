@@ -142,6 +142,19 @@ async function handle(m) {
     catch (e) { return { ok: false, error: String(e.message || e) }; }
   }
   if (m.type === 'deleteVisit' && SALES) return deleteVisit(m);
+  if (m.type === 'invoice' && SALES) {
+    // tax invoices from the dashboard: the office script's own rules number them, work out the GST and decide who may do what
+    const book = ctx.SpreadsheetApp.getActiveSpreadsheet(), u = m.user || {};
+    let out;
+    try {
+      if (m.op === 'list') return { ok: true, list: ctx.invoicesFor(book, u) };
+      if (m.op === 'make') out = { invoice: ctx.saveInvoice(book, u, m.data || {}) };
+      else if (m.op === 'cancel') { if (!ctx.isFounder(u)) throw new Error('Only a founder can cancel a tax invoice.'); out = { invoice: ctx.cancelInvoice(book, String(m.number || ''), String(u.name || '')) }; }
+      else throw new Error('unknown');
+    } catch (e) { journal.length = 0; if (changed()) { try { await loadAll(); } catch (_) { ctx = null; } } return { ok: false, error: String((e && e.message) || e) }; }
+    if (changed()) { try { await save(); } catch (e) { console.error('save failed:', e.message); try { await loadAll(); } catch (_) { ctx = null; } return { ok: false, error: 'Could not save. Try again in a minute.' }; } }
+    return Object.assign({ ok: true, wrote: true }, out);
+  }
   if (m.type === 'deleteReceipt' && SALES) {
     // a founder deletes a cash receipt from the dashboard: the office script's own rule does it
     let gone;
