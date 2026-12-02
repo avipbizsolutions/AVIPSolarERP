@@ -232,7 +232,7 @@ http.createServer(async (req, res) => {
       if (p !== '/users') return go(res, '/users');
       const t = await devices.table(gas, dir);
       t.dirError = dirError; t.saved = clip(q.saved, 300); t.moved = moved;
-      t.t = clip(q.t, 40).trim(); t.csrf = user.csrf;
+      t.t = clip(q.t, 40).trim(); t.csrf = user.csrf; t.s = clip(q.s, 20); t.o = q.o === 'desc' ? 'desc' : '';
       t.teams = dir ? teamsOf(dir) : [...new Set(t.people.map((x) => String(x.team || '').trim()).filter(Boolean))].sort();
       t.q = clip(q.q, 80); t.f = ['attention', 'noaccess', 'disabled'].includes(q.f) ? q.f : ''; t.status = (person) => devices.status(person, t);
       return upage(v.usersPage(t));

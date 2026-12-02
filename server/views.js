@@ -363,7 +363,18 @@ function usersPage(d) {
   const list = inTeam.map((p) => { const st = d.status(p); if (st.attention) count.attention++; if (!st.apps) count.noaccess++; if (p.active === false) count.disabled++; return { p, st }; });
   const shown = list.filter(({ p, st }) => (f === 'attention' ? st.attention : f === 'noaccess' ? !st.apps : f === 'disabled' ? p.active === false : true)
     && (!q || String(p.name).toLowerCase().includes(q) || String(p.mobile).includes(q)));
-  const fl = (k, t, c) => `<a href="/users?${qs({ f: k, q: d.q, t: d.t })}" style="display:inline-flex;align-items:center;min-height:42px;padding:0 16px;border-radius:999px;text-decoration:none;font-size:14px;border:1px solid ${f === k ? 'var(--p)' : 'var(--line)'};background:${f === k ? 'var(--p)' : '#fff'};color:${f === k ? '#fff' : 'var(--ink)'};font-weight:${f === k ? 600 : 500}">${t} ${c}</a>`;
+  // sorting: click a column heading; click it again for the opposite order
+  const SORTS = { person: 'Person', team: 'Team', sales: 'Sales', expense: 'Expense', installation: 'Installation', phone: 'Phone', seen: 'Last opened' };
+  const sk = SORTS[d.s] ? d.s : 'person', desc = d.o === 'desc';
+  const roleOf = (p, a) => { const x = p.apps[a]; return x && !x.gone && x.role ? String(x.role) : ''; };
+  const sortVal = { person: ({ p }) => String(p.name || ''), team: ({ p }) => teamOf(p), sales: ({ p }) => roleOf(p, 'sales'), expense: ({ p }) => roleOf(p, 'expense'), installation: ({ p }) => roleOf(p, 'installation'),
+    phone: ({ st }) => (st.off ? '1' : st.old ? '2' : st.none ? '4' : '3'), seen: ({ st }) => String(st.seen || '') }[sk];
+  shown.sort((a, b) => { const x = sortVal(a), y = sortVal(b);
+    if (!x !== !y) return x ? -1 : 1; // blanks ("No access", "No team", "Never") stay at the bottom either way
+    return (desc ? -1 : 1) * x.localeCompare(y, 'en', { sensitivity: 'base', numeric: true }) || String(a.p.name || '').localeCompare(String(b.p.name || '')); });
+  const sq = sk === 'person' && !desc ? {} : { s: sk, o: desc ? 'desc' : '' };
+  const th = (k) => `<div><a href="/users?${qs({ f, q: d.q, t: d.t, s: k, o: sk === k && !desc ? 'desc' : '' })}" title="Sort by ${SORTS[k]}${sk === k ? (desc ? ', A to Z' : ', Z to A') : ''}" style="color:${sk === k ? 'var(--p)' : 'inherit'};text-decoration:none;white-space:nowrap">${SORTS[k]} ${sk === k ? (desc ? '▼' : '▲') : '<span style="opacity:.35">↕</span>'}</a></div>`;
+  const fl = (k, t, c) => `<a href="/users?${qs(Object.assign({ f: k, q: d.q, t: d.t }, sq))}" style="display:inline-flex;align-items:center;min-height:42px;padding:0 16px;border-radius:999px;text-decoration:none;font-size:14px;border:1px solid ${f === k ? 'var(--p)' : 'var(--line)'};background:${f === k ? 'var(--p)' : '#fff'};color:${f === k ? '#fff' : 'var(--ink)'};font-weight:${f === k ? 600 : 500}">${t} ${c}</a>`;
   const rows = shown.map(({ p, st }) => {
     const phone = [st.off ? chip('Permission off', '#A12626', '#FDECEC') : '', st.old ? chip('Old app version', '#8A4F00', '#FFF3DC') : '', st.none ? chip('Not opened yet', '#6b6478', '#f0eef4') : '',
       !st.off && !st.old && !st.none && st.seen ? chip('All fine', '#14602B', '#E6F4EA') : ''].join('') || '<span class="mut">—</span>';
@@ -387,15 +398,15 @@ ${d.editable && d.moved ? '<a class="pbtn" href="/users/new">Add a person</a>' :
 ${d.saved ? `<div class="note" style="margin-top:14px">${esc(d.saved)}.</div>` : ''}
 ${d.dirError ? `<div class="note bad" style="margin-top:14px"><b>Roles cannot be changed here right now.</b> ${esc(d.dirError)} Showing only active people.</div>` : ''}
 ${d.errors.length ? `<div class="note bad" style="margin-top:14px">Could not read the people list for ${esc(d.errors.join('; '))}. Refresh in a minute.</div>` : ''}
-<form method="get" action="/users" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:18px 0 14px"><input type="hidden" name="f" value="${esc(f)}">
+<form method="get" action="/users" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:18px 0 14px"><input type="hidden" name="f" value="${esc(f)}">${sq.s ? `<input type="hidden" name="s" value="${esc(sq.s)}"><input type="hidden" name="o" value="${esc(sq.o)}">` : ''}
 <label for="u_q" style="position:absolute;left:-9999px">Search people</label><input class="fin" id="u_q" name="q" type="search" value="${esc(d.q || '')}" placeholder="Search name or mobile" style="flex:1;min-width:220px;max-width:340px">
 <label for="u_t" style="position:absolute;left:-9999px">Team</label><select class="fin" id="u_t" name="t" style="width:auto;min-width:170px"><option value="">All teams (${d.people.length})</option>${teams.map((x) => `<option value="${esc(x)}"${x.toLowerCase() === t.toLowerCase() ? ' selected' : ''}>${esc(x)} (${d.people.filter((p) => teamOf(p).toLowerCase() === x.toLowerCase()).length})</option>`).join('')}${noTeam ? `<option value="-"${t === '-' ? ' selected' : ''}>No team (${noTeam})</option>` : ''}</select>
 <button class="pbtn o" style="font:inherit;font-weight:600">Show</button>
 ${fl('', 'All', count.all)}${fl('attention', 'Needs attention', count.attention)}${fl('noaccess', 'No app access', count.noaccess)}${fl('disabled', 'Disabled', count.disabled)}</form>
 <div style="background:#fff;border:1px solid var(--line);border-radius:14px;overflow-x:auto"><div style="min-width:1040px">
-<div class="uhead"><div>Person</div><div>Team</div><div>Sales</div><div>Expense</div><div>Installation</div><div>Phone</div><div>Last opened</div><div></div></div>
+<div class="uhead">${Object.keys(SORTS).map(th).join('')}<div></div></div>
 ${rows || '<div class="mut" style="padding:16px;border-top:1px solid var(--line)">Nobody matches.</div>'}</div></div>
-<p class="sub">Click a line to see the phone details for each app. "Old app version" compares with the newest version any phone has reported. ${d.moved ? 'People, roles and PINs are kept on this server; the Team Directory sheet is only a copy.' : ''}</p>`;
+<p class="sub">Click a column heading to sort by it; click again for the opposite order. Click a line to see the phone details for each app. "Old app version" compares with the newest version any phone has reported. ${d.moved ? 'People, roles and PINs are kept on this server; the Team Directory sheet is only a copy.' : ''}</p>`;
 }
 
 
