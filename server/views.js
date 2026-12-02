@@ -219,7 +219,8 @@ function leadsPage(d) {
 <select class="fin" id="to_person" name="to_person" style="width:auto;min-width:220px"><option value="">Choose a person</option>${A.team.map((p) => `<option value="${esc(p.mobile)}">${esc(p.name)}${p.role === 'Franchisee' ? ' (Franchisee)' : ''}</option>`).join('')}</select>
 <button class="pbtn" name="mode" value="ticked" style="font:inherit;font-weight:600">Assign the ticked leads</button>
 <button class="pbtn o" name="mode" value="all" style="font:inherit;font-weight:600">Assign all ${n > 500 ? 'first 500 of ' + n : n} shown</button>
-<span class="mut" style="font-size:13px">Tick leads in the list, or use the filters above and assign everything shown.</span></div>` : '';
+<span class="mut" style="font-size:13px">Tick leads in the list, or use the filters above and assign everything shown.</span>
+${A.canDelete ? `<button class="pbtn o" formaction="/sales/leads/delete" style="font:inherit;font-weight:600;margin-left:auto;color:var(--bad);border-color:#f3c3bf">Delete the ticked leads</button>` : ''}</div>` : '';
   return `<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center"><h1>Leads</h1><a class="pbtn" href="/sales/leads/new">New lead</a></div><p class="sub">${n} leads${n >= 5000 ? ' (first 5,000)' : ''} · newest change first</p>
 ${d.note ? `<div class="note">${esc(d.note)}.</div>` : ''}${d.bad ? `<div class="note bad">${esc(d.bad)}</div>` : ''}
 <form class="f" method="get" action="/sales/leads"><label>Created from<input type="date" name="from" value="${esc(f.from)}"></label><label>To<input type="date" name="to" value="${esc(f.to)}"></label>
@@ -239,6 +240,21 @@ function assignConfirmPage(d) {
 <div class="note">Every lead the filters show${d.total > d.count ? ` (the first ${d.count} of ${d.total})` : ''} will be given to <b>${esc(d.person.name)}</b>${d.person.role === 'Franchisee' ? ' (Franchisee)' : ''}. Leads already with someone else move to ${esc(d.person.name)} and leave the other person's app. Each lead's history records the change with your name.</div>
 <form method="post" action="/sales/leads/assign"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}">${Object.entries(d.fields).filter(([, x]) => x).map(([k, x]) => `<input type="hidden" name="${k}" value="${esc(x)}">`).join('')}
 <p><button class="pbtn" style="font:inherit;font-weight:600">Yes, give ${d.count} lead${d.count === 1 ? '' : 's'}</button> &nbsp; <a href="${esc(d.backTo)}">Cancel</a></p></form>`;
+}
+
+// a founder is about to delete leads: the list, a reason, and a clear yes
+function deleteLeadsPage(d) {
+  const can = d.rows.filter((r) => !r.visit_no), held = d.rows.filter((r) => r.visit_no);
+  const hid = Object.entries(d.keep).filter(([, x]) => x).map(([k, x]) => `<input type="hidden" name="${k}" value="${esc(x)}">`).join('');
+  return `<h1>Delete ${can.length} lead${can.length === 1 ? '' : 's'}?</h1>
+<div class="note bad">${can.length ? `<b>This cannot be undone from the dashboard.</b> ${can.length === 1 ? 'This lead leaves' : 'These leads leave'} the Leads list, the reports and every phone, with ${can.length === 1 ? 'its' : 'their'} call history and notes. A line for each stays in the "Deleted Leads" tab of the sales sheet, with your name and the reason.` : 'None of the ticked leads can be deleted.'}</div>
+${can.length ? `<div class="tw"><table><thead><tr><th>Customer</th><th>Mobile</th><th>Area</th><th>Stage</th><th>Executive</th></tr></thead><tbody>
+${can.map((r) => `<tr><td>${esc(r.customer)}</td><td>${esc(r.mobile)}</td><td>${esc(r.area)}</td><td>${esc(r.stage || 'New')}</td><td>${esc(r.executive) || '<span class="mut">Not assigned</span>'}</td></tr>`).join('')}</tbody></table></div>` : ''}
+${held.length ? `<div class="note" style="margin-top:14px"><b>${held.length} will not be deleted</b> because ${held.length === 1 ? 'it has' : 'they have'} a site visit or quotation: ${held.map((r) => esc(r.customer) + ' (' + esc(r.visit_no) + ')').join(', ')}. Mark ${held.length === 1 ? 'it' : 'them'} Lost in the app instead.</div>` : ''}
+${can.length ? `<form method="post" action="/sales/leads/delete" style="margin-top:16px"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><input type="hidden" name="confirm" value="yes">${hid}${can.map((r) => `<input type="hidden" name="id" value="${esc(r.lead_id)}">`).join('')}
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end"><label>Reason<select name="reason" style="display:block;margin-top:4px;min-width:260px">${d.REASONS.map((x) => `<option>${esc(x)}</option>`).join('')}</select></label>
+<label>Note (optional)<input name="why" maxlength="80" style="display:block;margin-top:4px;min-width:260px"></label></div>
+<p style="margin-top:16px"><button class="pbtn" style="font:inherit;font-weight:600;background:var(--bad);border-color:var(--bad)">Yes, delete ${can.length} lead${can.length === 1 ? '' : 's'}</button> &nbsp; <a href="${esc(d.backTo)}">Cancel</a></p></form>` : `<p><a href="${esc(d.backTo)}">Back to leads</a></p>`}`;
 }
 
 function visitsPage(d) {
@@ -564,4 +580,4 @@ ${Math.abs(r.roundOff) >= 0.005 ? `<tr><td colspan="5">Round off</td><td class="
 </main></body></html>`;
 }
 
-module.exports = { assignConfirmPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };
+module.exports = { assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };

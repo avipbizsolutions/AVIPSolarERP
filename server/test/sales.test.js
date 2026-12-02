@@ -198,4 +198,22 @@ r = ask('mgr2', 'leadSave', { lead: { id: 'LD-B2-BK1', name: 'For Backend', mobi
 assert.ok(leadIds('back').includes('LD-B2-BK1'));
 r = ask('back', 'leadSave', { lead: { id: 'LD-B2-BK1', name: 'For Backend', mobile: '9555555553', stage: 'Called' } }); assert.ok(r.ok && r.lead.stage === 'Called' && r.lead.exec === 'Back Office');
 
+// ---- a founder deletes leads that are not real prospects; a lead with a site visit stays
+{
+  const book = ctx.SpreadsheetApp.getActiveSpreadsheet(), F = people.founder, M = people.mgr2;
+  r = ask('mgr2', 'leadSave', { lead: { id: 'LD-DEL-1', name: 'Wrong Number', mobile: '9555500001', stage: 'New', createdAt: Date.now() } }); assert.ok(r.ok, r.error);
+  r = ask('mgr2', 'leadSave', { lead: { id: 'LD-DEL-2', name: 'Has A Visit', mobile: '9555500002', stage: 'Quoted', visitNumber: 'AVQ-VK-1', createdAt: Date.now() } }); assert.ok(r.ok, r.error);
+  assert.throws(() => ctx.removeLeads(book, M, ['LD-DEL-1'], 'x'), /Only a founder/);
+  const out = ctx.removeLeads(book, F, ['LD-DEL-1', 'LD-DEL-2', 'LD-NOPE'], 'Wrong number');
+  assert.strictEqual(out.done.map((x) => x.id).join(','), 'LD-DEL-1'); assert.strictEqual(out.kept.length, 1); assert.ok(/AVQ-VK-1/.test(out.kept[0]));
+  assert.ok(!leadIds('founder').includes('LD-DEL-1')); assert.ok(leadIds('founder').includes('LD-DEL-2'));
+  const log = book.getSheetByName('Deleted Leads').getDataRange().getValues();
+  assert.strictEqual(log.length, 2); assert.strictEqual(log[1][1], 'The Founder'); assert.strictEqual(log[1][2], 'Wrong number'); assert.strictEqual(log[1][3], 'LD-DEL-1');
+  // a phone that still holds a change of the deleted lead cannot bring it back
+  r = ask('mgr2', 'leadSave', { lead: { id: 'LD-DEL-1', name: 'Wrong Number', mobile: '9555500001', stage: 'Called' } }); assert.ok(r.ok && r.deleted, JSON.stringify(r));
+  assert.ok(!leadIds('founder').includes('LD-DEL-1'));
+  // the other leads are untouched
+  assert.ok(leadIds('founder').includes('LD-1-AVIP005'));
+}
+
 console.log('sales tests passed');

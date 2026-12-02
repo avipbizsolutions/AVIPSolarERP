@@ -155,7 +155,7 @@ http.createServer(async (req, res) => {
       return go(res, '/sales/receipts?removed=' + encodeURIComponent(no));
     }
     // the pages below that save something take a POST (each checks its own form token); everything else is read-only
-    const POSTS = ['/sales/leads/new', '/sales/leads/assign', '/sales/invoices/new', '/sales/invoices/cancel', '/expense/claims/review'];
+    const POSTS = ['/sales/leads/new', '/sales/leads/assign', '/sales/leads/delete', '/sales/invoices/new', '/sales/invoices/cancel', '/expense/claims/review'];
     if (req.method !== 'GET' && !(req.method === 'POST' && (p.startsWith('/users/') || POSTS.includes(p)))) return send(res, 405, 'This page cannot be saved. Go back and refresh.', 'text/plain');
 
     const limited = user.role === 'Approver'; // managers do not see founders' advances
@@ -304,6 +304,38 @@ http.createServer(async (req, res) => {
       return back(msg, !r.done && r.failedCount > 0);
     }
 
+    // a founder deletes the ticked leads that are not real prospects: first a page that lists them and asks, then the removal
+    if (p === '/sales/leads/delete') {
+      if (!user.admin) return send(res, 403, 'Only a founder can delete a lead.', 'text/plain');
+      if (req.method !== 'POST') return go(res, '/sales/leads');
+      const dpage = async (body, code) => send(res, code || 200, v.layout({ tab: '/sales/leads', title: 'Delete leads', body, user, sales: true, connected: true, sync: await sync.lastSync('sales'), live: true }));
+      let fp;
+      try { fp = new URLSearchParams(await raw(req, 400000)); } catch (_) { return dpage('<h1>Too many leads ticked</h1><p><a href="/sales/leads">Back to leads</a></p>', 413); }
+      const g = (k) => clip(fp.get(k) || '', 200);
+      if (!sameSite(req) || !g('csrf') || g('csrf') !== user.csrf) return dpage('<h1>Not deleted</h1><div class="note bad">This page was open from an earlier login. Nothing was changed.</div><p><a href="/sales/leads">Back to leads</a></p>', 403);
+      const day = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(x) ? x : '');
+      const keep = { from: day(g('from')), to: day(g('to')), team: ['own', 'fr'].includes(g('team')) ? g('team') : '', stage: g('stage'), exec: g('exec'), source: g('source'), q: g('q') };
+      const backTo = '/sales/leads?' + new URLSearchParams(Object.entries(keep).filter(([, x]) => x)).toString();
+      const back = (msg, bad) => go(res, backTo + (backTo.endsWith('?') ? '' : '&') + (bad ? 'bad=' : 'note=') + encodeURIComponent(String(msg).slice(0, 400)));
+      const ids = [...new Set(fp.getAll('id').map((x) => clip(x, 60)).filter(Boolean))].slice(0, 500);
+      if (!ids.length) return back('Tick the leads to delete first.', true);
+      if (!gas.sales.isMaster()) return back('Not available right now.', true);
+      const REASONS = ['Wrong or invalid number', 'Duplicate lead', 'Not interested at all', 'Outside our service area', 'Not eligible (no roof, tenant, etc.)', 'Test or trial entry', 'Other'];
+      if (g('confirm') !== 'yes') {
+        const [rows] = await db.pool.query(`SELECT lead_id, customer, mobile, area, stage, executive, visit_no FROM ${db.T('sales_leads')} WHERE lead_id IN (?) ORDER BY customer`, [ids]);
+        if (!rows.length) return back('Those leads are not there any more.', true);
+        return dpage(v.deleteLeadsPage({ user, rows, keep, backTo, REASONS }));
+      }
+      const reason = (REASONS.includes(g('reason')) ? g('reason') : 'Unqualified') + (g('why') ? ': ' + clip(g('why'), 80) : '');
+      const r = await gas.sales.admin({ type: 'lead', op: 'delete', user: await salesUser(), ids, reason });
+      if (!r.ok) return back(r.error || 'Could not delete.', true);
+      const gone = (r.done || []).map((x) => x.id);
+      if (gone.length) { try { await db.pool.query(`DELETE FROM ${db.T('sales_leads')} WHERE lead_id IN (?)`, [gone]); } catch (_) {} }
+      console.log(new Date().toISOString(), 'leads deleted', gone.join(','), 'by', user.name);
+      const kept = r.kept || [];
+      return back(`${gone.length} lead${gone.length === 1 ? '' : 's'} deleted` + (gone.length && gone.length <= 3 ? ' (' + r.done.map((x) => x.name).join(', ') + ')' : '') + (kept.length ? ` · ${kept.length} not deleted: ${kept.slice(0, 3).join('; ')}` : ''), !gone.length);
+    }
+
     // a lead entered on the web: founders, managers and the backend team
     if (p === '/sales/leads/new') {
       if (!user.sales) return send(res, 403, 'Leads are for founders, sales managers and the backend team.', 'text/plain');
@@ -407,7 +439,7 @@ http.createServer(async (req, res) => {
         const rows = await sl.leads(lf);
         if (p.endsWith('.csv')) return send(res, 200, v.leadsCsv(rows), 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="avip-leads-${ex.today()}.csv"` });
         let assign = null; // founders and managers can give leads to people from this list
-        if (!user.backend && gas.sales.isMaster()) { try { const t = await gas.sales.admin({ type: 'lead', op: 'team', user: await salesUser() }); if (t.ok) assign = { team: t.team, csrf: user.csrf }; } catch (_) {} }
+        if (!user.backend && gas.sales.isMaster()) { try { const t = await gas.sales.admin({ type: 'lead', op: 'team', user: await salesUser() }); if (t.ok) assign = { team: t.team, csrf: user.csrf, canDelete: user.admin }; } catch (_) {} }
         return spage('Leads', v.leadsPage({ f: lf, rows, ch: await sl.choices(scope), STAGES: sl.STAGES, OPEN: sl.OPEN, today: ex.today(), pickTeam: user.admin, assign, note: clip(q.note, 400), bad: clip(q.bad, 400) }));
       }
       if (p.startsWith('/sales/receipts')) {

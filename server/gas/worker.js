@@ -167,6 +167,7 @@ async function handle(m) {
         });
         out = { done, same, failed: failed.slice(0, 5), failedCount: failed.length, to: to.name };
       }
+      else if (m.op === 'delete') out = ctx.removeLeads(book, u, (m.ids || []).slice(0, 500).map(String), String(m.reason || '')); // founders only: the office script checks, and keeps a line in "Deleted Leads"
       else throw new Error('unknown');
     } catch (e) { journal.length = 0; if (changed()) { try { await loadAll(); } catch (_) { ctx = null; } } return { ok: false, error: String((e && e.message) || e) }; }
     if (changed()) { try { await save(); } catch (e) { console.error('save failed:', e.message); try { await loadAll(); } catch (_) { ctx = null; } return { ok: false, error: 'Could not save. Try again in a minute.' }; } }
