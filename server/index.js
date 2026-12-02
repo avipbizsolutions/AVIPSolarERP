@@ -251,6 +251,42 @@ http.createServer(async (req, res) => {
       return { name: user.name, mobile, role: user.salesRole, roles: { sales: user.salesRole, expense: user.role } };
     };
 
+    // leads given to a person from the Leads page: the ticked ones, or every lead the filters show. Founders and managers.
+    if (p === '/sales/leads/assign') {
+      if (!user.sales || user.backend) return send(res, 403, 'Leads are assigned by founders and sales managers.', 'text/plain');
+      if (req.method !== 'POST') return go(res, '/sales/leads');
+      const apage = async (body, code) => send(res, code || 200, v.layout({ tab: '/sales/leads', title: 'Assign leads', body, user, sales: true, connected: true, sync: await sync.lastSync('sales'), live: true }));
+      let fp;
+      try { fp = new URLSearchParams(await raw(req, 400000)); } catch (_) { return apage('<h1>Too many leads ticked</h1><p><a href="/sales/leads">Back to leads</a></p>', 413); }
+      const g = (k) => clip(fp.get(k) || '', 200);
+      if (!sameSite(req) || !g('csrf') || g('csrf') !== user.csrf) return apage('<h1>Not assigned</h1><div class="note bad">This page was open from an earlier login. Nothing was changed.</div><p><a href="/sales/leads">Back to leads</a></p>', 403);
+      const day = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(x) ? x : '');
+      const scope = user.admin ? (['own', 'fr'].includes(g('team')) ? g('team') : 'all') : user.salesScope;
+      const lf = { from: day(g('from')), to: day(g('to')), stage: g('stage'), exec: g('exec'), source: g('source'), q: g('q'), scope };
+      const backTo = '/sales/leads?' + new URLSearchParams(Object.entries({ from: lf.from, to: lf.to, team: user.admin && scope !== 'all' ? scope : '', stage: lf.stage, exec: lf.exec, source: lf.source, q: lf.q }).filter(([, x]) => x)).toString();
+      const back = (msg, bad) => go(res, backTo + (backTo.endsWith('?') ? '' : '&') + (bad ? 'bad=' : 'note=') + encodeURIComponent(String(msg).slice(0, 400)));
+      const to = g('to_person');
+      if (!to) return back('Choose who gets the leads.', true);
+      let ids = fp.getAll('id').map((x) => clip(x, 60)).filter(Boolean);
+      if (g('mode') === 'all') {
+        const rows = await sl.leads(lf);
+        if (g('confirm') !== 'yes') {
+          const me0 = await salesUser(), team0 = await gas.sales.admin({ type: 'lead', op: 'team', user: me0 });
+          const person = ((team0.ok && team0.team) || []).find((x) => String(x.mobile) === to);
+          if (!person) return back('Choose who gets the leads.', true);
+          return apage(v.assignConfirmPage({ user, count: Math.min(rows.length, 500), total: rows.length, person, fields: Object.assign({ to_person: to, mode: 'all', confirm: 'yes', team: g('team') }, { from: lf.from, to: lf.to, stage: lf.stage, exec: lf.exec, source: lf.source, q: lf.q }), backTo }));
+        }
+        ids = rows.slice(0, 500).map((r) => r.lead_id);
+      }
+      if (!ids.length) return back('Tick at least one lead first.', true);
+      const r = await gas.sales.admin({ type: 'lead', op: 'assign', user: await salesUser(), to, ids: ids.slice(0, 500) });
+      if (!r.ok) return back(r.error || 'Could not assign.', true);
+      // the list shows it at once (the full copy of the leads follows a moment later)
+      if (r.done) { try { await db.pool.query(`UPDATE ${db.T('sales_leads')} SET executive = ? WHERE lead_id IN (?)`, [r.to, ids.slice(0, 500)]); } catch (_) {} }
+      const msg = `${r.done} lead${r.done === 1 ? '' : 's'} given to ${r.to}` + (r.same ? ` · ${r.same} already with ${r.to}` : '') + (r.failedCount ? ` · ${r.failedCount} not changed (${r.failed.join('; ')})` : '') + (ids.length > 500 ? ' · only the first 500 at a time' : '');
+      return back(msg, !r.done && r.failedCount > 0);
+    }
+
     // a lead entered on the web: founders, managers and the backend team
     if (p === '/sales/leads/new') {
       if (!user.sales) return send(res, 403, 'Leads are for founders, sales managers and the backend team.', 'text/plain');
@@ -351,7 +387,9 @@ http.createServer(async (req, res) => {
         const lf = { from: isDay(q.from), to: isDay(q.to), stage: clip(q.stage, 40), exec: clip(q.exec, 120), source: clip(q.source, 80), q: clip(q.q, 80), scope };
         const rows = await sl.leads(lf);
         if (p.endsWith('.csv')) return send(res, 200, v.leadsCsv(rows), 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="avip-leads-${ex.today()}.csv"` });
-        return spage('Leads', v.leadsPage({ f: lf, rows, ch: await sl.choices(scope), STAGES: sl.STAGES, OPEN: sl.OPEN, today: ex.today(), pickTeam: user.admin }));
+        let assign = null; // founders and managers can give leads to people from this list
+        if (!user.backend && gas.sales.isMaster()) { try { const t = await gas.sales.admin({ type: 'lead', op: 'team', user: await salesUser() }); if (t.ok) assign = { team: t.team, csrf: user.csrf }; } catch (_) {} }
+        return spage('Leads', v.leadsPage({ f: lf, rows, ch: await sl.choices(scope), STAGES: sl.STAGES, OPEN: sl.OPEN, today: ex.today(), pickTeam: user.admin, assign, note: clip(q.note, 400), bad: clip(q.bad, 400) }));
       }
       if (p.startsWith('/sales/receipts')) {
         if (!user.admin) return send(res, 403, 'Cash receipts are for the founders.', 'text/plain');

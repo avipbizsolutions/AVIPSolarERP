@@ -175,4 +175,18 @@ r = ask('founder', 'invoiceCancel', { number: 'AVS/' + fyNow + '/002' }); assert
 assert.strictEqual(ask('founder', 'invoices', {}).invoices.length, 3, 'a cancelled invoice stays in the list');
 assert.strictEqual(inv('founder', {}).invoice.number, 'AVS/' + fyNow + '/004', 'a cancelled number is not used again');
 
+// ---- leads given to a person from the web: the lead as it stands, with a new owner and one more line of history
+{
+  const book = ctx.SpreadsheetApp.getActiveSpreadsheet();
+  const before = ctx.leadRows(book).rows.map((x) => ctx.leadOut(x.v)).find((l) => l.exec === people.exec.name);
+  assert.ok(before, 'a lead of the executive');
+  const give = (u, to) => ctx.saveLead(book, u, Object.assign({}, before, { exec: to.name, execMobile: to.mobile, history: (before.history || []).concat([{ id: 'w-test-' + to.id, at: Date.now(), by: u.name, kind: 'assign', text: 'Reassigned' }]) }));
+  assert.throws(() => give(people.mgr2, people.fr), /Only a founder/);
+  const after = give(people.founder, people.mgr2).lead;
+  assert.strictEqual(after.exec, 'Plain Manager'); assert.strictEqual(after.stage, before.stage); assert.strictEqual(after.name, before.name); assert.strictEqual(after.visitNumber, before.visitNumber);
+  assert.strictEqual(after.history.length, (before.history || []).length + 1); assert.strictEqual(after.createdAt, before.createdAt);
+  assert.ok(!leadIds('exec').split(',').includes(before.id), 'it leaves the first executive');
+  give(people.founder, people.exec); // back, for the checks that follow
+}
+
 console.log('sales tests passed');

@@ -176,17 +176,34 @@ ${o.source.map((r) => `<tr><td>${esc(r.source)}</td><td class="n">${r.n}</td><td
 }
 
 function leadsPage(d) {
-  const f = d.f, t = d.today + ' 00:00:00';
-  return `<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center"><h1>Leads</h1><a class="pbtn" href="/sales/leads/new">New lead</a></div><p class="sub">${d.rows.length} leads${d.rows.length >= 5000 ? ' (first 5,000)' : ''} · newest change first</p>
+  const f = d.f, t = d.today + ' 00:00:00', A = d.assign, n = d.rows.length;
+  const hid = (o) => Object.entries(o).filter(([, x]) => x).map(([k, x]) => `<input type="hidden" name="${k}" value="${esc(x)}">`).join('');
+  const bar = A ? `<div class="box" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0;padding:12px 16px">
+<input type="hidden" name="csrf" value="${esc(A.csrf)}">${hid({ from: f.from, to: f.to, team: d.pickTeam && f.scope !== 'all' ? f.scope : '', stage: f.stage, exec: f.exec, source: f.source, q: f.q })}
+<label for="to_person" style="font-weight:600">Give leads to</label>
+<select class="fin" id="to_person" name="to_person" style="width:auto;min-width:220px"><option value="">Choose a person</option>${A.team.map((p) => `<option value="${esc(p.mobile)}">${esc(p.name)}${p.role === 'Franchisee' ? ' (Franchisee)' : ''}</option>`).join('')}</select>
+<button class="pbtn" name="mode" value="ticked" style="font:inherit;font-weight:600">Assign the ticked leads</button>
+<button class="pbtn o" name="mode" value="all" style="font:inherit;font-weight:600">Assign all ${n > 500 ? 'first 500 of ' + n : n} shown</button>
+<span class="mut" style="font-size:13px">Tick leads in the list, or use the filters above and assign everything shown.</span></div>` : '';
+  return `<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center"><h1>Leads</h1><a class="pbtn" href="/sales/leads/new">New lead</a></div><p class="sub">${n} leads${n >= 5000 ? ' (first 5,000)' : ''} · newest change first</p>
+${d.note ? `<div class="note">${esc(d.note)}.</div>` : ''}${d.bad ? `<div class="note bad">${esc(d.bad)}</div>` : ''}
 <form class="f" method="get" action="/sales/leads"><label>Created from<input type="date" name="from" value="${esc(f.from)}"></label><label>To<input type="date" name="to" value="${esc(f.to)}"></label>
 ${d.pickTeam ? `<label>Team<select name="team"><option value="">Everyone</option><option value="own"${f.scope === 'own' ? ' selected' : ''}>Own team</option><option value="fr"${f.scope === 'fr' ? ' selected' : ''}>Franchisees</option></select></label>` : ''}
-<label>Stage${selBox('stage', ['Open'].concat(d.STAGES), f.stage, 'Any')}</label><label>Executive${selBox('exec', d.ch.execs, f.exec, 'Everyone')}</label><label>Source${selBox('source', d.ch.sources, f.source, 'Any')}</label>
+<label>Stage${selBox('stage', ['Open'].concat(d.STAGES), f.stage, 'Any')}</label><label>Executive${selBox('exec', ['(not assigned)'].concat(d.ch.execs.filter((x) => x !== '(not assigned)')), f.exec, 'Everyone')}</label><label>Source${selBox('source', d.ch.sources, f.source, 'Any')}</label>
 <label>Search<input name="q" value="${esc(f.q)}" placeholder="name, mobile, area"></label><button>Show</button><a class="btn o" href="/sales/leads.csv?${qs(Object.assign({}, f, { scope: '', team: d.pickTeam && f.scope !== 'all' ? f.scope : '' }))}">Download CSV</a></form>
-<div class="tw"><table><thead><tr><th>Created</th><th>Customer</th><th>Area</th><th>Source</th><th>Stage</th><th>Executive</th><th>Next action</th><th>Notes</th></tr></thead><tbody>
-${d.rows.map((r) => `<tr><td style="white-space:nowrap">${esc(dmy(r.created))}</td><td>${esc(r.customer)}<br><span class="mut">${esc(r.mobile)}</span></td><td>${esc(r.area)}${r.monthly_bill ? '<br><span class="mut">Bill ' + esc(r.monthly_bill) + '</span>' : ''}</td>
-<td>${esc(r.source)}${r.referred_by ? '<br><span class="mut">' + esc(r.referred_by) + '</span>' : ''}</td><td><span class="tag ${esc(String(r.stage).split(' ')[0])}">${esc(r.stage)}</span>${r.lost_reason ? '<br><span class="mut">' + esc(r.lost_reason) + '</span>' : ''}</td><td>${esc(r.executive)}${r.franchise ? '<br><span class="tag">Franchisee</span>' : ''}</td>
-<td>${esc(r.next_action)}${r.next_action_at ? `<br><span class="${d.OPEN.includes(r.stage) && r.next_action_at < t ? 'late' : 'mut'}">${esc(hm(r.next_action_at))}</span>` : ''}</td><td>${esc(String(r.notes || '').slice(0, 160))}</td></tr>`).join('') || '<tr><td colspan="8" class="mut">No leads match.</td></tr>'}
-</tbody></table></div>`;
+${A ? '<form method="post" action="/sales/leads/assign">' : ''}${bar}
+<div class="tw"><table><thead><tr>${A ? '<th><span style="position:absolute;left:-9999px">Tick</span></th>' : ''}<th>Created</th><th>Customer</th><th>Area</th><th>Source</th><th>Stage</th><th>Executive</th><th>Next action</th><th>Notes</th></tr></thead><tbody>
+${d.rows.map((r) => `<tr>${A ? `<td><input type="checkbox" name="id" value="${esc(r.lead_id)}" aria-label="Tick ${esc(r.customer)}" style="width:20px;height:20px;accent-color:var(--p)"></td>` : ''}<td style="white-space:nowrap">${esc(dmy(r.created))}</td><td>${esc(r.customer)}<br><span class="mut">${esc(r.mobile)}</span></td><td>${esc(r.area)}${r.monthly_bill ? '<br><span class="mut">Bill ' + esc(r.monthly_bill) + '</span>' : ''}</td>
+<td>${esc(r.source)}${r.referred_by ? '<br><span class="mut">' + esc(r.referred_by) + '</span>' : ''}</td><td><span class="tag ${esc(String(r.stage).split(' ')[0])}">${esc(r.stage)}</span>${r.lost_reason ? '<br><span class="mut">' + esc(r.lost_reason) + '</span>' : ''}</td><td>${r.executive ? esc(r.executive) : '<span class="mut">Not assigned</span>'}${r.franchise ? '<br><span class="tag">Franchisee</span>' : ''}</td>
+<td>${esc(r.next_action)}${r.next_action_at ? `<br><span class="${d.OPEN.includes(r.stage) && r.next_action_at < t ? 'late' : 'mut'}">${esc(hm(r.next_action_at))}</span>` : ''}</td><td>${esc(String(r.notes || '').slice(0, 160))}</td></tr>`).join('') || `<tr><td colspan="${A ? 9 : 8}" class="mut">No leads match.</td></tr>`}
+</tbody></table></div>${A ? '</form>' : ''}`;
+}
+
+function assignConfirmPage(d) {
+  return `<h1>Give ${d.count} lead${d.count === 1 ? '' : 's'} to ${esc(d.person.name)}?</h1>
+<div class="note">Every lead the filters show${d.total > d.count ? ` (the first ${d.count} of ${d.total})` : ''} will be given to <b>${esc(d.person.name)}</b>${d.person.role === 'Franchisee' ? ' (Franchisee)' : ''}. Leads already with someone else move to ${esc(d.person.name)} and leave the other person's app. Each lead's history records the change with your name.</div>
+<form method="post" action="/sales/leads/assign"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}">${Object.entries(d.fields).filter(([, x]) => x).map(([k, x]) => `<input type="hidden" name="${k}" value="${esc(x)}">`).join('')}
+<p><button class="pbtn" style="font:inherit;font-weight:600">Yes, give ${d.count} lead${d.count === 1 ? '' : 's'}</button> &nbsp; <a href="${esc(d.backTo)}">Cancel</a></p></form>`;
 }
 
 function visitsPage(d) {
@@ -489,4 +506,4 @@ ${Math.abs(r.roundOff) >= 0.005 ? `<tr><td colspan="5">Round off</td><td class="
 </main></body></html>`;
 }
 
-module.exports = { homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };
+module.exports = { assignConfirmPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };

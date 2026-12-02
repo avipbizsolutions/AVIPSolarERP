@@ -150,6 +150,23 @@ async function handle(m) {
       if (m.op === 'team') return { ok: true, team: ctx.leadsFor(book, u).team || [] };
       if (m.op === 'check') return { ok: true, found: ctx.leadCheck(book, u, { mobile: String(m.mobile || '') }).found };
       if (m.op === 'make') out = ctx.saveLead(book, u, m.lead || {});
+      else if (m.op === 'assign') {
+        // one, several or many leads given to a person: each goes through the same rule as an assignment in the app
+        const ten = (x) => String(x || '').replace(/\D/g, '').slice(-10);
+        const to = (ctx.leadsFor(book, u).team || []).find((x) => ten(x.mobile) === ten(m.to));
+        if (!to) throw new Error('Choose a person from the list.');
+        const byId = new Map(ctx.leadRows(book).rows.map((x) => { const l = ctx.leadOut(x.v); return [l.id, l]; }));
+        const now = Date.now(); let done = 0, same = 0; const failed = [];
+        (m.ids || []).slice(0, 500).forEach((id, i) => {
+          const old = byId.get(String(id));
+          if (!old) return;
+          if (ten(old.execMobile) === ten(to.mobile)) { same++; return; }
+          const entry = { id: 'w' + now.toString(36) + i, at: now + i, by: String(u.name || ''), kind: 'assign', text: old.exec ? `Reassigned from ${old.exec} to ${to.name}` : `Assigned to ${to.name}` };
+          try { ctx.saveLead(book, u, Object.assign({}, old, { exec: to.name, execMobile: to.mobile, history: (old.history || []).concat([entry]) })); done++; }
+          catch (e) { failed.push(`${old.name}: ${String((e && e.message) || e)}`); }
+        });
+        out = { done, same, failed: failed.slice(0, 5), failedCount: failed.length, to: to.name };
+      }
       else throw new Error('unknown');
     } catch (e) { journal.length = 0; if (changed()) { try { await loadAll(); } catch (_) { ctx = null; } } return { ok: false, error: String((e && e.message) || e) }; }
     if (changed()) { try { await save(); } catch (e) { console.error('save failed:', e.message); try { await loadAll(); } catch (_) { ctx = null; } return { ok: false, error: 'Could not save. Try again in a minute.' }; } }
