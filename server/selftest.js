@@ -84,6 +84,14 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
   const wd = await k.send({ type: 'claim', op: 'decide', userId: 'AVIP005', claimId: 'CLM-SELFTEST-1', action: 'approve', note: '' });
   assert.ok(wd.ok === false && /approvers/.test(wd.error), 'a member cannot approve: ' + JSON.stringify(wd));
   assert.strictEqual((await k.send({ type: 'claim', op: 'check', userId: 'NOBODY', claimId: 'CLM-SELFTEST-1' })).ok, false);
+  // several claims at once, payments and advance requests from the dashboard go through the app's own functions
+  const wp = await k.send({ type: 'webCall', kind: 'pending', userId: 'AVIP005', body: {} });
+  assert.ok(wp.ok && Array.isArray(wp.result.myClaims) && !wp.wrote, 'webCall pending: ' + JSON.stringify(wp).slice(0, 200));
+  const wa = await k.send({ type: 'webCall', kind: 'decide', userId: 'AVIP005', body: { claimIds: ['CLM-SELFTEST-1'], approve: true } });
+  assert.ok(wa.ok === false && /approvers/.test(wa.error), 'a member cannot approve in bulk: ' + JSON.stringify(wa));
+  const wm = await k.send({ type: 'webCall', kind: 'markPaid', userId: 'AVIP005', body: { claimIds: ['CLM-SELFTEST-1'], via: 'UPI' } });
+  assert.ok(wm.ok === false && /accounts/.test(wm.error), 'a member cannot mark paid: ' + JSON.stringify(wm));
+  assert.strictEqual((await k.send({ type: 'webCall', kind: 'submitClaim', userId: 'AVIP005', body: {} })).ok, false);
   const es = await k.send({ type: 'settings', op: 'get', userId: 'AVIP005' });
   assert.ok(es.ok && es.settings.fuelRate > 0 && es.settings.approvalLimit > 0, 'expense settings: ' + JSON.stringify(es));
   const es2 = await k.send({ type: 'settings', op: 'set', userId: 'AVIP005', values: { fuelRate: 9 } });

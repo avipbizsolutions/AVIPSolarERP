@@ -61,7 +61,9 @@ async function overview(per) {
   return { status, cats, members, noBill: noBill.n, undated: undated.n };
 }
 
-const CLAIM_COLS = 'claim_id, date, member, emp_id, team, category, description, site, district, km, amount, pay_mode, paid_by, status, approved_by, approved_on, reimbursed_on, reimbursed_via, pay_ref, remarks, bike, via, gps_km, has_bill';
+const CLAIM_COLS = `claim_id, date, member, emp_id, team, category, description, site, district, km, amount, pay_mode, paid_by, status, approved_by, approved_on, reimbursed_on, reimbursed_via, pay_ref, remarks, bike, via, gps_km, has_bill,
+  submitted_on, CASE WHEN COALESCE(NULLIF(status,''),'Pending') = 'Pending' AND submitted_on IS NOT NULL THEN GREATEST(0, TIMESTAMPDIFF(DAY, submitted_on, CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+05:30'))) END wait_days,
+  CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(raw, '$."Bill Read (₹)"')), '') AS DECIMAL(12,2)) bill_read`;
 async function claims(per, f) {
   const where = ['(date BETWEEN ? AND ?' + (per.key === 'all' ? ' OR date IS NULL)' : ')')], args = [per.from, per.to];
   if (f.member) { where.push('member = ?'); args.push(f.member); }

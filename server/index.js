@@ -155,7 +155,7 @@ http.createServer(async (req, res) => {
       return go(res, '/sales/receipts?removed=' + encodeURIComponent(no));
     }
     // the pages below that save something take a POST (each checks its own form token); everything else is read-only
-    const POSTS = ['/settings', '/sales/leads/new', '/sales/leads/assign', '/sales/leads/delete', '/sales/invoices/new', '/sales/invoices/cancel', '/expense/claims/review'];
+    const POSTS = ['/settings', '/expense/claims/approve', '/expense/claims/paid', '/expense/advances/decide', '/expense/advances/pay', '/sales/leads/new', '/sales/leads/assign', '/sales/leads/delete', '/sales/invoices/new', '/sales/invoices/cancel', '/expense/claims/review'];
     if (req.method !== 'GET' && !(req.method === 'POST' && (p.startsWith('/users/') || POSTS.includes(p)))) return send(res, 405, 'This page cannot be saved. Go back and refresh.', 'text/plain');
 
     const limited = user.role === 'Approver'; // managers do not see founders' advances
@@ -531,14 +531,74 @@ http.createServer(async (req, res) => {
 
     if (p === '/expense') return page('/expense', 'Expense', v.overviewPage({ per, ov: await ex.overview(per), bal: hideFounders(await ex.balances()), norm: ex.norm }));
     const approver = ['Approver', 'Admin'].includes(user.role);
+    const accounts = ['Accounts', 'Admin'].includes(user.role);
     if (p === '/expense/claims') return page(p, 'Claims', v.claimsPage({ per, f, rows: await ex.claims(per, f), ch: await ex.claimChoices(), approver: approver && gas.expense.isMaster(),
-      done: clip(q.done, 200), back: clip(q.back, 200) }));
+      accounts: accounts && gas.expense.isMaster(), user, today: ex.today(), done: clip(q.done, 400), back: clip(q.back, 400) }));
+    // several claims at once from the Claims list: an approver approves the ticked ones; accounts marks the ticked ones as paid back.
+    // The office script decides each one by its own rules and says which it left and why.
+    if (p === '/expense/claims/approve' || p === '/expense/claims/paid') {
+      const pay = p.endsWith('/paid');
+      if (req.method !== 'POST') return go(res, '/expense/claims');
+      if (pay ? !accounts : !approver) return send(res, 403, pay ? 'Only accounts can mark claims as paid.' : 'Only approvers can approve claims.', 'text/plain');
+      let fp;
+      try { fp = new URLSearchParams(await raw(req, 200000)); } catch (_) { return send(res, 413, 'Too many claims ticked. Go back and tick fewer.', 'text/plain'); }
+      const g = (k) => clip(fp.get(k) || '', 200);
+      const backTo = '/expense/claims?' + new URLSearchParams(pay ? { p: 'all', status: 'Approved', paidBy: 'Self' } : { p: 'all', status: 'Pending' }).toString();
+      const back = (msg, bad) => go(res, backTo + '&' + (bad ? 'back=' : 'done=') + encodeURIComponent(String(msg).slice(0, 380)));
+      if (!sameSite(req) || !g('csrf') || g('csrf') !== user.csrf) return back('This page was open from an earlier login. Nothing was changed. Try again.', true);
+      const ids = [...new Set(fp.getAll('id').map((x) => clip(x, 90)).filter(Boolean))].slice(0, 300);
+      if (!ids.length) return back('Tick the claims first.', true);
+      if (!gas.expense.isMaster()) return back('Not available right now. Use the Expense app.', true);
+      const via = g('via'), ref = clip(g('ref'), 60), on = /^\d{4}-\d{2}-\d{2}$/.test(g('on')) && g('on') <= ex.today() ? g('on') : '';
+      if (pay && !['Cash', 'UPI', 'Bank Transfer'].includes(via)) return back('Choose how it was paid: Cash, UPI or Bank Transfer.', true);
+      const r = await gas.expense.admin({ type: 'webCall', kind: pay ? 'markPaid' : 'decide', userId: user.id,
+        body: pay ? Object.assign({ claimIds: ids, via, ref }, on ? { date: on } : {}) : { claimIds: ids, approve: true } });
+      if (!r.ok) return back(r.error || 'Could not save. Try again in a minute.', true);
+      const o = r.result || {}, skipped = o.skipped || [];
+      const left = new Set(skipped.map((x) => String(x).split(':')[0])), okIds = ids.filter((x) => !left.has(x));
+      if (okIds.length) { try { await db.pool.query(pay ? `UPDATE ${db.T('exp_claims')} SET status = 'Reimbursed', reimbursed_on = ?, reimbursed_via = ?, pay_ref = ? WHERE claim_id IN (?)` : `UPDATE ${db.T('exp_claims')} SET status = 'Approved', approved_by = ? WHERE claim_id IN (?)`,
+        pay ? [on || ex.today(), via, ref, okIds] : [user.name, okIds]); } catch (_) {} }
+      console.log(new Date().toISOString(), pay ? 'claims paid' : 'claims approved', okIds.join(','), 'by', user.name);
+      const n = Number(o.done) || 0;
+      return back(`${n} claim${n === 1 ? '' : 's'} ${pay ? 'marked as paid' + (o.total ? ' · ₹' + Number(o.total).toLocaleString('en-IN') + ' by ' + via : '') : 'approved'}` + (skipped.length ? ` · ${skipped.length} left: ${skipped.slice(0, 3).join('; ')}` : ''), !n);
+    }
+    // advance requests: an approver approves or rejects; accounts pays an approved one (it then becomes an advance)
+    if (p === '/expense/advances/decide' || p === '/expense/advances/pay') {
+      const pay = p.endsWith('/pay');
+      if (req.method !== 'POST') return go(res, '/expense/advances');
+      if (pay ? !accounts : !approver) return send(res, 403, pay ? 'Only accounts can pay advances.' : 'Only approvers can approve advances.', 'text/plain');
+      const fm = await form(req);
+      const back = (msg, bad) => go(res, '/expense/advances?' + (bad ? 'back=' : 'done=') + encodeURIComponent(String(msg).slice(0, 380)));
+      if (!sameSite(req) || !fm.csrf || fm.csrf !== user.csrf) return back('This page was open from an earlier login. Nothing was changed. Try again.', true);
+      const id = clip(fm.id, 60), note = clip(fm.note, 200), via = clip(fm.via, 20), ref = clip(fm.ref, 60);
+      if (!id) return back('Choose a request.', true);
+      if (!gas.expense.isMaster()) return back('Not available right now. Use the Expense app.', true);
+      let r;
+      if (pay) {
+        if (!['Cash', 'UPI', 'Bank Transfer'].includes(via)) return back('Choose how it was paid: Cash, UPI or Bank Transfer.', true);
+        r = await gas.expense.admin({ type: 'webCall', kind: 'payAdvance', userId: user.id, body: { requestId: id, via, ref } });
+        if (!r.ok) return back(r.error || 'Could not save.', true);
+        console.log(new Date().toISOString(), 'advance paid', id, 'by', user.name);
+        return back(r.result && r.result.duplicate ? 'That advance was already paid.' : `Advance paid by ${via}. It is now in the person's advance balance.`);
+      }
+      const approve = fm.action === 'approve';
+      if (!approve && fm.action !== 'reject') return back('Choose Approve or Reject.', true);
+      if (!approve && note.length < 3) return back('Write why the advance is rejected, then press Reject.', true);
+      r = await gas.expense.admin({ type: 'webCall', kind: 'decideAdvance', userId: user.id, body: { requestIds: [id], approve, note } });
+      if (!r.ok) return back(r.error || 'Could not save.', true);
+      const o = r.result || {};
+      if (o.done !== 1) return back('Nothing was changed: ' + ((o.skipped || []).join('; ') || 'the request could not be decided') + '.', true);
+      console.log(new Date().toISOString(), 'advance', approve ? 'approved' : 'rejected', id, 'by', user.name);
+      return back(approve ? 'Advance approved. Accounts can now pay it.' : 'Advance rejected.');
+    }
     // an approver opens one claim and approves it, rejects it, or sends it back to the person for correction
     if (p === '/expense/claims/review') {
       if (!approver) return send(res, 403, 'Only approvers can decide claims.', 'text/plain');
       const fm = req.method === 'POST' ? await form(req) : null;
       const id = clip((fm ? fm.claim : q.claim) || '', 90);
-      const [[row]] = await db.pool.query(`SELECT claim_id, date, member, team, category, description, site, district, km, amount, pay_mode, paid_by, status, approved_by, remarks, bike, via, gps_km, raw FROM ${db.T('exp_claims')} WHERE claim_id = ?`, [id]);
+      const [[row]] = await db.pool.query(`SELECT claim_id, date, member, team, category, description, site, district, km, amount, pay_mode, paid_by, status, approved_by, remarks, bike, via, gps_km, raw,
+        CASE WHEN submitted_on IS NOT NULL THEN GREATEST(0, TIMESTAMPDIFF(DAY, submitted_on, CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+05:30'))) END wait_days,
+        CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(raw, '$."Bill Read (₹)"')), '') AS DECIMAL(12,2)) bill_read FROM ${db.T('exp_claims')} WHERE claim_id = ?`, [id]);
       if (!row) return send(res, 404, 'No such claim.', 'text/plain');
       const raw = typeof row.raw === 'string' ? JSON.parse(row.raw) : row.raw || {};
       const pics = [];
@@ -577,7 +637,13 @@ http.createServer(async (req, res) => {
         const founders = new Set(bal.filter((r) => r.hidden).map((r) => ex.norm(r.name)));
         adv.given = adv.given.filter((a) => !founders.has(ex.norm(a.member))); adv.reqs = adv.reqs.filter((a) => !founders.has(ex.norm(a.member)));
       }
-      return page(p, 'Advances', v.advancesPage({ bal: bal.filter((r) => !r.hidden), adv, limited }));
+      // what this person can act on now, straight from the office rules (who may decide which request)
+      let todo = null;
+      if ((approver || accounts) && gas.expense.isMaster()) {
+        const t = await gas.expense.admin({ type: 'webCall', kind: 'advanceRequests', userId: user.id, body: { team: true } });
+        if (t.ok) todo = ((t.result && t.result.requests) || []).filter((x) => (approver && x.status === 'Pending') || (accounts && x.status === 'Approved'));
+      }
+      return page(p, 'Advances', v.advancesPage({ bal: bal.filter((r) => !r.hidden), adv, limited, todo, approver, accounts, user, done: clip(q.done, 400), back: clip(q.back, 400) }));
     }
     return send(res, 404, 'Not found', 'text/plain');
   } catch (e) {

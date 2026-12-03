@@ -216,6 +216,18 @@ async function handle(m) {
     try { await save(); } catch (e) { console.error('save failed:', e.message); try { await loadAll(); } catch (_) { ctx = null; } return { ok: false, error: 'Could not save. Try again in a minute.' }; }
     return { ok: true, wrote: true, receipt: gone };
   }
+  if (m.type === 'webCall' && !SALES && !AUTH) {
+    // the dashboard does what the app does (approve several claims, mark claims paid, advance requests) through the office script's
+    // own functions and rules, for the logged-in person looked up in the login service. The script allows only its listed kinds.
+    let out;
+    try {
+      const p = ctx.authUsers_('expense').find((x) => String(x.id) === String(m.userId));
+      if (!p) throw new Error('You do not have a role in the Expense app.');
+      out = ctx.webCall_(p, String(m.kind || ''), m.body || {});
+    } catch (e) { journal.length = 0; if (changed()) { try { await loadAll(); } catch (_) { ctx = null; } } return { ok: false, error: String((e && e.message) || e) }; }
+    if (changed()) { try { await save(); } catch (e) { console.error('save failed:', e.message); try { await loadAll(); } catch (_) { ctx = null; } return { ok: false, error: 'Could not save. Try again in a minute.' }; } return { ok: true, wrote: true, result: out }; }
+    return { ok: true, result: out };
+  }
   if (m.type === 'claim' && !SALES && !AUTH) {
     // an approver decides a claim on the dashboard: the office script's own rule does it, exactly as from the app
     // (who may decide which claim, a reason for a rejection, what to correct when it is sent back)

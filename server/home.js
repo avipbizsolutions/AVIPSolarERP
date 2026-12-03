@@ -15,6 +15,10 @@ async function data(user, gas, inv) {
     const [[appr]] = await pool.query(`SELECT COALESCE(SUM(amount),0) amt FROM ${T('exp_claims')} WHERE status = 'Approved'`);
     const [[month]] = await pool.query(`SELECT COALESCE(SUM(amount),0) amt FROM ${T('exp_claims')} WHERE date BETWEEN ? AND ? AND status <> 'Rejected'`, [per.from, per.to]);
     const [[fix]] = await pool.query(`SELECT COUNT(*) c, COALESCE(SUM(amount),0) amt FROM ${T('exp_claims')} WHERE status = 'Correction'`);
+    // claims left waiting: two days is late, a week is for the founders
+    const [[lateC]] = await pool.query(`SELECT COALESCE(SUM(submitted_on <= ? - INTERVAL 2 DAY),0) d2, COALESCE(SUM(submitted_on <= ? - INTERVAL 7 DAY),0) d7 FROM ${T('exp_claims')} WHERE (status = 'Pending' OR status = '' OR status IS NULL) AND submitted_on IS NOT NULL`, [nowIst(), nowIst()]);
+    if (n(lateC.d7)) out.needs.push({ n: n(lateC.d7), what: `Expense claim${n(lateC.d7) === 1 ? ' has' : 's have'} waited a week or more`, sub: 'Not approved, rejected or sent back yet', act: 'Review claims', href: '/expense/claims?p=all&status=Pending' });
+    else if (n(lateC.d2)) out.needs.push({ n: n(lateC.d2), what: `Expense claim${n(lateC.d2) === 1 ? ' has' : 's have'} waited 2 days or more`, sub: 'Not approved, rejected or sent back yet', act: 'Review claims', href: '/expense/claims?p=all&status=Pending' });
     if (n(pend.c)) out.needs.push({ n: n(pend.c), what: `Expense claim${n(pend.c) === 1 ? '' : 's'} waiting for approval`, sub: `${money(pend.amt)} from ${n(pend.who)} ${n(pend.who) === 1 ? 'person' : 'people'}`, act: 'Review claims', href: '/expense/claims?p=all&status=Pending' });
     out.boxes.push({ title: 'Expense', period: 'This month', stats: [[money(month.amt), 'Claimed'], [money(pend.amt), 'Waiting for approval'], [money(appr.amt), 'Approved, to settle']].concat(n(fix.c) ? [[String(n(fix.c)), 'Sent back for correction']] : []),
       links: [['/expense', 'Overview'], ['/expense/claims', 'Claims'], ['/expense/advances', 'Advances']] });
@@ -55,5 +59,8 @@ async function data(user, gas, inv) {
   return out;
 }
 const money = (v) => '₹' + Math.round(n(v)).toLocaleString('en-IN');
+
+// India time as 'YYYY-MM-DD HH:MM:SS' (the claim times are kept in India time)
+function nowIst() { return new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 19).replace('T', ' '); }
 
 module.exports = { data };
