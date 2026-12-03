@@ -176,6 +176,13 @@ http.createServer(async (req, res) => {
       return send(res, 200, fs.readFileSync(gas.photos.file(id)), /^image\/(jpeg|png|webp)$/.test(mime) ? mime : 'application/octet-stream', { 'Cache-Control': 'private, max-age=3600' });
     }
     // founders: every person, the apps they may use, what their phone last reported; and the changes a founder makes to access
+    // the logged-in person as the Sales office script knows them (older logins did not keep the mobile number)
+    const salesUser = async () => {
+      let mobile = user.mobile || '';
+      if (!mobile) { try { const r = await gas.sales.admin({ type: 'roster', app: 'sales' }); mobile = String(((r.people || []).find((x) => x.id === user.id) || {}).mobile || '').replace(/\D/g, '').slice(-10); } catch (_) {} }
+      return { name: user.name, mobile, role: user.salesRole, roles: { sales: user.salesRole, expense: user.role } };
+    };
+
     // the office settings of the apps, for founders: one page, a form for each app
     if (p === '/settings') {
       if (!user.admin) return send(res, 403, 'Only founders can open the settings.', 'text/plain');
@@ -299,13 +306,6 @@ http.createServer(async (req, res) => {
       return send(res, 200, fs.readFileSync(gas.files.at(id)), ok ? mime : 'application/octet-stream',
         { 'Cache-Control': 'private, max-age=3600', 'Content-Disposition': `${ok ? 'inline' : 'attachment'}; filename="${String(m.name || 'file').replace(/[^-\w. ]/g, '_')}"`, 'Content-Security-Policy': "default-src 'none'; sandbox" });
     }
-
-    // the logged-in person as the Sales office script knows them (older logins did not keep the mobile number)
-    const salesUser = async () => {
-      let mobile = user.mobile || '';
-      if (!mobile) { try { const r = await gas.sales.admin({ type: 'roster', app: 'sales' }); mobile = String(((r.people || []).find((x) => x.id === user.id) || {}).mobile || '').replace(/\D/g, '').slice(-10); } catch (_) {} }
-      return { name: user.name, mobile, role: user.salesRole, roles: { sales: user.salesRole, expense: user.role } };
-    };
 
     // leads given to a person from the Leads page: the ticked ones, or every lead the filters show. Founders and managers.
     if (p === '/sales/leads/assign') {
