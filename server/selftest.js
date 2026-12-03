@@ -66,6 +66,8 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
   let k = mk();
   const ask = async (kind, body) => { const r = await k.send({ type: 'post', body: JSON.stringify(Object.assign({ key: KEY, kind, token: 't', v: 999999 }, body)) }); return Object.assign(JSON.parse(r.text), { _wrote: r.wrote }); };
   assert.strictEqual((await k.send({ type: 'load' })).sheets, dump.sheets.length, 'sheets loaded');
+  // (the app's first call lets the script add any column it has learnt since the test copy was made, before anything is compared)
+  const b0 = await ask('bootstrap', {}); assert.ok(b0.ok, 'bootstrap: ' + b0.error);
   const e1 = await k.send({ type: 'export' });
   const h = await ask('home', {}); assert.ok(h.ok, 'home: ' + h.error);
   const day = ex.today(), jpg = Buffer.from('a small test photo').toString('base64');
@@ -77,7 +79,9 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
   assert.strictEqual(fs.readdirSync(photoDir).filter((f) => f.endsWith('.json')).length, 1, 'photo on disk');
   // a fresh worker sees what was saved
   await k.w.terminate(); k = mk(); await k.send({ type: 'load' });
-  assert.deepStrictEqual((await k.send({ type: 'export' })).claims, e2.claims, 'saved and loaded again');
+  // (a column the script has just added leaves older rows one cell shorter until they are loaded again: empty cells at a row's end do not count)
+  const trimEnd = (x) => JSON.parse(JSON.stringify(x), (key, val) => { if (Array.isArray(val) && val.every((c) => !Array.isArray(c) && (c === null || typeof c !== 'object'))) { const r = val.slice(); while (r.length && (r[r.length - 1] === '' || r[r.length - 1] === null)) r.pop(); return r; } return val; });
+  assert.deepStrictEqual(trimEnd((await k.send({ type: 'export' })).claims), trimEnd(e2.claims), 'saved and loaded again');
   // the dashboard's approval goes through the office script's own rule: a member may not decide; an unknown person neither
   const wc = await k.send({ type: 'claim', op: 'check', userId: 'AVIP005', claimId: 'CLM-SELFTEST-1' });
   assert.ok(wc.ok && wc.check.found && wc.check.status === 'Pending' && wc.check.can === false && /approvers/.test(wc.check.why), 'claim check: ' + JSON.stringify(wc));
