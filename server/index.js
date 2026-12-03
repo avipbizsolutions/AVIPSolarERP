@@ -94,7 +94,7 @@ http.createServer(async (req, res) => {
       let body;
       try { body = await raw(req, 40 * 1024 * 1024); } catch (_) { return send(res, 413, JSON.stringify({ ok: false, error: 'Too large to send.' }), 'application/json'); }
       if (devices.isReport(body)) return send(res, 200, JSON.stringify(await devices.report('sales', body, gas.sales)), 'application/json');
-      return send(res, 200, await gas.sales.post(body), 'application/json');
+      { const reply = await gas.sales.post(body); push.afterPost('sales', body, reply); return send(res, 200, reply, 'application/json'); }
     }
 
     // the login service: asked by the office scripts on this server, and by the ones still on Google (through the Team Directory script)
@@ -346,6 +346,7 @@ http.createServer(async (req, res) => {
       }
       if (!ids.length) return back('Tick at least one lead first.', true);
       const r = await gas.sales.admin({ type: 'lead', op: 'assign', user: await salesUser(), to, ids: ids.slice(0, 500) });
+      push.notify('sales'); // the phones look for leads newly given to their person
       if (!r.ok) return back(r.error || 'Could not assign.', true);
       // the list shows it at once (the full copy of the leads follows a moment later)
       if (r.done) { try { await db.pool.query(`UPDATE ${db.T('sales_leads')} SET executive = ? WHERE lead_id IN (?)`, [r.to, ids.slice(0, 500)]); } catch (_) {} }
@@ -418,6 +419,7 @@ http.createServer(async (req, res) => {
       const r = await lead('make', { lead: { id, createdAt: now, name, mobile, area, bill: String(f.bill || '').replace(/[^\d]/g, '').slice(0, 8), source: f.source, finance: PAYMENTS.includes(f.finance) ? f.finance : 'Unknown',
         notes: clip(f.notes, 500), stage: 'New', exec: to ? to.name : '', execMobile: to ? to.mobile : '', nextAt, nextNote: nextAt ? 'Call the customer' : '', history } });
       if (!r.ok) return show({ f, error: r.error || 'Could not save the lead.' }, 409);
+      push.notify('sales');
       return go(res, f.then === 'more' ? '/sales/leads/new?saved=' + encodeURIComponent(name) : '/sales/leads?added=' + encodeURIComponent(name));
     }
 

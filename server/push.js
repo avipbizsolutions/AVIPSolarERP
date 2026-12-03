@@ -78,10 +78,13 @@ function notify(app) {
 }
 
 // what an app sends that other people should hear about
-const CHANGES = /"kind"\s*:\s*"(submitClaim|deleteClaim|decide|markPaid|requestAdvance|decideAdvance|payAdvance|addAdvance)"/;
+const CHANGES = {
+  expense: /"kind"\s*:\s*"(submitClaim|deleteClaim|decide|markPaid|requestAdvance|decideAdvance|payAdvance|addAdvance)"/,
+  sales: /"kind"\s*:\s*"leadSave"/, // a lead added or given to someone
+};
 /** After a phone's message to the office: if it changed something for others, their phones are told to look. */
 function afterPost(app, body, reply) {
-  try { if (CHANGES.test(body.length > 4000 ? body.slice(0, 2000) + body.slice(-2000) : body) && /"ok"\s*:\s*true/.test(String(reply).slice(0, 4000) + String(reply).slice(-200))) notify(app); } catch (_) {}
+  try { if (CHANGES[app] && CHANGES[app].test(body.length > 4000 ? body.slice(0, 2000) + body.slice(-2000) : body) && /"ok"\s*:\s*true/.test(String(reply).slice(0, 4000) + String(reply).slice(-200))) notify(app); } catch (_) {}
 }
 
 function status() { loadAccount(); return state.configured ? 'on' + (state.lastSent ? ' · last ' + state.lastSent : '') + (state.lastError ? ' · error: ' + state.lastError : '') : 'off (no key)'; }
