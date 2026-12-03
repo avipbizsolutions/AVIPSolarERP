@@ -31,6 +31,9 @@ const DEFAULTS = {
   "loan_rate_upto_slab": "6",
   "loan_rate_above_slab": "8.25",
   "loan_max_years": "10",
+  "loan_margin_upto_3kw": "10",
+  "loan_margin_above_3kw": "20",
+  "loan_round_to": "1000",
   "units_per_kw_per_day": "4",
   "savings_years": "30",
   "tariff_per_unit": "7",
@@ -75,6 +78,9 @@ const GROUPS = [
   ['Solar loan', 'Used for the EMI shown in quotations.', [
     ['loan_rate_slab', 'Loan amount where the interest rate changes (₹)', 'int', '', 0, 5000000], ['loan_rate_upto_slab', 'Interest up to that amount (% a year)', 'num', '', 0, 30],
     ['loan_rate_above_slab', 'Interest above that amount (% a year)', 'num', '', 0, 30], ['loan_max_years', 'Longest loan (years)', 'int', '', 1, 20],
+    ['loan_margin_upto_3kw', 'Customer\'s own share (margin) for systems up to 3 kW (%)', 'num', 'The bank lends the project cost less this share.', 0, 90],
+    ['loan_margin_above_3kw', 'Customer\'s own share (margin) for systems above 3 kW (%)', 'num', '', 0, 90],
+    ['loan_round_to', 'Loan amount is rounded down to the nearest (₹)', 'int', 'e.g. 1000: a loan of ₹2,00,700 becomes ₹2,00,000.', 1, 100000],
   ]],
   ['Savings estimate', 'Used for the savings shown in quotations.', [
     ['units_per_kw_per_day', 'Units made per kW per day', 'num', '', 1, 8], ['tariff_per_unit', 'Electricity price per unit (₹)', 'num', '', 1, 30], ['savings_years', 'Years counted for lifetime savings', 'int', '', 1, 40],
