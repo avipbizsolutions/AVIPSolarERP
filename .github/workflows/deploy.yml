@@ -33,6 +33,7 @@ jobs:
       DB_PASSWORD: ${{ secrets.ERP_DB_PASSWORD }}
       EXP_SYNC: ${{ secrets.EXPENSE_SYNC_KEY }}
       SAL_SYNC: ${{ secrets.SALES_SYNC_KEY }}
+      FCM: ${{ secrets.FCM_SERVICE_ACCOUNT }}
       ACTION: ${{ inputs.action || 'deploy' }}
       SITE: erp.avipsolar.in
     steps:
@@ -76,7 +77,9 @@ jobs:
           rsync -az --delete --exclude node_modules --exclude .env -e "$SSH" server/ "$USER_NAME@$HOST:$APP/"
           {
             EXP_SYNC=$(printf '%s' "$EXP_SYNC" | tr -d '[:space:]'); SAL_SYNC=$(printf '%s' "$SAL_SYNC" | tr -d '[:space:]')
-            printf 'export DBP=%q DBN=%q DBU=%q SITE=%q VER=%q EEP=%q EAK=%q ESK=%q ACTION=%q SEP=%q SAK=%q SSK=%q\n' "$DB_PASSWORD" "$DB_NAME" "$DB_USER" "$SITE" "${GITHUB_SHA::7}" "$EXP_EP" "$EXP_AK" "$EXP_SYNC" "$ACTION" "$SAL_EP" "$SAL_AK" "$SAL_SYNC"
+            # the Firebase key for push notifications travels as one line of base64 and becomes a file only the site user can read
+            FCMK=$(printf '%s' "$FCM" | base64 -w0)
+            printf 'export DBP=%q DBN=%q DBU=%q SITE=%q VER=%q EEP=%q EAK=%q ESK=%q ACTION=%q SEP=%q SAK=%q SSK=%q FCMK=%q\n' "$DB_PASSWORD" "$DB_NAME" "$DB_USER" "$SITE" "${GITHUB_SHA::7}" "$EXP_EP" "$EXP_AK" "$EXP_SYNC" "$ACTION" "$SAL_EP" "$SAL_AK" "$SAL_SYNC" "$FCMK"
             cat <<'REMOTE'
           set -e
           export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" >/dev/null 2>&1
@@ -99,6 +102,11 @@ jobs:
           printf 'PORT=%s\nDB_NAME=%s\nDB_USER=%s\nDB_PASSWORD=%s\nAPP_VERSION=%s\nEXPENSE_ENDPOINT=%s\nEXPENSE_APP_KEY=%s\nEXPENSE_SYNC_KEY=%s\nSALES_ENDPOINT=%s\nSALES_APP_KEY=%s\nSALES_SYNC_KEY=%s\n' "$PORT" "$DBN" "$DBU" "$DBP" "$VER" "$EEP" "$EAK" "$ESK" "$SEP" "$SAK" "$SSK" > .env
           [ -n "$ESK" ] && echo "expense sync key: set" || echo "::warning::EXPENSE_SYNC_KEY is not set: the dashboard will open but stay empty."
           mkdir -p "$HOME/erp-data/expense-photos" "$HOME/erp-data/sales-files"
+          if [ -n "$FCMK" ]; then
+            printf '%s' "$FCMK" | base64 -d > "$HOME/erp-data/fcm.json.new" && node -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(!(a.project_id&&a.client_email&&a.private_key)) process.exit(1)' "$HOME/erp-data/fcm.json.new" \
+              && mv "$HOME/erp-data/fcm.json.new" "$HOME/erp-data/fcm.json" && chmod 600 "$HOME/erp-data/fcm.json" && echo "push key: set" \
+              || { rm -f "$HOME/erp-data/fcm.json.new"; echo "::warning::FCM_SERVICE_ACCOUNT is not the service account key file (JSON with project_id, client_email, private_key): push notifications stay off."; }
+          else echo "push key: not set (push notifications off)"; fi
           [ -n "$SSK" ] && echo "sales sync key: set" || echo "::warning::SALES_SYNC_KEY is not set: the Sales pages will open but stay empty."
           node selftest.js
           node rehearse.js || true

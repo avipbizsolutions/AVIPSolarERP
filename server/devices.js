@@ -23,6 +23,12 @@ async function report(app, body, g) {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())
     ON DUPLICATE KEY UPDATE name = VALUES(name), app_version = VALUES(app_version), model = VALUES(model), android = VALUES(android), perms = VALUES(perms), seen_at = VALUES(seen_at)`,
   [app, m, s(d.installId, 80) || 'phone', s(who.user.name, 120), s(d.appVersion, 30), s(d.model, 120), s(d.android, 30), JSON.stringify(perms)]);
+  // where Firebase reaches this phone; one phone, one person: the same phone under an earlier login is forgotten
+  const push = typeof d.push === 'string' && /^[A-Za-z0-9_:\-]{50,500}$/.test(d.push) ? d.push : '';
+  if (push) {
+    await pool.query(`UPDATE ${T('app_devices')} SET push_token = NULL WHERE push_token = ? AND NOT (app = ? AND mobile = ? AND install_id = ?)`, [push, app, m, s(d.installId, 80) || 'phone']);
+    await pool.query(`UPDATE ${T('app_devices')} SET push_token = ? WHERE app = ? AND mobile = ? AND install_id = ?`, [push, app, m, s(d.installId, 80) || 'phone']);
+  }
   return { ok: true };
 }
 

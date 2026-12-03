@@ -16,6 +16,7 @@ const gas = require('./gas');
 const sl = require('./sales');
 const syncSales = require('./sync-sales');
 const devices = require('./devices');
+const push = require('./push');
 const home = require('./home');
 const bridge = require('./gas/bridge');
 
@@ -26,7 +27,7 @@ const connected = () => !!(process.env.EXPENSE_ENDPOINT && process.env.EXPENSE_A
 let ready = false;
 
 async function health() {
-  const out = { ok: true, version: VERSION, upMinutes: Math.round((Date.now() - started) / 60000), database: false, tables: ready, expense: 'not connected' };
+  const out = { ok: true, version: VERSION, upMinutes: Math.round((Date.now() - started) / 60000), database: false, tables: ready, expense: 'not connected', push: push.status() };
   try {
     await db.pool.query('select 1'); out.database = true;
     if (ready && connected()) { const s = await sync.lastSync('expense'); out.expense = s.last ? (s.last.ok ? 'ok ' : 'failed ') + s.last.at : 'waiting'; }
@@ -85,7 +86,7 @@ http.createServer(async (req, res) => {
       let body;
       try { body = await raw(req, 40 * 1024 * 1024); } catch (_) { return send(res, 413, JSON.stringify({ ok: false, error: 'Too large. Send fewer or smaller photos.' }), 'application/json'); }
       if (devices.isReport(body)) return send(res, 200, JSON.stringify(await devices.report('expense', body, gas.expense)), 'application/json');
-      return send(res, 200, await gas.expense.post(body), 'application/json');
+      { const reply = await gas.expense.post(body); push.afterPost('expense', body, reply); return send(res, 200, reply, 'application/json'); }
     }
     // the same for the Sales app (bigger messages: quotation PDFs, voice notes, short videos)
     if (p === '/api/sales') {
@@ -558,7 +559,7 @@ http.createServer(async (req, res) => {
       const left = new Set(skipped.map((x) => String(x).split(':')[0])), okIds = ids.filter((x) => !left.has(x));
       if (okIds.length) { try { await db.pool.query(pay ? `UPDATE ${db.T('exp_claims')} SET status = 'Reimbursed', reimbursed_on = ?, reimbursed_via = ?, pay_ref = ? WHERE claim_id IN (?)` : `UPDATE ${db.T('exp_claims')} SET status = 'Approved', approved_by = ? WHERE claim_id IN (?)`,
         pay ? [on || ex.today(), via, ref, okIds] : [user.name, okIds]); } catch (_) {} }
-      console.log(new Date().toISOString(), pay ? 'claims paid' : 'claims approved', okIds.join(','), 'by', user.name);
+      console.log(new Date().toISOString(), pay ? 'claims paid' : 'claims approved', okIds.join(','), 'by', user.name); push.notify('expense');
       const n = Number(o.done) || 0;
       return back(`${n} claim${n === 1 ? '' : 's'} ${pay ? 'marked as paid' + (o.total ? ' · ₹' + Number(o.total).toLocaleString('en-IN') + ' by ' + via : '') : 'approved'}` + (skipped.length ? ` · ${skipped.length} left: ${skipped.slice(0, 3).join('; ')}` : ''), !n);
     }
@@ -578,7 +579,7 @@ http.createServer(async (req, res) => {
         if (!['Cash', 'UPI', 'Bank Transfer'].includes(via)) return back('Choose how it was paid: Cash, UPI or Bank Transfer.', true);
         r = await gas.expense.admin({ type: 'webCall', kind: 'payAdvance', userId: user.id, body: { requestId: id, via, ref } });
         if (!r.ok) return back(r.error || 'Could not save.', true);
-        console.log(new Date().toISOString(), 'advance paid', id, 'by', user.name);
+        console.log(new Date().toISOString(), 'advance paid', id, 'by', user.name); push.notify('expense');
         return back(r.result && r.result.duplicate ? 'That advance was already paid.' : `Advance paid by ${via}. It is now in the person's advance balance.`);
       }
       const approve = fm.action === 'approve';
@@ -588,7 +589,7 @@ http.createServer(async (req, res) => {
       if (!r.ok) return back(r.error || 'Could not save.', true);
       const o = r.result || {};
       if (o.done !== 1) return back('Nothing was changed: ' + ((o.skipped || []).join('; ') || 'the request could not be decided') + '.', true);
-      console.log(new Date().toISOString(), 'advance', approve ? 'approved' : 'rejected', id, 'by', user.name);
+      console.log(new Date().toISOString(), 'advance', approve ? 'approved' : 'rejected', id, 'by', user.name); push.notify('expense');
       return back(approve ? 'Advance approved. Accounts can now pay it.' : 'Advance rejected.');
     }
     // an approver opens one claim and approves it, rejects it, or sends it back to the person for correction
@@ -623,6 +624,7 @@ http.createServer(async (req, res) => {
       if (!r.ok) return show({ note, error: r.error || 'Could not save. Try again in a minute.' }, 409);
       if (!r.result || r.result.done !== 1) return show({ note, error: 'Nothing was changed: ' + (((r.result && r.result.skipped) || []).join('; ') || 'the claim could not be decided') + '.' }, 409);
       // the list is rebuilt from the live data a moment later; until then this row shows the answer already
+      push.notify('expense');
       const st = action === 'approve' ? 'Approved' : action === 'correct' ? 'Correction' : 'Rejected';
       try { await db.pool.query(`UPDATE ${db.T('exp_claims')} SET status = ?, approved_by = ?${action === 'approve' ? '' : ', remarks = ?'} WHERE claim_id = ?`, action === 'approve' ? [st, user.name, id] : [st, user.name, note, id]); } catch (_) {}
       const what = `${row.member} · ₹${Number(row.amount).toLocaleString('en-IN')} · ${row.category}`;
