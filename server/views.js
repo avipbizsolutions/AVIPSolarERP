@@ -452,6 +452,9 @@ ${fl('', 'All', count.all)}${fl('attention', 'Needs attention', count.attention)
 <div style="background:#fff;border:1px solid var(--line);border-radius:14px;overflow-x:auto"><div style="min-width:1040px">
 <div class="uhead">${Object.keys(SORTS).map(th).join('')}<div></div></div>
 ${rows || '<div class="mut" style="padding:16px;border-top:1px solid var(--line)">Nobody matches.</div>'}</div></div>
+${d.editable && d.moved && t && t !== '-' && count.all && teams.length > 1 ? `<form method="post" action="/users/team-move" class="box" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0"><input type="hidden" name="csrf" value="${esc(d.csrf)}"><input type="hidden" name="from" value="${esc(t)}">
+<label for="tm_all" style="font-weight:600">Merge this team: move all ${inTeam.length} of ${esc(t)} to</label><select id="tm_all" name="to" style="min-width:200px"><option value="">Choose a team</option>${teams.filter((x) => x.toLowerCase() !== t.toLowerCase()).map((x) => `<option>${esc(x)}</option>`).join('')}</select>
+<button class="pbtn o" style="font:inherit;font-weight:600">Move everyone</button><span class="mut" style="font-size:13px">The team ${esc(t)} then no longer exists. App roles are not changed.</span></form>` : ''}
 <p class="sub">Click a column heading to sort by it; click again for the opposite order. Click a line to see the phone details for each app. "Old app version" compares with the newest version any phone has reported. ${d.moved ? 'People, roles and PINs are kept on this server; the Team Directory sheet is only a copy.' : ''}</p>`;
 }
 

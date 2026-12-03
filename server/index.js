@@ -244,6 +244,15 @@ http.createServer(async (req, res) => {
             const r = await access('editUser', { id, name: clip(f.name, 80), mobile: clip(f.mobile, 20), designation: clip(f.designation, 60), team: teamIn(f) });
             return back(id, (r.changed || []).join('; ') || 'Nothing changed');
           }
+          if (p === '/users/team-move') { // a whole team joins another: every person of the one is moved, one by one
+            const from = clip(f.from, 40).trim(), to = clip(f.to, 40).trim();
+            if (!from || !to || from.toLowerCase() === to.toLowerCase()) return go(res, '/users?' + new URLSearchParams({ t: from, saved: 'Not saved: choose the team to move them to.' }).toString());
+            const dir0 = await access('directory');
+            const who = (dir0.people || []).filter((x) => String(x.team || '').trim().toLowerCase() === from.toLowerCase());
+            let n = 0; const failed = [];
+            for (const x of who) { try { await access('editUser', { id: x.id, team: to }); n++; } catch (e) { failed.push(x.name + ': ' + String(e.message || e).slice(0, 60)); } }
+            return go(res, '/users?' + new URLSearchParams({ t: to, saved: `${n} ${n === 1 ? 'person' : 'people'} moved from ${from} to ${to}` + (failed.length ? ` · not moved: ${failed.join('; ')}`.slice(0, 200) : '') }).toString());
+          }
           if (p === '/users/team') { // from the list: only the team changes
             const r = await access('editUser', { id, team: clip(f.team, 40).trim() });
             return go(res, '/users?' + new URLSearchParams(Object.assign(clip(f.back_t, 40) ? { t: clip(f.back_t, 40) } : {}, { saved: String((r.changed || []).join('; ') || 'Nothing changed').slice(0, 300) })).toString());
@@ -259,7 +268,7 @@ http.createServer(async (req, res) => {
         } catch (e) {
           const msg = String(e.message || e);
           if (p === '/users/add') { let dir = null; try { dir = await access('directory'); } catch (_) {} return upage(v.userAddPage({ choices: dir ? dir.choices : {}, teams: teamsOf(dir), user, apps: devices.APPS, error: msg, f }), 409); }
-          if (p === '/users/team') return go(res, '/users?saved=' + encodeURIComponent('Not saved: ' + msg.slice(0, 250)));
+          if (p === '/users/team' || p === '/users/team-move') return go(res, '/users?saved=' + encodeURIComponent('Not saved: ' + msg.slice(0, 250)));
           return go(res, '/users/edit?id=' + encodeURIComponent(id) + '&error=' + encodeURIComponent(msg.slice(0, 300)));
         }
         return go(res, '/users');
