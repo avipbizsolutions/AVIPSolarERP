@@ -47,14 +47,14 @@
     var b = document.getElementById('onlychanged'); if (b) b.textContent = 'Only changed (' + n + ')';
     var w = document.getElementById('onlynorate'); if (w) w.textContent = 'Only without a rate (' + S.items.filter(function (i) { return String(i.rate || '') === ''; }).length + ')';
   }
-  function setRow(tr, it) {
+  function setRow(tr, it, force) {
     var c = changedFields(it);
     tr.className = c === null ? 'new' : c.length ? 'chg' : '';
     tr.querySelector('.mark').textContent = c === null ? 'New' : '';
     tr.querySelector('.calc').textContent = worksOut(it);
     tr.querySelectorAll('input[data-f]').forEach(function (i) {
       var f = i.getAttribute('data-f');
-      if (document.activeElement !== i) i.value = it[f] == null ? '' : it[f];
+      if (force || document.activeElement !== i) i.value = it[f] == null ? '' : it[f];
       var o = S.pub[it.pid];
       i.title = o && c && c.indexOf(f) >= 0 ? 'Partners see now: ' + (String(o[f] || '') === '' ? '(empty)' : o[f]) : '';
       i.classList.toggle('cellchg', !!(c && c.indexOf(f) >= 0));
@@ -95,7 +95,7 @@
     var f = e.target.getAttribute('data-f'), list = colInputs(f), at = list.indexOf(e.target), ops = [], pids = [];
     lines.slice(0, 300).forEach(function (ln, k) { var inp = list[at + k]; if (!inp) return; var pid = inp.closest('tr').getAttribute('data-pid'); ops.push({ op: 'set', pid: pid, field: f, value: ln.split('\t')[0] }); pids.push(pid); });
     post(ops).then(function (j) {
-      (j.results || []).forEach(function (r, k) { if (r && r.item) { var it = find(pids[k]); if (it) { S.undo.push({ pid: it.pid, field: f, value: it[f] }); Object.assign(it, r.item); var tr = document.querySelector('tr[data-pid="' + CSS.escape(it.pid) + '"]'); if (tr) setRow(tr, it); } } });
+      (j.results || []).forEach(function (r, k) { if (r && r.item) { var it = find(pids[k]); if (it) { S.undo.push({ pid: it.pid, field: f, value: it[f] }); Object.assign(it, r.item); var tr = document.querySelector('tr[data-pid="' + CSS.escape(it.pid) + '"]'); if (tr) setRow(tr, it, true); } } });
       paintBar();
     });
   }
