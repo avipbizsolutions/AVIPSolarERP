@@ -41,11 +41,12 @@ function layout(o) {
   const u = o.user, tab = String(o.tab || '');
   // five places; what is inside Sales and Expense is on a second line
   const main = [['home', '/', 'Home', true], ['sales', u.backend ? '/sales/leads' : '/sales', 'Sales', u.sales], ['expense', '/expense', 'Expense', u.expense],
-    ['invoices', '/sales/invoices', 'Tax invoices', u.sales], ['users', '/users', 'Users', u.admin], ['settings', '/settings', 'Settings', u.admin]].filter((x) => x[3]);
-  const at = tab === '/' ? 'home' : tab.startsWith('/sales/invoices') ? 'invoices' : tab.startsWith('/sales') ? 'sales' : tab.startsWith('/users') ? 'users' : tab.startsWith('/settings') ? 'settings' : 'expense';
+    ['invoices', '/sales/invoices', 'Tax invoices', u.sales], ['prices', '/prices', 'Prices', u.admin], ['users', '/users', 'Users', u.admin], ['settings', '/settings', 'Settings', u.admin]].filter((x) => x[3]);
+  const at = tab === '/' ? 'home' : tab.startsWith('/sales/invoices') ? 'invoices' : tab.startsWith('/sales') ? 'sales' : tab.startsWith('/users') ? 'users' : tab.startsWith('/settings') ? 'settings' : tab.startsWith('/prices') ? 'prices' : 'expense';
   const sub = at === 'sales' ? [].concat(u.backend ? [] : [['/sales', 'Overview']], [['/sales/leads', 'Leads'], ['/sales/visits', 'Site visits']], u.admin ? [['/sales/receipts', 'Cash receipts']] : [])
-    : at === 'expense' ? [['/expense', 'Overview'], ['/expense/claims', 'Claims'], ['/expense/advances', 'Advances']] : [];
-  const subOn = (h) => (h === '/sales' || h === '/expense' ? tab === h : tab.startsWith(h));
+    : at === 'expense' ? [['/expense', 'Overview'], ['/expense/claims', 'Claims'], ['/expense/advances', 'Advances']]
+      : at === 'prices' ? [['/prices', 'B2B Price Offer'], ['/prices/hsn', 'HSN codes'], ['/prices/history', 'Change history'], ['/prices/offer', 'Printable price list']] : [];
+  const subOn = (h) => (h === '/sales' || h === '/expense' || h === '/prices' ? tab === h : tab.startsWith(h));
   const s = o.sync || {}, src = o.sales ? 'visit log sheet' : 'Expense sheet';
   let note = '';
   if (o.quiet) note = '';
@@ -131,6 +132,114 @@ ${act ? `<form method="post" action="/expense/claims/approve"><input type="hidde
 ${d.rows.map((r) => `<tr>${act ? `<td>${canApprove(r) || canPay(r) ? `<input type="checkbox" name="id" value="${esc(r.claim_id)}" aria-label="Tick ${esc(r.member)} ${esc(String(r.amount))}" style="width:18px;height:18px">` : ''}</td>` : ''}<td style="white-space:nowrap">${esc(dmy(r.date))}</td><td>${esc(r.member)}</td><td>${esc(r.category)}${r.bike ? '<br><span class="mut">' + esc(r.bike) + '</span>' : ''}</td><td>${esc(r.description)}${r.remarks ? (r.status === 'Correction' ? '<br><span style="color:#b45309">To correct: ' + esc(r.remarks) + '</span>' : r.status === 'Rejected' ? '<br><span class="late">Rejected: ' + esc(r.remarks) + '</span>' : '<br><span class="mut">' + esc(r.remarks) + '</span>') : ''}</td><td>${esc(r.site)}${r.district ? '<br><span class="mut">' + esc(r.district) + '</span>' : ''}</td>
 <td class="n">${r.km === null ? '' : r.km}${r.gps_km !== null ? '<br><span class="mut">GPS ' + r.gps_km + '</span>' : ''}</td><td class="n">${inr(r.amount)}${Number(r.bill_read) > 0 ? `<br><span class="late" style="font-size:12.5px;white-space:nowrap">Bill seems to say ${inr(r.bill_read)}</span>` : ''}</td><td>${esc(r.paid_by)}</td><td><span class="tag ${esc(st(r))}">${esc(stName(st(r)))}</span>${wait(r)}${r.reimbursed_on ? '<br><span class="mut">' + esc(dmy(r.reimbursed_on)) + (r.reimbursed_via ? ' · ' + esc(r.reimbursed_via) : '') + '</span>' : ''}</td><td>${esc(r.approved_by)}${r.approved_by && r.status === 'Correction' ? '<br><span class="mut">sent back</span>' : ''}</td><td>${r.has_bill ? `<a href="/expense/photo?${qs({ claim: r.claim_id })}" target="_blank" rel="noopener">View</a>` : '<span class="mut">No</span>'}</td>${d.approver ? `<td>${st(r) === 'Pending' ? `<a class="btn" style="white-space:nowrap" href="/expense/claims/review?${qs({ claim: r.claim_id })}">Review</a>` : ''}</td>` : ''}</tr>`).join('') || '<tr><td colspan="13" class="mut">No claims match.</td></tr>'}
 </tbody></table></div>${act ? '</form>' : ''}`;
+}
+
+// ---- B2B Price Offer
+const dmyhm = (x) => { const t = x instanceof Date ? new Date(x.getTime() - x.getTimezoneOffset() * 60000).toISOString() : String(x || ''); return t ? dmy(t.slice(0, 10)) + ' ' + t.slice(11, 16) : ''; };
+const PRICE_CSS = `<style>
+#grid{background:#fff;border:1px solid #e3ddef;border-radius:14px;overflow-x:auto;margin-top:12px}
+#grid table{width:100%;min-width:1060px;border-collapse:collapse;font-size:14.5px}
+#grid th{padding:9px 10px;text-align:left;font-size:12.5px;font-weight:600;color:#4a4458;background:#efeaf7;border-bottom:1px solid #e3ddef;white-space:nowrap;position:sticky;top:0;z-index:1}
+#grid td{padding:0;border-bottom:1px solid #eee9f5;border-right:1px solid #f1edf7}
+#grid td input{display:block;width:100%;box-sizing:border-box;border:0;background:transparent;font:inherit;color:inherit;padding:9px 10px;min-height:38px;border-radius:0}
+#grid td input:focus{outline:2px solid var(--p);outline-offset:-2px;background:#fff}
+#grid td input.num{text-align:right;font-variant-numeric:tabular-nums}#grid td input.rate{font-weight:700}
+#grid td input.name{font-weight:600}#grid td input.sub{padding-left:30px;color:#5b5470}
+#grid td input.cellchg{box-shadow:inset 0 -2px 0 #d98a00}
+#grid td input::placeholder{color:#a59fb3;font-weight:400}
+#grid tr.chg{background:#fff7dc}#grid tr.new{background:#e9f6ee}
+#grid td.mark{font-size:11px;font-weight:700;color:#1b7f4b;text-align:center;padding:0 4px}
+#grid td.calc{padding:9px 10px;text-align:right;color:#6b6578;font-variant-numeric:tabular-nums;white-space:nowrap}
+#grid td.none{padding:18px;color:#6b6578}
+#grid tr.cat td{background:#e9e3f4;padding:9px 12px;border-top:1px solid #e3ddef;border-right:0}
+#grid tr.cat div{display:flex;align-items:center;gap:12px;flex-wrap:wrap}#grid tr.cat b{font-size:15px}#grid tr.cat span{font-size:12.5px;color:#6b6578;flex:1}
+#grid tr.cat button,#grid td.acts button{font:inherit;font-size:13px;font-weight:600;color:var(--p);background:#fff;border:1px solid #cfc7de;border-radius:8px;padding:5px 10px;cursor:pointer}
+#grid td.acts{white-space:nowrap;padding:0 8px;border-right:0}#grid td.acts button{margin-right:4px;font-weight:500;padding:4px 8px}#grid td.acts button.del{color:var(--bad)}
+#grid .sw{border:0;cursor:pointer;width:38px;height:22px;border-radius:99px;background:#c9c3d6;position:relative;margin:8px 10px;padding:0}
+#grid .sw span{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .12s}
+#grid .sw[aria-pressed=true]{background:#1b7f4b}#grid .sw[aria-pressed=true] span{left:19px}
+#jump{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}#jump a{font-size:13px;padding:5px 11px;border-radius:99px;background:#fff;border:1px solid #e3ddef;color:var(--ink);text-decoration:none;white-space:nowrap}
+.ptool{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}.ptool button{font:inherit;padding:9px 14px;border-radius:10px;border:1px solid #cfc7de;background:#fff;color:var(--ink);cursor:pointer;font-weight:500}
+.ptool button[aria-pressed=true]{background:#fff7dc;border-color:#e6c36a;color:#7a5200;font-weight:600}
+#pbar{position:sticky;bottom:0;background:#1d1a26;color:#fff;padding:14px 24px;display:none;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:24px -24px -24px;z-index:2}
+#pbar a.go{font-weight:700;padding:10px 20px;border-radius:10px;background:#2fa866;color:#fff;text-decoration:none}
+kbd{font-family:ui-monospace,monospace;font-size:12px;background:#fff;border:1px solid #cfc7de;border-radius:5px;padding:1px 6px}
+</style>`;
+
+function pricesPage(d) {
+  if (!d.pub) return `<h1>B2B Price Offer</h1><p class="sub">The price list partners see in Bihar Solar Circle.</p>
+${d.error ? `<div class="note bad">${esc(d.error)}</div>` : ''}
+<div class="box" style="max-width:720px"><h2 style="margin-top:0">Bring the price list here</h2>
+<p>The list is still kept in the Google Sheet. Press the button to copy every product, rate, GST % and HSN code from the sheet's "App Prices" and "HSN Codes" tabs into this page.</p>
+<p class="mut">Nothing changes in the sheet or in the app. The copy becomes the starting point here; you can then check it against the sheet before anything is switched over.</p>
+<form method="post" action="/prices/import"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><button class="pbtn" style="font:inherit;font-weight:600">Copy the price list from the Google Sheet</button></form></div>`;
+  return `${PRICE_CSS}<div style="display:flex;flex-wrap:wrap;gap:12px 20px;align-items:flex-start"><div style="flex:1 1 420px;min-width:0"><h1 style="margin:0">B2B Price Offer</h1>
+<p class="sub" style="margin-top:6px">The price list partners see in Bihar Solar Circle. ${d.count} products in ${d.cats} categories · last published ${esc(dmyhm(d.pub.at))} by ${esc(d.pub.by || '—')}.</p></div>
+<form method="post" action="/prices/category" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}">
+<label for="nc" style="position:absolute;left:-9999px">New category name</label><input id="nc" name="name" maxlength="120" placeholder="New category name" style="min-width:200px">
+<label for="ng" style="position:absolute;left:-9999px">GST %</label><input id="ng" name="gst" maxlength="5" placeholder="GST %" style="width:80px" inputmode="decimal"><button class="pbtn o" style="font:inherit;font-weight:600">+ Add category</button></form></div>
+${d.error ? `<div class="note bad">${esc(d.error)}</div>` : ''}${d.note ? `<div class="note" style="background:#e1f3e8;border-color:#b5dcc4">${esc(d.note)}</div>` : ''}
+<div class="ptool"><label for="pq" style="position:absolute;left:-9999px">Search products</label><input id="pq" placeholder="Search product or brand" autocomplete="off" style="min-width:260px">
+<button type="button" id="onlynorate" aria-pressed="false">Only without a rate</button><button type="button" id="onlychanged" aria-pressed="false">Only changed</button>
+<span id="pstatus" role="status" class="mut" style="font-size:13.5px"></span></div>
+<div id="jump" aria-label="Jump to a category"></div>
+<div style="background:#efe9f8;border-radius:10px;padding:9px 14px;margin-top:14px;font-size:13.5px;color:#3d3550;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center">
+<b>Works like the sheet:</b><span>click a cell and type</span><span><kbd>Tab</kbd> next cell</span><span><kbd>Enter</kbd> or <kbd>↓</kbd> cell below</span><span><kbd>Esc</kbd> cancel</span><span><kbd>Ctrl</kbd> + <kbd>Z</kbd> undo</span><span>paste a column of rates from Excel</span><span>empty rate = not available</span></div>
+<div id="grid"><p class="mut" style="padding:18px">Loading the price list…</p></div>
+<noscript><div class="note bad">This page needs JavaScript switched on in the browser.</div></noscript>
+<p class="sub" style="margin-top:12px">"Works out to" is calculated for you. A yellow line is changed and a green line is new: partners keep seeing the published list until you publish.</p>
+<div id="pbar"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#f0b429"></span><b id="pcount" style="flex:1 1 240px"></b>
+<a class="go" href="/prices/review">Review and publish</a></div>
+<script src="/prices/app.js"></script>`;
+}
+
+function pricesReviewPage(d) {
+  const ch = d.changes, byKind = (k) => ch.filter((c) => c.kind === k);
+  const val = (x) => (String(x == null ? '' : x) === '' ? '<span class="mut">(empty)</span>' : esc(x));
+  const rows = byKind('change').map((c) => `<tr><td>${esc(c.category)}</td><td><b>${esc(c.name)}</b></td><td>${esc(c.label)}</td><td class="n">${val(c.from)}</td><td class="n"><b>${val(c.to)}</b></td></tr>`).join('');
+  return `<h1>Review and publish</h1><p class="sub">${ch.length ? `${ch.length} change${ch.length === 1 ? '' : 's'} since the list published ${esc(dmyhm(d.pub.at))} by ${esc(d.pub.by || '—')}.` : 'Nothing has changed since the last publish.'} <a href="/prices">Back to the price list</a></p>
+${d.error ? `<div class="note bad">${esc(d.error)}</div>` : ''}
+${rows ? `<h2>Changed</h2><div class="tw"><table><thead><tr><th>Category</th><th>Product</th><th>What</th><th class="n">Partners see now</th><th class="n">After publishing</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
+${byKind('new').length ? `<h2>New products</h2><div class="tw"><table><thead><tr><th>Category</th><th>Product</th><th class="n">Rate</th></tr></thead><tbody>${byKind('new').map((c) => `<tr><td>${esc(c.category)}</td><td><b>${esc(c.name)}</b></td><td class="n">${val(c.to)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+${byKind('removed').length ? `<h2>Removed</h2><div class="tw"><table><thead><tr><th>Category</th><th>Product</th><th class="n">Rate was</th></tr></thead><tbody>${byKind('removed').map((c) => `<tr><td>${esc(c.category)}</td><td><b>${esc(c.name)}</b></td><td class="n">${val(c.from)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+${byKind('hsn').length ? `<p><b>HSN codes:</b> ${byKind('hsn')[0].n} line${byKind('hsn')[0].n === 1 ? '' : 's'} changed.</p>` : ''}
+${ch.length ? `<div class="box" style="margin-top:18px;display:flex;flex-wrap:wrap;gap:14px;align-items:center">
+<form method="post" action="/prices/publish"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><button class="pbtn" style="font:inherit;font-weight:700;background:#1b7f4b;border-color:#1b7f4b;padding:11px 22px">Publish ${ch.length} change${ch.length === 1 ? '' : 's'}</button></form>
+<span class="mut" style="flex:1 1 260px">Partners see the new list from now on, with today's date as "last updated". It is saved in Change history with your name.</span>
+<form method="post" action="/prices/discard"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><button class="pbtn o" style="font:inherit;font-weight:600;color:var(--bad);border-color:#f3c3bf">Discard all these changes</button></form></div>` : ''}`;
+}
+
+function pricesHistoryPage(d) {
+  const line = (c) => (c.kind === 'change' ? `${esc(c.name)}: ${esc(c.label)} ${esc(String(c.from) === '' ? '(empty)' : c.from)} → <b>${esc(String(c.to) === '' ? '(empty)' : c.to)}</b>` : c.kind === 'new' ? `New: ${esc(c.name)}${c.to ? ' at ' + esc(c.to) : ''}` : c.kind === 'removed' ? `Removed: ${esc(c.name)}` : c.kind === 'hsn' ? `HSN codes: ${c.n} changed` : `${esc(c.name)}${c.n ? ' (' + c.n + ' products)' : ''}`);
+  return `<h1>Change history</h1><p class="sub">Every time the price list was published, with who did it and what changed.</p>
+<div class="tw"><table><thead><tr><th>Published</th><th>By</th><th class="n">Changes</th><th>What changed</th></tr></thead><tbody>
+${d.rows.map((r) => `<tr><td style="white-space:nowrap">${esc(dmyhm(r.at))}</td><td>${esc(r.by || '')}</td><td class="n">${r.n}</td><td>${r.changes.slice(0, 40).map(line).join('<br>')}${r.changes.length > 40 ? `<br><span class="mut">and ${r.changes.length - 40} more</span>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="mut">Nothing published yet.</td></tr>'}
+</tbody></table></div>`;
+}
+
+function pricesHsnPage(d) {
+  const rows = d.rows.concat([{}, {}, {}]);
+  const opt = (cur) => `<option value="">Choose</option>` + d.cats.map((c) => `<option${c === cur ? ' selected' : ''}>${esc(c)}</option>`).join('') + (cur && !d.cats.includes(cur) ? `<option selected>${esc(cur)}</option>` : '');
+  return `<h1>HSN codes</h1><p class="sub">The HSN/SAC code printed on estimates and tax invoices. One line per category; add a second line with a word (e.g. "Battery") when some products of a category have another code. They go live with the next publish.</p>
+${d.error ? `<div class="note bad">${esc(d.error)}</div>` : ''}${d.note ? `<div class="note" style="background:#e1f3e8;border-color:#b5dcc4">${esc(d.note)}</div>` : ''}
+<form method="post" action="/prices/hsn"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}">
+<div class="tw"><table><thead><tr><th>Category</th><th>Only when the product name contains (optional)</th><th>HSN / SAC</th><th>Note</th></tr></thead><tbody>
+${rows.map((r, i) => `<tr><td><select name="category_${i}" aria-label="Category, line ${i + 1}">${opt(r.category || '')}</select></td><td><input name="word_${i}" value="${esc(r.word || '')}" maxlength="80" aria-label="Word, line ${i + 1}"></td><td><input name="code_${i}" value="${esc(r.code || '')}" maxlength="8" inputmode="numeric" aria-label="HSN code, line ${i + 1}" style="width:120px"></td><td><input name="note_${i}" value="${esc(r.note || '')}" maxlength="200" aria-label="Note, line ${i + 1}" style="min-width:240px"></td></tr>`).join('')}
+</tbody></table></div><input type="hidden" name="n" value="${rows.length}">
+<p style="margin-top:14px"><button class="pbtn" style="font:inherit;font-weight:600">Save HSN codes</button> <span class="mut">Empty a line's category and code to remove it. The last lines are spare, for new ones.</span></p></form>`;
+}
+
+// what partners are given: the published list, laid out to print or save as PDF from the browser
+function pricesOfferPage(d) {
+  const items = d.data.items || [], cats = [...new Set(items.map((i) => i.category))];
+  const money = (x) => (String(x || '') === '' ? '<span class="mut">—</span>' : Number(x).toLocaleString('en-IN', { maximumFractionDigits: 2 }));
+  return `<style>@media print{nav,.subnav,header,.noprint{display:none!important}body{background:#fff}main{max-width:none;padding:0}.offer table{font-size:11.5px}.offer h2{break-after:avoid}}.offer h2{font-size:16px;margin:18px 0 6px}.offer td,.offer th{padding:5px 8px}</style>
+<div class="offer"><div style="display:flex;flex-wrap:wrap;gap:10px 20px;align-items:flex-start"><div style="flex:1 1 380px"><h1 style="margin:0">AVIP Business Solutions LLP</h1><p class="sub" style="margin-top:4px">B2B Price Offer · last updated ${esc(dmyhm(d.at).slice(0, 11))}</p></div>
+<p class="noprint"><span class="mut">To save or print: press Ctrl + P in the browser.</span></p></div>
+<p style="font-size:13.5px">This is a tentative price list. Certain rates can have a minor change during billing based on procurement prices. A rate not mentioned means not available as of now. Rates are before GST.</p>
+${cats.map((c) => { const rows = items.filter((i) => i.category === c); const gst = [...new Set(rows.map((r) => r.gst).filter(Boolean))].join(' / ');
+    return `<h2>${esc(c)} <span class="mut" style="font-weight:400;font-size:13px">+ GST ${esc(gst)}%</span></h2><div class="tw"><table><thead><tr><th>Product</th><th>Brand</th><th>Spec</th><th class="n">Min qty</th><th class="n">Rate (₹)</th><th>Rate is</th></tr></thead><tbody>
+${rows.map((r) => `<tr><td>${r.pack ? '&nbsp;&nbsp;&nbsp;↳ ' : ''}${esc(r.product)}</td><td>${esc(r.brand)}</td><td>${esc(r.spec)}</td><td class="n">${esc(r.min_qty)}</td><td class="n"><b>${money(r.rate)}</b></td><td>${esc(String(r.rate_basis || '').toLowerCase())}</td></tr>`).join('')}</tbody></table></div>`; }).join('')}</div>`;
 }
 
 // the office settings of the apps, for founders
@@ -639,4 +748,4 @@ ${Math.abs(r.roundOff) >= 0.005 ? `<tr><td colspan="5">Round off</td><td class="
 </main></body></html>`;
 }
 
-module.exports = { assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, settingsPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };
+module.exports = { assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, settingsPage, pricesPage, pricesReviewPage, pricesHistoryPage, pricesHsnPage, pricesOfferPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };

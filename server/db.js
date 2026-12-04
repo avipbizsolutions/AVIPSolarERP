@@ -29,6 +29,14 @@ const TABLES = {
   // what each phone says about itself when a team app opens (version, model, permissions): for the founders' Users page
   app_devices: `app VARCHAR(20) NOT NULL, mobile VARCHAR(15) NOT NULL, install_id VARCHAR(80) NOT NULL, name VARCHAR(120), app_version VARCHAR(30),
     model VARCHAR(120), android VARCHAR(30), perms JSON, first_seen DATETIME NOT NULL, seen_at DATETIME NOT NULL, PRIMARY KEY (app, mobile, install_id), KEY (seen_at)`,
+  // B2B Price Offer: the working copy the founders edit (price_items, price_cats, price_hsn) and every published list (price_publish).
+  // Partners and the Bihar Solar Circle app only ever see the latest row of price_publish.
+  price_items: `pid VARCHAR(190) PRIMARY KEY, pos INT NOT NULL DEFAULT 0, category VARCHAR(120) NOT NULL, icon VARCHAR(30), product VARCHAR(200) NOT NULL, brand VARCHAR(80),
+    spec VARCHAR(80), unit VARCHAR(40), rate VARCHAR(20), rate_basis VARCHAR(20), wp VARCHAR(12), gst VARCHAR(8), min_qty VARCHAR(10), in_stock TINYINT NOT NULL DEFAULT 1,
+    notes VARCHAR(200), grp VARCHAR(200), pack VARCHAR(40), updated_by VARCHAR(120), updated_at DATETIME NULL, KEY (category), KEY (pos)`,
+  price_cats: `name VARCHAR(120) PRIMARY KEY, pos INT NOT NULL DEFAULT 0, icon VARCHAR(30), gst VARCHAR(8), rate_basis VARCHAR(20), unit VARCHAR(40)`,
+  price_hsn: `id INT AUTO_INCREMENT PRIMARY KEY, pos INT NOT NULL DEFAULT 0, category VARCHAR(120) NOT NULL, word VARCHAR(80), code VARCHAR(20) NOT NULL, note VARCHAR(200)`,
+  price_publish: `id INT AUTO_INCREMENT PRIMARY KEY, at DATETIME NOT NULL, by_name VARCHAR(120), n_changes INT NOT NULL DEFAULT 0, changes MEDIUMTEXT, data MEDIUMTEXT NOT NULL, KEY (at)`,
   // Stage 2: the Expense office script runs on this server; its "sheet" lives here, row by row
   gas_rows: `sheet VARCHAR(80) NOT NULL, row_no INT NOT NULL, cells JSON NOT NULL, PRIMARY KEY (sheet, row_no)`,
   mirror_outbox: `seq BIGINT AUTO_INCREMENT PRIMARY KEY, ops JSON NOT NULL, sent TINYINT NOT NULL DEFAULT 0, at DATETIME NOT NULL, KEY (sent, seq)`,

@@ -1,0 +1,166 @@
+// The B2B Price Offer grid: type in a cell as in the sheet. Every change is saved at once to the working copy;
+// partners see nothing until "Review and publish". No library: plain DOM, served from this server only.
+(function () {
+  'use strict';
+  var root = document.getElementById('grid'), bar = document.getElementById('pbar'), status = document.getElementById('pstatus');
+  var S = { items: [], cats: [], pub: {}, csrf: '', q: '', only: '', undo: [] };
+  var COLS = [['product', 'Product', ''], ['brand', 'Brand', '120px'], ['spec', 'Spec', '96px'], ['unit', 'Unit', '84px'], ['min_qty', 'Min qty', '70px'], ['rate', 'Rate (₹)', '110px']];
+  var CMP = ['rate', 'product', 'brand', 'spec', 'unit', 'gst', 'min_qty', 'in_stock', 'notes', 'pack', 'category'];
+  function el(tag, attrs, kids) {
+    var e = document.createElement(tag), k;
+    for (k in attrs || {}) { if (k === 'text') e.textContent = attrs[k]; else if (k === 'on') { for (var ev in attrs.on) e.addEventListener(ev, attrs.on[ev]); } else if (attrs[k] !== null && attrs[k] !== undefined) e.setAttribute(k, attrs[k]); }
+    (kids || []).forEach(function (c) { if (c) e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return e;
+  }
+  function inr(n) { return '₹' + Math.round(n).toLocaleString('en-IN'); }
+  function say(msg, bad) { status.textContent = msg; status.style.color = bad ? '#b3261e' : '#6b6578'; }
+  function post(ops) {
+    say('Saving…');
+    return fetch('/prices/save', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ csrf: S.csrf, ops: ops }) })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, error: r.status === 401 || r.status === 403 ? 'You are logged out. Open the page again.' : 'Could not save (' + r.status + ').' }; }); })
+      .then(function (j) { if (j.ok) say('All changes saved'); else say(j.error || 'Could not save.', true); return j; })
+      .catch(function () { say('No connection. The change was not saved.', true); return { ok: false, results: [] }; });
+  }
+  function changedFields(it) {
+    var o = S.pub[it.pid]; if (!o) return null;
+    return CMP.filter(function (f) { return String(f === 'in_stock' ? (o[f] ? 1 : 0) : (o[f] == null ? '' : o[f])) !== String(f === 'in_stock' ? (it[f] ? 1 : 0) : (it[f] == null ? '' : it[f])); });
+  }
+  function worksOut(it) {
+    var r = parseFloat(it.rate); if (!(r > 0)) return '—';
+    var wp = parseFloat(it.wp), q = parseFloat(it.min_qty) || 1;
+    if (/wp/i.test(it.rate_basis || '') && wp > 0) return q > 1 ? inr(r * wp * q) + ' / ' + (it.pack || 'pack').toLowerCase() + ' of ' + q : inr(r * wp) + ' / panel';
+    var g = parseFloat(it.gst) || 0;
+    return inr(r * (1 + g / 100)) + ' with GST';
+  }
+  function visible(it) {
+    if (S.q) { var t = (it.product + ' ' + it.brand + ' ' + it.spec + ' ' + it.category).toLowerCase(); if (t.indexOf(S.q) < 0) return false; }
+    if (S.only === 'changed') { var c = changedFields(it); if (c !== null && !c.length) return false; }
+    if (S.only === 'norate' && String(it.rate || '') !== '') return false;
+    return true;
+  }
+  function removedCount() { var have = {}, n = 0; S.items.forEach(function (i) { have[i.pid] = 1; }); for (var k in S.pub) if (!have[k]) n++; return n; }
+  function pendingCount() { var n = removedCount(); S.items.forEach(function (i) { var c = changedFields(i); n += c === null ? 1 : c.length; }); return n; }
+  function paintBar() {
+    var n = pendingCount();
+    bar.style.display = n ? 'flex' : 'none';
+    document.getElementById('pcount').textContent = n + (n === 1 ? ' change' : ' changes') + ' not published';
+    var b = document.getElementById('onlychanged'); if (b) b.textContent = 'Only changed (' + n + ')';
+    var w = document.getElementById('onlynorate'); if (w) w.textContent = 'Only without a rate (' + S.items.filter(function (i) { return String(i.rate || '') === ''; }).length + ')';
+  }
+  function setRow(tr, it) {
+    var c = changedFields(it);
+    tr.className = c === null ? 'new' : c.length ? 'chg' : '';
+    tr.querySelector('.mark').textContent = c === null ? 'New' : '';
+    tr.querySelector('.calc').textContent = worksOut(it);
+    tr.querySelectorAll('input[data-f]').forEach(function (i) {
+      var f = i.getAttribute('data-f');
+      if (document.activeElement !== i) i.value = it[f] == null ? '' : it[f];
+      var o = S.pub[it.pid];
+      i.title = o && c && c.indexOf(f) >= 0 ? 'Partners see now: ' + (String(o[f] || '') === '' ? '(empty)' : o[f]) : '';
+      i.classList.toggle('cellchg', !!(c && c.indexOf(f) >= 0));
+    });
+    var sw = tr.querySelector('.sw'); sw.setAttribute('aria-pressed', it.in_stock ? 'true' : 'false'); sw.setAttribute('aria-label', 'In stock: ' + (it.in_stock ? 'yes' : 'no'));
+  }
+  function find(pid) { for (var i = 0; i < S.items.length; i++) if (S.items[i].pid === pid) return S.items[i]; return null; }
+  function commit(pid, field, value, noUndo) {
+    var it = find(pid); if (!it) return Promise.resolve();
+    var old = it[field];
+    if (String(old == null ? '' : old) === String(value == null ? '' : value)) return Promise.resolve();
+    return post([{ op: 'set', pid: pid, field: field, value: value }]).then(function (j) {
+      var r = j.results && j.results[0];
+      var tr = document.querySelector('tr[data-pid="' + CSS.escape(pid) + '"]');
+      if (j.ok && r && r.item) { if (!noUndo) S.undo.push({ pid: pid, field: field, value: old }); Object.assign(it, r.item); }
+      if (tr) { var inp = tr.querySelector('input[data-f="' + field + '"]'); if (inp && document.activeElement === inp && !j.ok) inp.select(); else if (inp && !j.ok) inp.value = it[field] == null ? '' : it[field]; setRow(tr, it); }
+      paintBar();
+    });
+  }
+  function colInputs(field) { return Array.prototype.slice.call(root.querySelectorAll('tr[data-pid] input[data-f="' + field + '"]')).filter(function (i) { return i.offsetParent !== null; }); }
+  function move(inp, d) { var list = colInputs(inp.getAttribute('data-f')), i = list.indexOf(inp) + d; if (list[i]) { list[i].focus(); list[i].select(); } }
+  function onKey(e) {
+    var inp = e.target;
+    if (e.key === 'Enter') { e.preventDefault(); move(inp, e.shiftKey ? -1 : 1); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); move(inp, 1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); move(inp, -1); }
+    else if (e.key === 'Escape') { var it = find(inp.closest('tr').getAttribute('data-pid')); inp.value = it[inp.getAttribute('data-f')] || ''; inp.blur(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      var it2 = find(inp.closest('tr').getAttribute('data-pid'));
+      if (String(inp.value) === String(it2[inp.getAttribute('data-f')] || '') && S.undo.length) { e.preventDefault(); var u = S.undo.pop(); commit(u.pid, u.field, u.value, true); }
+    }
+  }
+  function onPaste(e) {
+    var text = (e.clipboardData || window.clipboardData).getData('text') || '';
+    var lines = text.replace(/\r/g, '').split('\n'); if (lines.length && lines[lines.length - 1] === '') lines.pop();
+    if (lines.length < 2) return; // one value: the browser's own paste
+    e.preventDefault();
+    var f = e.target.getAttribute('data-f'), list = colInputs(f), at = list.indexOf(e.target), ops = [], pids = [];
+    lines.slice(0, 300).forEach(function (ln, k) { var inp = list[at + k]; if (!inp) return; var pid = inp.closest('tr').getAttribute('data-pid'); ops.push({ op: 'set', pid: pid, field: f, value: ln.split('\t')[0] }); pids.push(pid); });
+    post(ops).then(function (j) {
+      (j.results || []).forEach(function (r, k) { if (r && r.item) { var it = find(pids[k]); if (it) { S.undo.push({ pid: it.pid, field: f, value: it[f] }); Object.assign(it, r.item); var tr = document.querySelector('tr[data-pid="' + CSS.escape(it.pid) + '"]'); if (tr) setRow(tr, it); } } });
+      paintBar();
+    });
+  }
+  function rowEl(it) {
+    var tds = [el('td', { class: 'mark' })];
+    COLS.forEach(function (c) {
+      var inp = el('input', { 'data-f': c[0], 'aria-label': c[1], value: it[c[0]] == null ? '' : it[c[0]], placeholder: c[0] === 'rate' ? 'Not available' : null, inputmode: c[0] === 'rate' || c[0] === 'min_qty' ? 'decimal' : null, autocomplete: 'off',
+        class: (c[0] === 'product' ? (it.pack ? 'sub' : 'name') : '') + (c[0] === 'rate' || c[0] === 'min_qty' || c[0] === 'spec' ? ' num' : '') + (c[0] === 'rate' ? ' rate' : '') });
+      inp.addEventListener('change', function () { commit(it.pid, c[0], inp.value); });
+      inp.addEventListener('keydown', onKey); inp.addEventListener('paste', onPaste);
+      inp.addEventListener('focus', function () { inp.select(); });
+      tds.push(el('td', {}, [inp]));
+    });
+    tds.push(el('td', { class: 'calc' }));
+    var g = el('input', { 'data-f': 'gst', 'aria-label': 'GST %', value: it.gst || '', class: 'num', inputmode: 'decimal', autocomplete: 'off' });
+    g.addEventListener('change', function () { commit(it.pid, 'gst', g.value); }); g.addEventListener('keydown', onKey); g.addEventListener('paste', onPaste); g.addEventListener('focus', function () { g.select(); });
+    tds.push(el('td', {}, [g]));
+    var sw = el('button', { type: 'button', class: 'sw', on: { click: function () { commit(it.pid, 'in_stock', it.in_stock ? 0 : 1); } } }, [el('span')]);
+    tds.push(el('td', {}, [sw]));
+    var more = el('td', { class: 'acts' }, [
+      it.pack ? null : el('button', { type: 'button', title: 'Add a pallet / pack rate under this product', 'aria-label': 'Add a pack rate under ' + it.product, on: { click: function () { addItem(it.category, it.pid, true); } } }, ['+ pack']),
+      el('button', { type: 'button', class: 'del', title: 'Remove this line', 'aria-label': 'Remove ' + it.product, on: { click: function () { if (window.confirm('Remove "' + it.product + (it.brand ? ' · ' + it.brand : '') + '" from the price list?\n\nPartners keep seeing it until you publish.')) removeItem(it.pid); } } }, ['Remove'])]);
+    tds.push(more);
+    var tr = el('tr', { 'data-pid': it.pid }, tds);
+    setRow(tr, it);
+    return tr;
+  }
+  function addItem(category, after, pack) {
+    post([{ op: 'add', category: category, after: after || '', pack: !!pack }]).then(function (j) {
+      var r = j.results && j.results[0]; if (!j.ok || !r || !r.item) return;
+      var at = after ? S.items.indexOf(find(after)) + 1 : (function () { var last = -1; S.items.forEach(function (x, i) { if (x.category === category) last = i; }); return last < 0 ? S.items.length : last + 1; })();
+      S.items.splice(at, 0, r.item); S.q = ''; S.only = ''; var q = document.getElementById('pq'); if (q) q.value = '';
+      render();
+      var inp = document.querySelector('tr[data-pid="' + CSS.escape(r.item.pid) + '"] input[data-f="' + (pack ? 'min_qty' : 'product') + '"]'); if (inp) { inp.focus(); inp.select(); }
+    });
+  }
+  function removeItem(pid) { post([{ op: 'del', pid: pid }]).then(function (j) { if (!j.ok) return; S.items = S.items.filter(function (x) { return x.pid !== pid; }); render(); }); }
+  function render() {
+    var body = el('tbody'), jump = document.getElementById('jump'); jump.textContent = '';
+    S.cats.forEach(function (c, ci) {
+      var rows = S.items.filter(function (i) { return i.category === c.name; }), shown = rows.filter(visible);
+      if ((S.q || S.only) && !shown.length) return;
+      jump.appendChild(el('a', { href: '#cat' + ci, text: c.name }));
+      body.appendChild(el('tr', { class: 'cat', id: 'cat' + ci }, [el('td', { colspan: '11' }, [el('div', {}, [
+        el('b', { text: c.name }), el('span', { text: rows.length + (rows.length === 1 ? ' product' : ' products') + ' · GST ' + (c.gst || '—') + '% · rate ' + String(c.rate_basis || 'per unit').toLowerCase() }),
+        el('button', { type: 'button', on: { click: function () { addItem(c.name, '', false); } } }, ['+ Add product'])])])]));
+      shown.forEach(function (it) { body.appendChild(rowEl(it)); });
+    });
+    if (!body.children.length) body.appendChild(el('tr', {}, [el('td', { colspan: '11', class: 'none', text: 'No product matches.' })]));
+    var head = el('thead', {}, [el('tr', {}, [el('th', { style: 'width:44px' })].concat(COLS.map(function (c) { return el('th', { text: c[1], style: (c[2] ? 'width:' + c[2] + ';' : '') + (/rate|min_qty|spec/.test(c[0]) ? 'text-align:right' : '') }); }),
+      [el('th', { text: 'Works out to', style: 'width:190px;text-align:right' }), el('th', { text: 'GST %', style: 'width:64px;text-align:right' }), el('th', { text: 'In stock', style: 'width:74px' }), el('th', { style: 'width:150px' })]))]);
+    var t = el('table', {}, [head, body]);
+    root.textContent = ''; root.appendChild(t); paintBar();
+  }
+  function wire() {
+    var q = document.getElementById('pq'), timer;
+    q.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(function () { S.q = q.value.trim().toLowerCase(); render(); }, 180); });
+    [['onlychanged', 'changed'], ['onlynorate', 'norate']].forEach(function (p) {
+      var b = document.getElementById(p[0]);
+      b.addEventListener('click', function () { S.only = S.only === p[1] ? '' : p[1]; document.getElementById('onlychanged').setAttribute('aria-pressed', S.only === 'changed'); document.getElementById('onlynorate').setAttribute('aria-pressed', S.only === 'norate'); render(); });
+    });
+  }
+  say('Loading…');
+  fetch('/prices/data', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
+    S.items = d.items; S.cats = d.cats; S.csrf = d.csrf; S.pub = {}; (d.pub || []).forEach(function (x) { S.pub[x.pid] = x; });
+    wire(); render(); say('All changes saved');
+  }).catch(function () { say('Could not load the price list. Refresh the page.', true); });
+})();

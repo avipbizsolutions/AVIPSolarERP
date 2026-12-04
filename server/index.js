@@ -99,6 +99,18 @@ http.createServer(async (req, res) => {
 
     // the login service: asked by the office scripts on this server, and by the ones still on Google (through the Team Directory script)
     // phones of the apps whose office script is not on this server (Installation, Bihar Solar Circle) say here what they run
+    // the published B2B price list, in the shape of the sheet's tabs: for the Bihar Solar Circle app and for the sheet's own copy.
+    // Public like the sheet's tabs were ("anyone with the link"); only what a founder published, never the working copy.
+    if (p === '/api/circle/prices.csv' || p === '/api/circle/hsn.csv' || p === '/api/circle/price-date.txt') {
+      if (req.method !== 'GET') return send(res, 405, 'GET only', 'text/plain');
+      const pr = require('./prices'), pub = await pr.latest();
+      if (!pub) return send(res, 404, 'Not published yet', 'text/plain');
+      const pubHead = { 'Cache-Control': 'public, max-age=60' };
+      if (p.endsWith('prices.csv')) return send(res, 200, pr.pricesCsv(pub.data), 'text/csv; charset=utf-8', pubHead);
+      if (p.endsWith('hsn.csv')) return send(res, 200, pr.hsnCsv(pub.data), 'text/csv; charset=utf-8', pubHead);
+      const t = pub.at instanceof Date ? pub.at : new Date(pub.at);
+      return send(res, 200, `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][t.getMonth()]} ${t.getDate()}, ${t.getFullYear()}`, 'text/plain; charset=utf-8', pubHead);
+    }
     if (p === '/api/device') {
       if (req.method !== 'POST') return send(res, 200, JSON.stringify({ ok: true }), 'application/json');
       let body;
@@ -156,7 +168,7 @@ http.createServer(async (req, res) => {
       return go(res, '/sales/receipts?removed=' + encodeURIComponent(no));
     }
     // the pages below that save something take a POST (each checks its own form token); everything else is read-only
-    const POSTS = ['/settings', '/expense/claims/approve', '/expense/claims/paid', '/expense/advances/decide', '/expense/advances/pay', '/sales/leads/new', '/sales/leads/assign', '/sales/leads/delete', '/sales/invoices/new', '/sales/invoices/cancel', '/expense/claims/review'];
+    const POSTS = ['/settings', '/prices/save', '/prices/import', '/prices/publish', '/prices/discard', '/prices/category', '/prices/hsn', '/expense/claims/approve', '/expense/claims/paid', '/expense/advances/decide', '/expense/advances/pay', '/sales/leads/new', '/sales/leads/assign', '/sales/leads/delete', '/sales/invoices/new', '/sales/invoices/cancel', '/expense/claims/review'];
     if (req.method !== 'GET' && !(req.method === 'POST' && (p.startsWith('/users/') || POSTS.includes(p)))) return send(res, 405, 'This page cannot be saved. Go back and refresh.', 'text/plain');
 
     const limited = user.role === 'Approver'; // managers do not see founders' advances
@@ -183,6 +195,51 @@ http.createServer(async (req, res) => {
       if (!mobile) { try { const r = await gas.sales.admin({ type: 'roster', app: 'sales' }); mobile = String(((r.people || []).find((x) => x.id === user.id) || {}).mobile || '').replace(/\D/g, '').slice(-10); } catch (_) {} }
       return { name: user.name, mobile, role: user.salesRole, roles: { sales: user.salesRole, expense: user.role } };
     };
+
+    // B2B Price Offer: founders edit a working copy in a sheet-like grid; partners see only what was published
+    if (p === '/prices' || p.startsWith('/prices/')) {
+      if (!user.admin) return send(res, 403, 'Only founders can open the price list.', 'text/plain');
+      const pr = require('./prices');
+      const ppage = async (tab, title, body, code, extra) => send(res, code || 200, v.layout({ tab, title, body, user, quiet: true, connected: true, sync: null, live: true }), undefined, extra);
+      const okForm = (f) => sameSite(req) && f.csrf && f.csrf === user.csrf;
+      if (p === '/prices/app.js') return send(res, 200, require('fs').readFileSync(require('path').join(__dirname, 'static', 'prices.js')), 'text/javascript; charset=utf-8');
+      if (p === '/prices/data') {
+        const pub = await pr.latest();
+        return send(res, 200, JSON.stringify({ items: await pr.items(), cats: await pr.cats(), pub: pub ? pub.data.items : [], csrf: user.csrf }), 'application/json');
+      }
+      if (p === '/prices/save') {
+        let b; try { b = JSON.parse(await raw(req, 200000)); } catch (_) { return send(res, 400, JSON.stringify({ ok: false, error: 'Could not read the change.' }), 'application/json'); }
+        if (!sameSite(req) || !b || b.csrf !== user.csrf) return send(res, 403, JSON.stringify({ ok: false, error: 'This page was open from an earlier login. Refresh it.' }), 'application/json');
+        const results = [];
+        for (const op of (Array.isArray(b.ops) ? b.ops : []).slice(0, 300)) {
+          try { results.push(await pr.apply(op || {}, user.name)); }
+          catch (e) { return send(res, 200, JSON.stringify({ ok: false, error: String(e.message || e).slice(0, 200), results }), 'application/json'); }
+        }
+        return send(res, 200, JSON.stringify({ ok: true, results }), 'application/json');
+      }
+      if (req.method === 'POST') {
+        const f = p === '/prices/hsn' ? Object.fromEntries(new URLSearchParams(await raw(req, 100000))) : await form(req);
+        if (!okForm(f)) return go(res, '/prices?bad=' + encodeURIComponent('This page was open from an earlier login. Nothing was changed. Try again.'));
+        try {
+          if (p === '/prices/import') { const r = await pr.importFromSheet(user.name); console.log(new Date().toISOString(), 'price list imported', r.items, 'by', user.name); return go(res, '/prices?' + (r.ok ? 'note=' + encodeURIComponent(`${r.items} products and ${r.hsn} HSN codes copied from the Google Sheet. Check them against the sheet; nothing has changed for partners.`) : 'bad=' + encodeURIComponent(r.error))); }
+          if (p === '/prices/publish') { const r = await pr.publish(user.name); if (r.ok) console.log(new Date().toISOString(), 'price list published', r.changes, 'changes by', user.name); return go(res, r.ok ? '/prices?note=' + encodeURIComponent(`Published: ${r.changes} change${r.changes === 1 ? '' : 's'}. Partners now see the new list.`) : '/prices/review?bad=' + encodeURIComponent(r.error)); }
+          if (p === '/prices/discard') { const r = await pr.discard(); return go(res, '/prices?' + (r.ok ? 'note=' + encodeURIComponent('Changes discarded. The list is as partners see it.') : 'bad=' + encodeURIComponent(r.error))); }
+          if (p === '/prices/category') { const r = await pr.apply({ op: 'cat', name: f.name, gst: f.gst }, user.name); return go(res, '/prices?note=' + encodeURIComponent(`Category "${r.category.name}" added at the end. Press its "+ Add product".`)); }
+          if (p === '/prices/hsn') { const n = Math.min(Number(f.n) || 0, 200), rows = []; for (let i = 0; i < n; i++) rows.push({ category: f['category_' + i], word: f['word_' + i], code: f['code_' + i], note: f['note_' + i] }); const k = await pr.saveHsn(rows); return go(res, '/prices/hsn?note=' + encodeURIComponent(`${k} HSN lines saved. They go live with the next publish.`)); }
+        } catch (e) { return go(res, (p === '/prices/hsn' ? '/prices/hsn' : '/prices') + '?bad=' + encodeURIComponent(String(e.message || e).slice(0, 300))); }
+        return go(res, '/prices');
+      }
+      const pub = await pr.latest(), note = clip(q.note, 400), error = clip(q.bad, 400);
+      if (p === '/prices/review') { if (!pub) return go(res, '/prices'); return ppage(p, 'Review and publish', v.pricesReviewPage({ user, pub, changes: await pr.pending(), error })); }
+      if (p === '/prices/history') return ppage(p, 'Price change history', v.pricesHistoryPage({ rows: await pr.history(40) }));
+      if (p === '/prices/hsn') return ppage(p, 'HSN codes', v.pricesHsnPage({ user, rows: await pr.hsn(), cats: (await pr.cats()).map((c) => c.name), note, error }));
+      if (p === '/prices/offer') { if (!pub) return go(res, '/prices'); return ppage(p, 'B2B Price Offer', v.pricesOfferPage({ data: pub.data, at: pub.at })); }
+      if (p !== '/prices') return send(res, 404, 'Not found', 'text/plain');
+      const all = pub ? await pr.items() : [];
+      // only this page runs a script, and only the one this server serves
+      return ppage(p, 'B2B Price Offer', v.pricesPage({ user, pub, count: all.length, cats: new Set(all.map((i) => i.category)).size, note, error }), 200,
+        { 'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" });
+    }
 
     // the office settings of the apps, for founders: one page, a form for each app
     if (p === '/settings') {

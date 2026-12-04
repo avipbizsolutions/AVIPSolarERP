@@ -275,6 +275,49 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
     assert.ok(v.homePage(Object.assign({ user: { name: 'Self Test' } }, fnd)).includes('Needs you today'));
     assert.ok((await sl.leads({ exec: '(not assigned)' })).every((r) => !r.executive));
   }
+  { // B2B Price Offer: copy from the sheet's shape, edit, review, publish, discard; the app's feed keeps the sheet's exact shape
+    const pr = require('./prices');
+    const head = pr.COLS.map((c) => '"' + c[0] + '"').join(',');
+    const line = (i, rate, extra) => ['Panels | P' + i + ' | Adani', 'Panels', 'panel', 'P' + i, 'Adani', '600 Wp', 'Panel', rate, 'Per Wp', '600', '5', '1', rate ? 'Yes' : 'No', '', 'P' + i, ''].concat(extra || []).slice(0, 16).map((x) => '"' + x + '"').join(',');
+    const csv = [head, line(1, '25.25'), line(2, '23'), line(3, ''), line(4, '24.5'), line(5, '26'), '"Cables | 4 mm (200m) | Finolex","Cables","cable","4 mm (200m)","Finolex","","Roll","12000","Per Unit","","18","1","Yes","","4 mm (200m)",""'].join('\n') + '\n';
+    const first = pr.fromSheet(csv, '"a","b","c","d"\n"Panels","","85414300","x"\n');
+    assert.strictEqual(pr.pricesCsv(first), csv, 'the feed has the sheet tab\'s exact shape');
+    assert.strictEqual(await pr.latest(), null);
+    // (the import itself reads Google; here the same steps with the copy above)
+    await db.pool.query(`DELETE FROM ${db.T('price_cats')}`);
+    const fsOrig = global.fetch; global.fetch = async (u) => ({ ok: true, text: async () => (String(u).includes('HSN') ? '"a","b","c","d"\n"Panels","","85414300","x"\n' : csv) });
+    let r; try { r = await pr.importFromSheet('Self Test'); } finally { global.fetch = fsOrig; }
+    assert.ok(r.ok && r.items === 6 && r.hsn === 1, 'import: ' + JSON.stringify(r));
+    assert.strictEqual((await pr.importFromSheet('Self Test')).ok, false, 'not imported twice');
+    assert.strictEqual((await pr.pending()).length, 0); assert.strictEqual((await pr.cats()).length, 2);
+    assert.strictEqual((await pr.publish('Self Test')).ok, false, 'nothing to publish');
+    r = await pr.apply({ op: 'set', pid: 'Panels | P2 | Adani', field: 'rate', value: 'abc' }, 'Self Test').catch((e) => e); assert.ok(r instanceof Error);
+    r = await pr.apply({ op: 'set', pid: 'Panels | P2 | Adani', field: 'rate', value: '23.50' }, 'Self Test'); assert.strictEqual(r.item.rate, '23.5');
+    await assert.rejects(pr.apply({ op: 'set', pid: 'Panels | P2 | Adani', field: 'pid', value: 'x' }, 'Self Test'));
+    await assert.rejects(pr.apply({ op: 'set', pid: 'nope', field: 'rate', value: '1' }, 'Self Test'));
+    r = await pr.apply({ op: 'set', pid: 'Panels | P3 | Adani', field: 'spec', value: '610 Wp' }, 'Self Test'); assert.strictEqual(r.item.wp, '610');
+    r = await pr.apply({ op: 'add', category: 'Panels', after: 'Panels | P1 | Adani', pack: true }, 'Self Test'); assert.ok(r.item.pack === 'Pallet' && /Pallet Rate/.test(r.item.product) && r.item.pid !== 'Panels | P1 | Adani');
+    const packPid = r.item.pid; await pr.apply({ op: 'set', pid: packPid, field: 'min_qty', value: '36' }, 'Self Test'); await pr.apply({ op: 'set', pid: packPid, field: 'rate', value: '25' }, 'Self Test');
+    let its = await pr.items(); assert.strictEqual(its[1].pid, packPid, 'a pack line sits under its product');
+    r = await pr.apply({ op: 'add', category: 'Cables' }, 'Self Test'); assert.strictEqual(r.item.gst, '18'); its = await pr.items(); assert.strictEqual(its[its.length - 1].pid, r.item.pid);
+    await pr.apply({ op: 'del', pid: 'Panels | P5 | Adani' }, 'Self Test');
+    await assert.rejects(pr.apply({ op: 'cat', name: 'Panels' }, 'Self Test')); r = await pr.apply({ op: 'cat', name: 'Batteries', gst: '18' }, 'Self Test'); assert.strictEqual(r.category.name, 'Batteries');
+    const pend = await pr.pending(); assert.deepStrictEqual(pend.map((c) => c.kind).sort(), ['change', 'change', 'new', 'new', 'removed']);
+    // partners still see the first list
+    assert.strictEqual(pr.pricesCsv((await pr.latest()).data), csv);
+    assert.ok(v.pricesReviewPage({ user, pub: await pr.latest(), changes: pend }).includes('Publish 5 changes'));
+    r = await pr.publish('Self Test'); assert.ok(r.ok && r.changes === 5);
+    const now = pr.pricesCsv((await pr.latest()).data);
+    assert.ok(now.includes('"23.5"') && now.includes('"36"') && !now.includes('P5') && (await pr.pending()).length === 0);
+    // a change thrown away
+    await pr.apply({ op: 'set', pid: 'Panels | P1 | Adani', field: 'rate', value: '99' }, 'Self Test'); assert.strictEqual((await pr.pending()).length, 1);
+    assert.ok((await pr.discard()).ok); assert.strictEqual((await pr.pending()).length, 0); assert.strictEqual((await pr.items())[0].rate, '25.25');
+    await assert.rejects(pr.saveHsn([{ category: 'Panels', code: '85' }])); assert.strictEqual(await pr.saveHsn([{ category: 'Panels', code: '85414300' }, { category: 'Cables', word: 'DC', code: '85444999' }, {}]), 2);
+    assert.strictEqual((await pr.pending())[0].kind, 'hsn');
+    const hist = await pr.history(5); assert.ok(hist.length === 2 && hist[0].n === 5 && hist[1].changes[0].kind === 'import');
+    assert.ok(v.pricesHistoryPage({ rows: hist }).includes('Copied from the Google Sheet') && v.pricesHsnPage({ user, rows: await pr.hsn(), cats: ['Panels', 'Cables'] }).includes('85444999'));
+    assert.ok(v.pricesOfferPage({ data: (await pr.latest()).data, at: (await pr.latest()).at }).includes('B2B Price Offer') && v.pricesPage({ user, pub: await pr.latest(), count: 7, cats: 2 }).includes('/prices/app.js') && v.pricesPage({ user, pub: null }).includes('/prices/import'));
+  }
   await db.dropAll();
   console.log(`self-test passed: ${t.n} claims, ${c.advances} advances, ${c.requests} requests, ${bal.length} people`);
   process.exit(0);
