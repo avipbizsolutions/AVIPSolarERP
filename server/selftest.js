@@ -316,6 +316,16 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
     assert.strictEqual((await pr.pending())[0].kind, 'hsn');
     const hist = await pr.history(5); assert.ok(hist.length === 2 && hist[0].n === 5 && hist[1].changes[0].kind === 'import');
     assert.ok(v.pricesHistoryPage({ rows: hist }).includes('Copied from the Google Sheet') && v.pricesHsnPage({ user, rows: await pr.hsn(), cats: ['Panels', 'Cables'] }).includes('85444999'));
+    // a line can be moved inside its category, a loose rate added, and a line typed again keeps the ID partners' stock and photos know
+    its = await pr.items(); const a0 = its[0].pid, a1 = its[1].pid;
+    r = await pr.apply({ op: 'move', pid: a0, dir: 1 }, 'Self Test'); assert.ok(r.moved && r.swapped === a1); its = await pr.items(); assert.ok(its[0].pid === a1 && its[1].pid === a0);
+    assert.strictEqual((await pr.apply({ op: 'move', pid: a1, dir: -1 }, 'Self Test')).moved, false); await pr.apply({ op: 'move', pid: a0, dir: -1 }, 'Self Test');
+    r = await pr.apply({ op: 'add', category: 'Cables', after: 'Cables | 4 mm (200m) | Finolex', pack: 'loose' }, 'Self Test'); assert.ok(r.item.product === '4 mm (per mtr)' && r.item.unit === 'Mtr' && r.item.pack === 'Loose', JSON.stringify(r.item));
+    await pr.apply({ op: 'del', pid: 'Panels | P4 | Adani' }, 'Self Test'); r = await pr.apply({ op: 'add', category: 'Panels', after: 'Panels | P1 | Adani', pack: true }, 'Self Test');
+    await pr.apply({ op: 'set', pid: r.item.pid, field: 'product', value: 'P4' }, 'Self Test'); await pr.apply({ op: 'set', pid: r.item.pid, field: 'rate', value: '24' }, 'Self Test'); assert.notStrictEqual(r.item.pid, 'Panels | P4 | Adani');
+    assert.ok((await pr.publish('Self Test')).ok); its = (await pr.latest()).data.items; assert.ok(its.some((x) => x.pid === 'Panels | P4 | Adani' && x.rate === '24') && !its.some((x) => x.pid === r.item.pid), 'the old ID came back');
+    assert.strictEqual(await pr.repair(), 0); assert.strictEqual((await pr.pending()).length, 0);
+    assert.strictEqual(pr.appRow({ pack: 'Pallet', rate_basis: 'Per Wp', min_qty: '31', notes: 'Pallet of 27 panels', rate: '1', in_stock: 1 })[13], 'Pallet of 31 panels');
     assert.ok(v.pricesOfferPage({ data: (await pr.latest()).data, at: (await pr.latest()).at }).includes('B2B Price Offer') && v.pricesPage({ user, pub: await pr.latest(), count: 7, cats: 2 }).includes('/prices/app.js') && v.pricesPage({ user, pub: null }).includes('/prices/import'));
   }
   await db.dropAll();

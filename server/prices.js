@@ -40,8 +40,15 @@ function parseCsv(text) {
 const csvCell = (x) => '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"';
 const toCsv = (rows) => rows.map((r) => r.map(csvCell).join(',')).join('\n') + '\n';
 
+/** The note on a pallet of panels says how many, as the sheet's did; it follows the quantity instead of being typed twice. */
+function noteOf(it) {
+  const n = String(it.notes || ''), q = Number(it.min_qty) || 0;
+  if (/^pallet$/i.test(it.pack || '') && /wp/i.test(it.rate_basis || '') && q > 1 && (n === '' || /^Pallet of \d+ panels$/i.test(n))) return `Pallet of ${q} panels`;
+  return n;
+}
 /** One item as the app's row: In Stock is Yes only with a rate and the switch on. */
 function appRow(it) {
+  it = Object.assign({}, it, { notes: noteOf(it) });
   return FIELDS.map((f) => (f === 'in_stock' ? (it.in_stock && String(it.rate || '') !== '' ? 'Yes' : 'No') : String(it[f] == null ? '' : it[f])));
 }
 function pricesCsv(data) { return toCsv([COLS.map((c) => c[0])].concat((data.items || []).map(appRow))); }
@@ -82,8 +89,43 @@ function diff(work, pub) {
 async function working() { return { items: await items(), hsn: (await hsn()).map((h) => ({ category: h.category, word: h.word || '', code: h.code, note: h.note || '' })) }; }
 async function pending() { const p = await latest(); return p ? diff(await working(), p.data) : []; }
 
+// Stock counts, product photos and saved estimates know a product by its ID, so a line that was removed and typed again
+// (same category, product and brand as a line partners already had) takes that ID back instead of a new one.
+const canon = (it) => [it.category, it.product, it.brand].filter(Boolean).join(' | ').slice(0, 190);
+function reuseIds(list, known, full) {
+  const old = new Map((known || []).map((x) => [x.pid, x])), have = new Set(list.map((x) => x.pid)), out = [];
+  for (const it of list) {
+    const c = canon(it), o = old.get(c);
+    if (it.pid === c || !o || have.has(c)) continue;
+    have.delete(it.pid); have.add(c);
+    const from = it.pid; it.pid = c;
+    if (full) { it.unit = o.unit || it.unit; it.pack = o.pack || ''; } // also the unit and pack type it was sold in
+    out.push({ from, it });
+  }
+  return out;
+}
+async function reuseWorking(known, full) {
+  const done = reuseIds(await items(), known, full);
+  for (const d of done) await pool.query(`UPDATE ${T('price_items')} SET pid = ?, unit = ?, pack = ? WHERE pid = ?`, [d.it.pid, d.it.unit, d.it.pack, d.from]);
+  return done.length;
+}
+/** Once, at start: lines re-typed before IDs were kept get back the ID, unit and pack type of the first list, in what partners see and in the working copy. */
+async function repair() {
+  const [[f]] = await pool.query(`SELECT data FROM ${T('price_publish')} ORDER BY id LIMIT 1`);
+  const p = await latest(); if (!f || !p) return 0;
+  let first = []; try { first = JSON.parse(f.data).items || []; } catch (_) { return 0; }
+  const data = JSON.parse(JSON.stringify(p.data));
+  const done = reuseIds(data.items || [], first, true);
+  await reuseWorking(first, true);
+  if (!done.length) return 0;
+  await pool.query(`INSERT INTO ${T('price_publish')} (at, by_name, n_changes, changes, data) VALUES (CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+05:30'), ?, ?, ?, ?)`,
+    ['AVIP Solar ERP', done.length, JSON.stringify([{ kind: 'repair', name: `${done.length} lines that were removed and added again got back their earlier ID, unit and pack type (${done.map((d) => d.it.product + (d.it.brand ? ' · ' + d.it.brand : '')).join('; ')}), so stock, photos and old estimates keep matching. No rate changed.` }]).slice(0, 4000000), JSON.stringify(data)]);
+  return done.length;
+}
+
 async function publish(by) {
-  const p = await latest(), work = await working();
+  const p0 = await latest(); if (p0) await reuseWorking(p0.data.items, false);
+  const p = p0, work = await working();
   const ch = p ? diff(work, p.data) : [];
   if (p && !ch.length) return { ok: false, error: 'Nothing has changed since the last publish.' };
   await pool.query(`INSERT INTO ${T('price_publish')} (at, by_name, n_changes, changes, data) VALUES (CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+05:30'), ?, ?, ?, ?)`,
@@ -195,12 +237,25 @@ async function apply(op, by) {
     if (a) { pos = a.pos + 1; await pool.query(`UPDATE ${T('price_items')} SET pos = pos + 2 WHERE pos > ?`, [a.pos]); }
     else { const [[m]] = await pool.query(`SELECT COALESCE(MAX(pos), 0) p FROM ${T('price_items')} WHERE category = ?`, [category]); const [[g]] = await pool.query(`SELECT COALESCE(MAX(pos), 0) p FROM ${T('price_items')}`); pos = (m.p || g.p) + 1; if (m.p) await pool.query(`UPDATE ${T('price_items')} SET pos = pos + 2 WHERE pos > ?`, [m.p]); }
     const packOf = op.pack && a ? a : null; // a pack line (pallet, roll) of the product above it
-    const it = packOf ? { product: a.product.replace(/ - .* Rate$/, '') + ' - Pallet Rate', brand: a.brand, spec: a.spec, unit: a.unit, rate_basis: a.rate_basis, wp: a.wp, gst: a.gst, icon: a.icon, grp: a.grp || a.product, pack: 'Pallet', min_qty: '', notes: '' }
+    const base = a ? String(a.grp || a.product).replace(/\s*\([^)]*\)\s*$/, '') : '';
+    const perM = a ? /\(\s*\d+\s*m(tr)?\s*\)/i.test(a.product) : false; // a coil or roll is sold loose by the metre
+    const it = packOf && op.pack === 'loose' ? { product: base + (perM ? ' (per mtr)' : ' (per pc)'), brand: a.brand, spec: a.spec, unit: perM ? 'Mtr' : 'Pc', rate_basis: a.rate_basis, wp: a.wp, gst: a.gst, icon: a.icon, grp: base, pack: 'Loose', min_qty: '1', notes: '' }
+      : packOf ? { product: a.product.replace(/ - .* Rate$/, '') + ' - Pallet Rate', brand: a.brand, spec: a.spec, unit: a.unit, rate_basis: a.rate_basis, wp: a.wp, gst: a.gst, icon: a.icon, grp: a.grp || a.product, pack: 'Pallet', min_qty: '', notes: '' }
       : { product, brand: s(op.brand, 80), spec: '', unit: c.unit || 'Pc', rate_basis: c.rate_basis || 'Per Unit', wp: '', gst: c.gst || '18', icon: c.icon || 'box', grp: product, pack: '', min_qty: '1', notes: '' };
     const pid = await uniquePid([category, it.product, it.brand].filter(Boolean).join(' | '));
     await pool.query(`INSERT INTO ${T('price_items')} (pid, pos, category, icon, product, brand, spec, unit, rate, rate_basis, wp, gst, min_qty, in_stock, notes, grp, pack, updated_by, updated_at) VALUES (?,?,?,?,?,?,?,?,'',?,?,?,?,1,?,?,?,?,CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+05:30'))`,
       [pid, pos, category, it.icon, it.product, it.brand, it.spec, it.unit, it.rate_basis, it.wp, it.gst, it.min_qty, it.notes, it.grp, it.pack, s(by, 120)]);
     return one(pid);
+  }
+  if (kind === 'move') {
+    const pid = slug(op.pid), up = Number(op.dir) < 0;
+    const all = await items(), i = all.findIndex((x) => x.pid === pid);
+    if (i < 0) throw new Error('That product is not in the list any more. Refresh the page.');
+    const j = up ? i - 1 : i + 1;
+    if (j < 0 || j >= all.length || all[j].category !== all[i].category) return { moved: false };
+    const t = all[i]; all[i] = all[j]; all[j] = t;
+    for (let k = 0; k < all.length; k++) if (all[k].pos !== (k + 1) * 10) await pool.query(`UPDATE ${T('price_items')} SET pos = ? WHERE pid = ?`, [(k + 1) * 10, all[k].pid]);
+    return { moved: true, swapped: all[i].pid };
   }
   if (kind === 'del') {
     const [r] = await pool.query(`DELETE FROM ${T('price_items')} WHERE pid = ?`, [slug(op.pid)]);
@@ -237,4 +292,4 @@ async function saveHsn(rows) {
 }
 async function history(n) { const [rows] = await pool.query(`SELECT id, at, by_name, n_changes, changes FROM ${T('price_publish')} ORDER BY id DESC LIMIT ?`, [n || 30]); return rows.map((r) => { let ch = []; try { ch = JSON.parse(r.changes || '[]'); } catch (_) {} return { id: r.id, at: r.at, by: r.by_name, n: r.n_changes, changes: ch }; }); }
 
-module.exports = { COLS, FIELDS, EDITABLE, LABEL, rateOf, parseCsv, toCsv, pricesCsv, hsnCsv, items, cats, hsn, latest, working, pending, diff, publish, discard, importFromSheet, fromSheet, apply, saveHsn, history, appRow };
+module.exports = { COLS, FIELDS, EDITABLE, LABEL, rateOf, parseCsv, toCsv, pricesCsv, hsnCsv, items, cats, hsn, latest, working, pending, diff, publish, discard, importFromSheet, fromSheet, apply, repair, reuseIds, saveHsn, history, appRow };

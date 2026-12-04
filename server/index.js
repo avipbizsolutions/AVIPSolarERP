@@ -718,6 +718,7 @@ http.createServer(async (req, res) => {
     try { await db.migrate(); ready = true; } catch (e) { console.error('database not ready:', e.message); await new Promise((r) => setTimeout(r, 5000)); }
   }
   if (!ready) return;
+  try { const n = await require('./prices').repair(); if (n) console.log(new Date().toISOString(), 'price list:', n, 'lines got back their earlier ID'); } catch (e) { console.error('price repair:', e.message); }
   let busy = false;
   gas.boot();
   const pull = async () => { if (busy || gas.expense.isMaster()) return; busy = true; try { const r = await sync.pullExpense(); if (r.connected && !r.ok) console.error('expense copy failed:', r.error); } finally { busy = false; } };

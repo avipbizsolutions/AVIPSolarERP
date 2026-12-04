@@ -116,6 +116,9 @@
     var sw = el('button', { type: 'button', class: 'sw', on: { click: function () { commit(it.pid, 'in_stock', it.in_stock ? 0 : 1); } } }, [el('span')]);
     tds.push(el('td', {}, [sw]));
     var more = el('td', { class: 'acts' }, [
+      el('button', { type: 'button', title: 'Move this line up', 'aria-label': 'Move ' + it.product + ' up', on: { click: function () { moveItem(it.pid, -1); } } }, ['\u25B2']),
+      el('button', { type: 'button', title: 'Move this line down', 'aria-label': 'Move ' + it.product + ' down', on: { click: function () { moveItem(it.pid, 1); } } }, ['\u25BC']),
+      it.pack || /wp/i.test(it.rate_basis || '') ? null : el('button', { type: 'button', title: 'Add a loose (per piece / per metre) rate under this product', 'aria-label': 'Add a loose rate under ' + it.product, on: { click: function () { addItem(it.category, it.pid, 'loose'); } } }, ['+ loose']),
       it.pack ? null : el('button', { type: 'button', title: 'Add a pallet / pack rate under this product', 'aria-label': 'Add a pack rate under ' + it.product, on: { click: function () { addItem(it.category, it.pid, true); } } }, ['+ pack']),
       el('button', { type: 'button', class: 'del', title: 'Remove this line', 'aria-label': 'Remove ' + it.product, on: { click: function () { if (window.confirm('Remove "' + it.product + (it.brand ? ' · ' + it.brand : '') + '" from the price list?\n\nPartners keep seeing it until you publish.')) removeItem(it.pid); } } }, ['Remove'])]);
     tds.push(more);
@@ -124,12 +127,20 @@
     return tr;
   }
   function addItem(category, after, pack) {
-    post([{ op: 'add', category: category, after: after || '', pack: !!pack }]).then(function (j) {
+    post([{ op: 'add', category: category, after: after || '', pack: pack === 'loose' ? 'loose' : !!pack }]).then(function (j) {
       var r = j.results && j.results[0]; if (!j.ok || !r || !r.item) return;
       var at = after ? S.items.indexOf(find(after)) + 1 : (function () { var last = -1; S.items.forEach(function (x, i) { if (x.category === category) last = i; }); return last < 0 ? S.items.length : last + 1; })();
       S.items.splice(at, 0, r.item); S.q = ''; S.only = ''; var q = document.getElementById('pq'); if (q) q.value = '';
       render();
-      var inp = document.querySelector('tr[data-pid="' + CSS.escape(r.item.pid) + '"] input[data-f="' + (pack ? 'min_qty' : 'product') + '"]'); if (inp) { inp.focus(); inp.select(); }
+      var inp = document.querySelector('tr[data-pid="' + CSS.escape(r.item.pid) + '"] input[data-f="' + (pack === 'loose' ? 'rate' : pack ? 'min_qty' : 'product') + '"]'); if (inp) { inp.focus(); inp.select(); }
+    });
+  }
+  function moveItem(pid, dir) {
+    post([{ op: 'move', pid: pid, dir: dir }]).then(function (j) {
+      var r = j.results && j.results[0]; if (!j.ok || !r || !r.moved) return;
+      var i = S.items.indexOf(find(pid)), k = S.items.indexOf(find(r.swapped)); if (i < 0 || k < 0) return;
+      var t = S.items[i]; S.items[i] = S.items[k]; S.items[k] = t; render();
+      var b = document.querySelector('tr[data-pid="' + CSS.escape(pid) + '"] td.acts button'); if (b) (dir < 0 ? b : b.nextSibling).focus();
     });
   }
   function removeItem(pid) { post([{ op: 'del', pid: pid }]).then(function (j) { if (!j.ok) return; S.items = S.items.filter(function (x) { return x.pid !== pid; }); render(); }); }
