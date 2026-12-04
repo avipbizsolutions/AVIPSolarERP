@@ -37,6 +37,12 @@ const TABLES = {
   price_cats: `name VARCHAR(120) PRIMARY KEY, pos INT NOT NULL DEFAULT 0, icon VARCHAR(30), gst VARCHAR(8), rate_basis VARCHAR(20), unit VARCHAR(40)`,
   price_hsn: `id INT AUTO_INCREMENT PRIMARY KEY, pos INT NOT NULL DEFAULT 0, category VARCHAR(120) NOT NULL, word VARCHAR(80), code VARCHAR(20) NOT NULL, note VARCHAR(200)`,
   price_publish: `id INT AUTO_INCREMENT PRIMARY KEY, at DATETIME NOT NULL, by_name VARCHAR(120), n_changes INT NOT NULL DEFAULT 0, changes MEDIUMTEXT, data MEDIUMTEXT NOT NULL, KEY (at)`,
+  // Bihar Solar Circle: godown stock (every count, and the latest quantity per product) and product photos. Times are epoch milliseconds.
+  stock_counts: `id INT AUTO_INCREMENT PRIMARY KEY, count_id VARCHAR(40) NOT NULL, at_ms BIGINT NOT NULL DEFAULT 0, by_name VARCHAR(120), godown VARCHAR(80), pid VARCHAR(190) NOT NULL, category VARCHAR(120),
+    product VARCHAR(300), unit VARCHAR(40), qty DECIMAL(14,3) NOT NULL DEFAULT 0, last_qty DECIMAL(14,3) NULL, diff DECIMAL(14,3) NULL, note VARCHAR(300), KEY (count_id), KEY (at_ms)`,
+  stock_current: `pid VARCHAR(190) PRIMARY KEY, category VARCHAR(120), product VARCHAR(300), unit VARCHAR(40), qty DECIMAL(14,3) NULL, min_level DECIMAL(14,3) NULL, last_counted BIGINT NOT NULL DEFAULT 0,
+    by_name VARCHAR(120), count_id VARCHAR(40), note VARCHAR(300)`,
+  product_photos: `pid VARCHAR(190) PRIMARY KEY, url VARCHAR(500) NOT NULL, category VARCHAR(120), product VARCHAR(200), brand VARCHAR(80), by_name VARCHAR(120), at_ms BIGINT NOT NULL DEFAULT 0`,
   // Stage 2: the Expense office script runs on this server; its "sheet" lives here, row by row
   gas_rows: `sheet VARCHAR(80) NOT NULL, row_no INT NOT NULL, cells JSON NOT NULL, PRIMARY KEY (sheet, row_no)`,
   mirror_outbox: `seq BIGINT AUTO_INCREMENT PRIMARY KEY, ops JSON NOT NULL, sent TINYINT NOT NULL DEFAULT 0, at DATETIME NOT NULL, KEY (sent, seq)`,

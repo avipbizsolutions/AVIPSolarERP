@@ -45,7 +45,7 @@ function layout(o) {
   const at = tab === '/' ? 'home' : tab.startsWith('/sales/invoices') ? 'invoices' : tab.startsWith('/sales') ? 'sales' : tab.startsWith('/users') ? 'users' : tab.startsWith('/settings') ? 'settings' : tab.startsWith('/prices') ? 'prices' : 'expense';
   const sub = at === 'sales' ? [].concat(u.backend ? [] : [['/sales', 'Overview']], [['/sales/leads', 'Leads'], ['/sales/visits', 'Site visits']], u.admin ? [['/sales/receipts', 'Cash receipts']] : [])
     : at === 'expense' ? [['/expense', 'Overview'], ['/expense/claims', 'Claims'], ['/expense/advances', 'Advances']]
-      : at === 'prices' ? [['/prices', 'B2B Price Offer'], ['/prices/hsn', 'HSN codes'], ['/prices/history', 'Change history'], ['/prices/offer', 'Printable price list']] : [];
+      : at === 'prices' ? [['/prices', 'B2B Price Offer'], ['/prices/hsn', 'HSN codes'], ['/prices/stock', 'Stock'], ['/prices/photos', 'Product photos'], ['/prices/history', 'Change history'], ['/prices/offer', 'Printable price list']] : [];
   const subOn = (h) => (h === '/sales' || h === '/expense' || h === '/prices' ? tab === h : tab.startsWith(h));
   const s = o.sync || {}, src = o.sales ? 'visit log sheet' : 'Expense sheet';
   let note = '';
@@ -227,6 +227,58 @@ ${d.error ? `<div class="note bad">${esc(d.error)}</div>` : ''}${d.note ? `<div 
 ${rows.map((r, i) => `<tr><td><select name="category_${i}" aria-label="Category, line ${i + 1}">${opt(r.category || '')}</select></td><td><input name="word_${i}" value="${esc(r.word || '')}" maxlength="80" aria-label="Word, line ${i + 1}"></td><td><input name="code_${i}" value="${esc(r.code || '')}" maxlength="8" inputmode="numeric" aria-label="HSN code, line ${i + 1}" style="width:120px"></td><td><input name="note_${i}" value="${esc(r.note || '')}" maxlength="200" aria-label="Note, line ${i + 1}" style="min-width:240px"></td></tr>`).join('')}
 </tbody></table></div><input type="hidden" name="n" value="${rows.length}">
 <p style="margin-top:14px"><button class="pbtn" style="font:inherit;font-weight:600">Save HSN codes</button> <span class="mut">Empty a line's category and code to remove it. The last lines are spare, for new ones.</span></p></form>`;
+}
+
+// ---- Bihar Solar Circle: godown stock and product photos (founders)
+const qtyOf = (v) => (v === null || v === undefined || v === '' ? '' : Number(v).toLocaleString('en-IN', { maximumFractionDigits: 3 }));
+const istWhen = (ms) => { if (!ms) return ''; const t = new Date(Number(ms) + 5.5 * 3600 * 1000).toISOString(); return dmy(t.slice(0, 10)) + ' ' + t.slice(11, 16); };
+function connectBox(d) {
+  return `<div class="note"><b>One step is left: connect the Bihar Solar Circle app.</b> Until then the app keeps using the Google Sheet and this page stays empty.
+<ol style="margin:8px 0 0 18px;line-height:1.7"><li>Open the price sheet → Extensions → Apps Script.</li><li>Replace everything in <b>Code.gs</b> with the new script (Claude gives the link).</li>
+<li>Left side → Project Settings (gear) → Script Properties → Add: property <code>ERP_CIRCLE_KEY</code>, value below → Save.</li><li>Deploy → Manage deployments → pencil → Version: New version → Deploy.</li>
+<li>Open Stock in the app once. The sheet's stock and photos are copied here at that moment.</li></ol>
+<p style="margin:10px 0 0">Value for <code>ERP_CIRCLE_KEY</code> (keep it private): <input readonly value="${esc(d.key)}" aria-label="Key for the script" style="width:min(100%,460px);font-family:monospace"></p></div>`;
+}
+function pricesStockPage(d) {
+  const ok = (m) => (m ? `<div class="note" style="background:#e1f3e8;border-color:#b5dcc4">${esc(m)}</div>` : '');
+  if (!d.moved) return `<h1>Stock</h1><p class="sub">What is in the godown, as counted in the Bihar Solar Circle app.</p>${connectBox(d)}`;
+  if (d.count) {
+    const c = d.count;
+    return `<h1>Stock count ${esc(c.countId)}</h1><p class="sub">${esc(istWhen(c.date))} · counted by ${esc(c.by)} · ${esc(c.godown)} · <a href="/prices/stock">Back to stock</a></p>
+<div class="tw"><table><thead><tr><th>Category</th><th>Product</th><th>Unit</th><th class="r">Counted</th><th class="r">Before</th><th class="r">Difference</th><th>Note</th></tr></thead><tbody>
+${c.items.map((i) => `<tr><td>${esc(i.category)}</td><td>${esc(i.name)}</td><td>${esc(i.unit)}</td><td class="r">${qtyOf(i.qty)}</td><td class="r">${qtyOf(i.last)}</td><td class="r"${i.diff ? ' style="font-weight:600;color:' + (i.diff < 0 ? '#b3261e' : '#1c6e3d') + '"' : ''}>${i.diff ? (i.diff > 0 ? '+' : '') + qtyOf(i.diff) : ''}</td><td>${esc(i.note)}</td></tr>`).join('')}
+</tbody></table></div>`;
+  }
+  const rows = d.current.slice().sort((a, b) => String(a.category).localeCompare(String(b.category)) || String(a.product).localeCompare(String(b.product)));
+  const state = (r) => { const q = Number(r.qty) || 0; return q <= 0 ? '<span class="chip bad">Out</span>' : r.min_level !== null && q < Number(r.min_level) ? '<span class="chip warn">Low</span>' : ''; };
+  const out = rows.filter((r) => (Number(r.qty) || 0) <= 0).length, low = rows.filter((r) => (Number(r.qty) || 0) > 0 && r.min_level !== null && Number(r.qty) < Number(r.min_level)).length;
+  return `<style>.chip{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12.5px;font-weight:600}.chip.bad{background:#fde7e5;color:#b3261e}.chip.warn{background:#fff1d6;color:#8a5a00}.minl{width:90px;text-align:right}</style>
+<h1>Stock</h1><p class="sub">What is in the godown (${esc(d.godown)}), as counted in the Bihar Solar Circle app. ${rows.length} products · ${out} out · ${low} below the minimum level. Counting is done in the app; here you set the minimum levels and read the counts.</p>
+${d.error ? `<div class="note bad">${esc(d.error)}</div>` : ''}${ok(d.note)}
+${rows.length ? `<form method="post" action="/prices/stock/min"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}">
+<div class="tw"><table><thead><tr><th>Category</th><th>Product</th><th>Unit</th><th class="r">Quantity</th><th class="r">Minimum level</th><th></th><th>Last counted</th><th>By</th><th>Note</th></tr></thead><tbody>
+${rows.map((r, i) => `<tr><td>${esc(r.category)}</td><td>${esc(r.product)}</td><td>${esc(r.unit)}</td><td class="r"><b>${qtyOf(r.qty)}</b></td><td class="r"><input type="hidden" name="pid_${i}" value="${esc(r.pid)}"><input class="minl" name="min_${i}" value="${r.min_level === null ? '' : esc(Number(r.min_level))}" inputmode="decimal" maxlength="12" aria-label="Minimum level for ${esc(r.product)}"></td><td>${state(r)}</td><td>${esc(istWhen(r.last_counted))}</td><td>${esc(r.by_name)}</td><td>${esc(r.note)}</td></tr>`).join('')}
+</tbody></table></div><input type="hidden" name="n" value="${rows.length}">
+<p style="margin-top:14px"><button class="pbtn" style="font:inherit;font-weight:600">Save minimum levels</button> <span class="mut">A product shows "Low" in the app when its quantity is below this. Leave empty for none.</span></p></form>` : '<p class="mut">No stock has been counted yet. Start a count in the app.</p>'}
+<h2 style="margin-top:28px;font-size:17px">Past counts</h2>
+${d.history.length ? `<div class="tw"><table><thead><tr><th>Count</th><th>When</th><th>Counted by</th><th class="r">Products</th><th class="r">Changed</th></tr></thead><tbody>
+${d.history.map((h) => `<tr><td><a href="/prices/stock?count=${encodeURIComponent(h.id)}">${esc(h.id)}</a></td><td>${esc(istWhen(h.date))}</td><td>${esc(h.by)}</td><td class="r">${h.items}</td><td class="r">${h.changed}</td></tr>`).join('')}
+</tbody></table></div>` : '<p class="mut">None yet.</p>'}`;
+}
+const photoSrc = (u) => { const m = /(?:\/d\/|[?&]id=)([-\w]{20,})/.exec(String(u || '')); return /drive\.google\.com|docs\.google\.com/.test(String(u || '')) && m ? 'https://lh3.googleusercontent.com/d/' + m[1] : String(u || ''); };
+function pricesPhotosPage(d) {
+  if (!d.moved) return `<h1>Product photos</h1><p class="sub">The photo partners see for each product in the Bihar Solar Circle app.</p>${connectBox(d)}`;
+  const card = (r) => `<div class="ph" data-pid="${esc(r.pid)}" data-category="${esc(r.category)}" data-product="${esc(r.product)}" data-brand="${esc(r.brand)}">
+<div class="pic">${r.url ? `<img src="${esc(photoSrc(r.url))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span>No photo</span>'}</div>
+<div class="pn"><b>${esc(r.product)}</b>${r.brand ? ' · ' + esc(r.brand) : ''}${r.listed ? '' : ' <span class="mut">(not in the price list now)</span>'}<div class="mut">${r.by ? esc(r.by) + (r.at ? ' · ' + esc(istWhen(r.at)) : '') : ''}</div></div>
+<div class="pa"><label class="pbtn2">${r.url ? 'Change' : 'Add photo'}<input type="file" accept="image/jpeg,image/png" hidden aria-label="Photo for ${esc(r.product)}"></label>${r.url ? ' <button type="button" class="rm">Remove</button>' : ''}</div></div>`;
+  const cats = []; for (const r of d.rows) if (!cats.includes(r.category)) cats.push(r.category);
+  const missing = d.rows.filter((r) => r.listed && !r.url).length;
+  return `<style>.phg{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}.ph{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}.pic{aspect-ratio:4/3;background:#f3f5f4;border-radius:8px;display:flex;align-items:center;justify-content:center;overflow:hidden;color:#6b7772;font-size:13px}.pic img{width:100%;height:100%;object-fit:contain}.pn{font-size:14px;line-height:1.35}.pbtn2,.ph .rm{display:inline-block;font:inherit;font-size:13.5px;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:#fff;cursor:pointer}.pbtn2{background:var(--pl);color:var(--p);font-weight:600;border-color:transparent}.pbtn2:focus-within{outline:2px solid var(--p)}.ph.busy{opacity:.55}.phc{margin:22px 0 8px;font-size:16px}</style>
+<h1>Product photos</h1><p class="sub">The photo partners see for each product in the Bihar Solar Circle app. ${d.rows.filter((r) => r.listed).length} products · ${missing} without a photo (the app shows the category icon for those). A photo you add here appears in the app within about an hour.</p>
+<div id="pmsg" class="note bad" hidden></div><input type="hidden" id="pcsrf" value="${esc(d.user.csrf)}">
+${cats.map((c) => `<h2 class="phc">${esc(c || 'Other')}</h2><div class="phg">${d.rows.filter((r) => r.category === c).map(card).join('')}</div>`).join('')}
+<script src="/prices/photos/app.js"></script>`;
 }
 
 // what partners are given: the published list, laid out to print or save as PDF from the browser
@@ -748,4 +800,4 @@ ${Math.abs(r.roundOff) >= 0.005 ? `<tr><td colspan="5">Round off</td><td class="
 </main></body></html>`;
 }
 
-module.exports = { assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, settingsPage, pricesPage, pricesReviewPage, pricesHistoryPage, pricesHsnPage, pricesOfferPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };
+module.exports = { pricesStockPage, pricesPhotosPage, assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, settingsPage, pricesPage, pricesReviewPage, pricesHistoryPage, pricesHsnPage, pricesOfferPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };

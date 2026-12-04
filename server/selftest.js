@@ -328,6 +328,48 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
     assert.strictEqual(pr.appRow({ pack: 'Pallet', rate_basis: 'Per Wp', min_qty: '31', notes: 'Pallet of 27 panels', rate: '1', in_stock: 1 })[13], 'Pallet of 31 panels');
     assert.ok(v.pricesOfferPage({ data: (await pr.latest()).data, at: (await pr.latest()).at }).includes('B2B Price Offer') && v.pricesPage({ user, pub: await pr.latest(), count: 7, cats: 2 }).includes('/prices/app.js') && v.pricesPage({ user, pub: null }).includes('/prices/import'));
   }
+  { // Bihar Solar Circle: stock and product photos, asked for by the app's Google script with its key; the sheet's tabs are copied once
+    const ci = require('./circle');
+    const g = (cols, rows) => '/*O_o*/\ngoogle.visualization.Query.setResponse(' + JSON.stringify({ table: { cols: cols.map((l) => ({ label: l })), rows: rows.map((r) => ({ c: r.map((x) => (x === null ? null : { v: x })) })) } }) + ');';
+    const PC = ['Product ID', 'Photo URL', 'Preview', 'Category', 'Product', 'Brand', 'In Price List', 'Updated By', 'Updated On'];
+    const tabs = { counts: g(['Count ID', 'Counted On', 'Counted By', 'Godown', 'Product ID', 'Category', 'Product', 'Unit', 'Qty', 'Last Qty', 'Difference', 'Note'], [['SC-1', 'Date(2026,10,19,16,27,0)', 'Pankaj', 'Chirora, Patna', 'P | A', 'P', 'A 625', 'Panel', 6, null, null, null]]),
+      current: g(['Product ID', 'Category', 'Product', 'Unit', 'Qty', 'Min Level', 'Last Counted', 'Counted By', 'Count ID', 'Note'], [['P | A', 'P', 'A 625', 'Panel', 6, 2, 'Date(2026,10,19,16,27,0)', 'Pankaj', 'SC-1', null]]),
+      photos: g(PC, [['Panels | P1 | Adani', 'https://drive.google.com/file/d/abcdefghijklmnopqrstuvwx/view', null, 'Panels', 'P1', 'Adani', 'Yes', 'X', null], ['Panels | P2 | Adani', null, null, 'Panels', 'P2', 'Adani', 'Yes', null, null]]) };
+    assert.throws(() => ci.tabRows(g(['Product', 'x'], [['a', 'b']]), 'Count ID'));
+    const key = await ci.key(); assert.ok(key.length >= 40 && key === await ci.key());
+    assert.strictEqual((await ci.handle(JSON.stringify({ key: 'x', kind: 'stockStatus' }))).error, 'unauthorised');
+    assert.strictEqual(await ci.moved(), 0);
+    assert.deepStrictEqual(await ci.load(tabs), { counts: 1, current: 1, photos: 1 }); assert.ok(await ci.moved());
+    const ask = async (kind, circle, d) => ci.handle(JSON.stringify({ key, kind, user: { name: circle === 'Founder' ? 'Atul' : 'Ravi', mobile: circle === 'Founder' ? '9000000001' : '9000000002', circle }, d: d || {} }));
+    let s = await ask('stockStatus', 'Dispatch');
+    assert.ok(s.ok && s.current[0].qty === 6 && s.current[0].min === 2 && s.current[0].lastCounted === Date.UTC(2026, 10, 19, 10, 57, 0) && s.history[0].id === 'SC-1', JSON.stringify(s));
+    s = await ask('stockStatus', 'Sales Executive'); assert.ok(s.current[0].qty === 1 && s.current[0].min === null);
+    assert.ok(/NOACCESS/.test((await ask('stockStart', 'Sales Executive')).error));
+    const st = await ask('stockStart', 'Dispatch'); assert.ok(st.ok && /^SC-\d{6}-\d{4}$/.test(st.draft.id), JSON.stringify(st));
+    assert.ok(/BUSY/.test((await ask('stockStart', 'Founder')).error) && /BUSY/.test((await ask('stockSubmit', 'Founder', { items: [{ id: 'P | A', qty: 1 }] })).error));
+    assert.ok(/EMPTY/.test((await ask('stockSubmit', 'Dispatch', { items: [] })).error));
+    const sub = await ask('stockSubmit', 'Dispatch', { countId: st.draft.id, items: [{ id: 'P | A', category: 'P', name: 'A 625', unit: 'Panel', qty: 1, note: 'sold' }, { id: 'C | New', category: 'C', name: 'New', unit: 'Pc', qty: 4 }] });
+    assert.ok(sub.ok && sub.saved === 2, JSON.stringify(sub));
+    assert.ok((await ask('stockSubmit', 'Dispatch', { countId: st.draft.id, items: [{ id: 'P | A', qty: 9 }] })).duplicate, 'the same count sent twice is kept once');
+    s = await ask('stockStatus', 'Founder'); const pa = s.current.find((c) => c.id === 'P | A');
+    assert.ok(pa.qty === 1 && pa.min === 2 && pa.note === 'sold' && s.draft === null && s.history.length === 2 && s.history[0].changed === 1, JSON.stringify(s));
+    const det = await ask('stockCountDetail', 'Founder', { countId: st.draft.id }); assert.ok(det.ok && det.items.length === 2 && det.items[0].diff === -5 && det.items[1].last === null, JSON.stringify(det));
+    assert.ok(await ci.setMin('C | New', '3')); await assert.rejects(ci.setMin('C | New', 'abc'));
+    const list = [{ pid: 'Panels | P1 | Adani', category: 'Panels', product: 'P1', brand: 'Adani' }, { pid: 'Panels | P2 | Adani', category: 'Panels', product: 'P2', brand: 'Adani' }];
+    let rows = await ci.photoRows(list); assert.ok(rows.length === 2 && rows[0].url && !rows[1].url);
+    const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(20)]).toString('base64');
+    assert.ok(/NOACCESS/.test((await ask('setPhoto', 'Accountant', { id: 'Panels | P2 | Adani', image: jpg })).error));
+    assert.ok(/not a JPG/.test((await ask('setPhoto', 'Founder', { id: 'x', image: Buffer.from('hello').toString('base64') })).error));
+    const ph = await ask('setPhoto', 'Dispatch', { id: 'Panels | P2 | Adani', category: 'Panels', product: 'P2', brand: 'Adani', image: jpg });
+    assert.ok(ph.ok && /\/api\/circle\/photo\/[a-f0-9]{24}\.jpg$/.test(ph.url), JSON.stringify(ph));
+    const fname = ph.url.split('/').pop(); assert.ok(ci.photoFile(fname) && !ci.photoFile('../' + fname));
+    const pcsv = await ci.photosCsv(list); assert.ok(pcsv.startsWith('"Product ID","Photo URL"') && pcsv.includes(fname) && pcsv.split('\n').length === 4);
+    rows = await ci.photoRows(list);
+    assert.ok(v.pricesPhotosPage({ user, moved: true, rows }).includes('lh3.googleusercontent.com/d/abcdefghijklmnopqrstuvwx') && v.pricesPhotosPage({ user, moved: false, key: 'kk', rows: [] }).includes('ERP_CIRCLE_KEY'));
+    assert.ok((await ask('setPhoto', 'Founder', { id: 'Panels | P2 | Adani' })).ok); assert.strictEqual(ci.photoFile(fname), null, 'a removed photo is not kept');
+    const sp = v.pricesStockPage({ user, moved: true, godown: ci.GODOWN, current: await ci.current(), history: await ci.history(5), count: null });
+    assert.ok(sp.includes('Save minimum levels') && sp.includes('SC-1') && v.pricesStockPage({ user, moved: true, count: await ci.countDetail(st.draft.id) }).includes('Difference') && v.pricesStockPage({ user, moved: false, key: 'kk' }).includes('kk'));
+  }
   await db.dropAll();
   console.log(`self-test passed: ${t.n} claims, ${c.advances} advances, ${c.requests} requests, ${bal.length} people`);
   process.exit(0);

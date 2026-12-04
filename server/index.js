@@ -111,6 +111,24 @@ http.createServer(async (req, res) => {
       const t = pub.at instanceof Date ? pub.at : new Date(pub.at);
       return send(res, 200, `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][t.getMonth()]} ${t.getDate()}, ${t.getFullYear()}`, 'text/plain; charset=utf-8', pubHead);
     }
+    // Bihar Solar Circle: its Google office script hands stock and photo requests here (with its key); photos and their list are public like the sheet's tab was
+    if (p === '/api/circle') {
+      if (req.method !== 'POST') return send(res, 200, JSON.stringify({ ok: true }), 'application/json');
+      let body; try { body = await raw(req, 9 * 1024 * 1024); } catch (_) { return send(res, 413, JSON.stringify({ ok: false, error: 'Too large to send.' }), 'application/json'); }
+      return send(res, 200, JSON.stringify(await require('./circle').handle(body)), 'application/json');
+    }
+    if (p === '/api/circle/photos.csv' || p.startsWith('/api/circle/photo/')) {
+      if (req.method !== 'GET') return send(res, 405, 'GET only', 'text/plain');
+      const ci = require('./circle');
+      if (p.endsWith('photos.csv')) {
+        const pub = await require('./prices').latest();
+        if (!pub || !(await ci.moved())) return send(res, 404, 'Not here yet', 'text/plain');
+        return send(res, 200, await ci.photosCsv(pub.data.items), 'text/csv; charset=utf-8', { 'Cache-Control': 'public, max-age=60' });
+      }
+      const f = ci.photoFile(p.slice('/api/circle/photo/'.length));
+      if (!f) return send(res, 404, 'Not found', 'text/plain');
+      return send(res, 200, require('fs').readFileSync(f.file), f.type, { 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
+    }
     if (p === '/api/device') {
       if (req.method !== 'POST') return send(res, 200, JSON.stringify({ ok: true }), 'application/json');
       let body;
@@ -168,7 +186,7 @@ http.createServer(async (req, res) => {
       return go(res, '/sales/receipts?removed=' + encodeURIComponent(no));
     }
     // the pages below that save something take a POST (each checks its own form token); everything else is read-only
-    const POSTS = ['/settings', '/prices/save', '/prices/import', '/prices/publish', '/prices/discard', '/prices/category', '/prices/hsn', '/expense/claims/approve', '/expense/claims/paid', '/expense/advances/decide', '/expense/advances/pay', '/sales/leads/new', '/sales/leads/assign', '/sales/leads/delete', '/sales/invoices/new', '/sales/invoices/cancel', '/expense/claims/review'];
+    const POSTS = ['/settings', '/prices/save', '/prices/import', '/prices/publish', '/prices/discard', '/prices/category', '/prices/hsn', '/prices/stock/min', '/prices/photos/set', '/expense/claims/approve', '/expense/claims/paid', '/expense/advances/decide', '/expense/advances/pay', '/sales/leads/new', '/sales/leads/assign', '/sales/leads/delete', '/sales/invoices/new', '/sales/invoices/cancel', '/expense/claims/review'];
     if (req.method !== 'GET' && !(req.method === 'POST' && (p.startsWith('/users/') || POSTS.includes(p)))) return send(res, 405, 'This page cannot be saved. Go back and refresh.', 'text/plain');
 
     const limited = user.role === 'Approver'; // managers do not see founders' advances
@@ -202,6 +220,29 @@ http.createServer(async (req, res) => {
       const pr = require('./prices');
       const ppage = async (tab, title, body, code, extra) => send(res, code || 200, v.layout({ tab, title, body, user, quiet: true, connected: true, sync: null, live: true }), undefined, extra);
       const okForm = (f) => sameSite(req) && f.csrf && f.csrf === user.csrf;
+      if (p === '/prices/stock' || p === '/prices/stock/min' || p.startsWith('/prices/photos')) {
+        const ci = require('./circle'), was = await ci.moved();
+        const jsCsp = { 'Content-Security-Policy': "default-src 'none'; img-src 'self' https:; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" };
+        if (p === '/prices/photos/app.js') return send(res, 200, require('fs').readFileSync(require('path').join(__dirname, 'static', 'photos.js')), 'text/javascript; charset=utf-8');
+        if (p === '/prices/photos/set') {
+          let b; try { b = JSON.parse(await raw(req, 9 * 1024 * 1024)); } catch (_) { return send(res, 400, JSON.stringify({ ok: false, error: 'Could not read the photo.' }), 'application/json'); }
+          if (req.method !== 'POST' || !sameSite(req) || !b || b.csrf !== user.csrf) return send(res, 403, JSON.stringify({ ok: false, error: 'This page was open from an earlier login. Refresh it.' }), 'application/json');
+          if (!was) return send(res, 200, JSON.stringify({ ok: false, error: 'Connect the app first.' }), 'application/json');
+          try { const url = await ci.putPhoto(b, user.name + ' (web)'); console.log(new Date().toISOString(), 'product photo', url ? 'set' : 'removed', 'by', user.name); return send(res, 200, JSON.stringify({ ok: true, url }), 'application/json'); }
+          catch (e) { return send(res, 200, JSON.stringify({ ok: false, error: String(e.message || e).slice(0, 200) }), 'application/json'); }
+        }
+        if (p === '/prices/stock/min') {
+          const f = Object.fromEntries(new URLSearchParams(await raw(req, 300000)));
+          if (req.method !== 'POST' || !okForm(f)) return go(res, '/prices/stock?bad=' + encodeURIComponent('This page was open from an earlier login. Nothing was changed. Try again.'));
+          try { const n = Math.min(Number(f.n) || 0, 3000); for (let i = 0; i < n; i++) if (f['pid_' + i]) await ci.setMin(f['pid_' + i], f['min_' + i]); }
+          catch (e) { return go(res, '/prices/stock?bad=' + encodeURIComponent(String(e.message || e).slice(0, 200))); }
+          return go(res, '/prices/stock?note=' + encodeURIComponent('Minimum levels saved.'));
+        }
+        const base = { user, moved: was, key: was ? '' : await ci.key(), note: clip(q.note, 300), error: clip(q.bad, 300) };
+        if (p === '/prices/stock') return ppage(p, 'Stock', v.pricesStockPage(Object.assign(base, was ? { godown: ci.GODOWN, current: await ci.current(), history: await ci.history(30), count: q.count ? await ci.countDetail(q.count) : null } : {})));
+        if (p === '/prices/photos') { const pub = await pr.latest(); return ppage(p, 'Product photos', v.pricesPhotosPage(Object.assign(base, { rows: was ? await ci.photoRows(pub ? pub.data.items : []) : [] })), 200, jsCsp); }
+        return send(res, 404, 'Not found', 'text/plain');
+      }
       if (p === '/prices/app.js') return send(res, 200, require('fs').readFileSync(require('path').join(__dirname, 'static', 'prices.js')), 'text/javascript; charset=utf-8');
       if (p === '/prices/data') {
         const pub = await pr.latest();
