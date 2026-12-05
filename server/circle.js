@@ -251,7 +251,7 @@ async function state() {
   const cur = await current();
   const [[c]] = await pool.query(`SELECT COUNT(DISTINCT count_id) n, COUNT(*) r FROM ${T('stock_counts')}`), [[p]] = await pool.query(`SELECT COUNT(*) n FROM ${T('product_photos')}`);
   const mark = crypto.createHash('sha1').update(cur.map((r) => r.pid + '=' + (Number(r.qty) || 0)).sort().join('\n')).digest('hex').slice(0, 10);
-  return { since: new Date(at).toISOString().slice(0, 16), products: cur.length, counts: Number(c.n), countRows: Number(c.r), photos: Number(p.n), mark };
+  return { since: new Date(at).toISOString().slice(0, 16), products: cur.length, counts: Number(c.n), countRows: Number(c.r), photos: Number(p.n), mark, check: Math.round(cur.reduce((t, r) => t + (Number(r.qty) || 0) * r.pid.length, 0) * 1000) };
 }
 
 module.exports = { state, key, moved, handle, load, importFromSheet, gvizTable, tabRows, stockStatus, stockStart, stockSubmit, stockCancel, stockCountDetail, countDetail, current, history, setMin, putPhoto, photoRows, photosCsv, photoFile, when, GODOWN };
