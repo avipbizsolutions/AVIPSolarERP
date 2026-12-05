@@ -32,6 +32,6 @@
   document.addEventListener('click', function (e) {
     var b = e.target; if (!b.matches || !b.matches('.ph .rm')) return;
     var card = b.closest('.ph');
-    if (window.confirm('Remove the photo of "' + card.getAttribute('data-product') + '"? The app will show the category icon.')) send(card, {});
+    if (window.confirm('Delete the photo of "' + card.getAttribute('data-product') + '"? The app will show the category icon.')) send(card, {});
   });
 })();
