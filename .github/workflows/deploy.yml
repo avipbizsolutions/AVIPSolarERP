@@ -58,6 +58,12 @@ jobs:
           for f in Code.gs AuthClient.gs ErpBridge.gs; do curl -fsSL "$S/apps-script/$f" -o "server/gas/sales/$f"; done
           grep -q 'function erpBridge_' server/gas/sales/ErpBridge.gs && grep -q 'function saveVisit' server/gas/sales/Code.gs
           echo "office scripts fetched: expense $(sha1sum < server/gas/expense/Code.gs | cut -c1-8), sales $(sha1sum < server/gas/sales/Code.gs | cut -c1-8)"
+          # Bihar Solar Circle's office script: after its move the same code runs on this server
+          C=https://raw.githubusercontent.com/avipbizsolutions/AVIPEstimateMaker/main
+          mkdir -p server/gas/circle
+          for f in Code.gs AuthClient.gs; do curl -fsSL "$C/apps-script/$f" -o "server/gas/circle/$f"; done
+          grep -q 'function erpOffice_' server/gas/circle/Code.gs && grep -q 'function authUser_' server/gas/circle/AuthClient.gs
+          echo "circle office script: $(sha1sum < server/gas/circle/Code.gs | cut -c1-8)"
           # the Expense office script itself: after the move the same code runs on this server
           mkdir -p server/gas/expense
           curl -fsSL "$B/apps-script/Code.gs" -o server/gas/expense/Code.gs

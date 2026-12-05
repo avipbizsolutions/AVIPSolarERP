@@ -52,6 +52,9 @@ const TABLES = {
   sales_rows: `sheet VARCHAR(80) NOT NULL, row_no INT NOT NULL, cells JSON NOT NULL, PRIMARY KEY (sheet, row_no)`,
   sales_outbox: `seq BIGINT AUTO_INCREMENT PRIMARY KEY, ops JSON NOT NULL, sent TINYINT NOT NULL DEFAULT 0, at DATETIME NOT NULL, KEY (sent, seq)`,
   // the login service (Team Directory): people, roles and PIN codes live here after its move; the sheet is kept as a copy
+  // Bihar Solar Circle's office (partners, estimates log, tax invoices, app settings) once it runs here: its "sheet", and the copy back into the Google Sheet
+  circle_rows: `sheet VARCHAR(80) NOT NULL, row_no INT NOT NULL, cells JSON NOT NULL, PRIMARY KEY (sheet, row_no)`,
+  circle_outbox: `seq BIGINT AUTO_INCREMENT PRIMARY KEY, ops JSON NOT NULL, sent TINYINT NOT NULL DEFAULT 0, at DATETIME NOT NULL, KEY (sent, seq)`,
   auth_rows: `sheet VARCHAR(80) NOT NULL, row_no INT NOT NULL, cells JSON NOT NULL, PRIMARY KEY (sheet, row_no)`,
   auth_outbox: `seq BIGINT AUTO_INCREMENT PRIMARY KEY, ops JSON NOT NULL, sent TINYINT NOT NULL DEFAULT 0, at DATETIME NOT NULL, KEY (sent, seq)`,
   // Sales app: a readable copy of the visit log sheet (PAN and Aadhaar digits are never copied)

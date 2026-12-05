@@ -8,13 +8,13 @@ const rt = require('./runtime');
 const bridges = require('./bridge');
 const { pool, T } = require('../db');
 
-const APP = workerData.app || 'expense';            // 'expense' | 'sales' | 'auth' (the login service itself)
-const SALES = APP === 'sales', AUTH = APP === 'auth';
+const APP = workerData.app || 'expense';            // 'expense' | 'sales' | 'circle' | 'auth' (the login service itself)
+const SALES = APP === 'sales', AUTH = APP === 'auth', CIRCLE = APP === 'circle';
 const bridge = SALES ? bridges.sales : bridges;
-const ROWS = AUTH ? 'auth_rows' : SALES ? 'sales_rows' : 'gas_rows', OUTBOX = AUTH ? 'auth_outbox' : SALES ? 'sales_outbox' : 'mirror_outbox';
+const ROWS = AUTH ? 'auth_rows' : SALES ? 'sales_rows' : CIRCLE ? 'circle_rows' : 'gas_rows', OUTBOX = AUTH ? 'auth_outbox' : SALES ? 'sales_outbox' : CIRCLE ? 'circle_outbox' : 'mirror_outbox';
 const DIR = workerData.scriptDir;
 let sheets = {}, ctx = null, journal = [];
-const photos = SALES ? null : rt.photoStore(workerData.photoDir, (id) => bridge.askSync(rt.httpSync, 'erpPhoto', { id }));
+const photos = SALES || CIRCLE ? null : rt.photoStore(workerData.photoDir, (id) => bridge.askSync(rt.httpSync, 'erpPhoto', { id }));
 const files = SALES ? rt.fileStore(workerData.fileDir, 'https://erp.avipsolar.in') : null;
 // how the visit log sheet shows its dates (the app's team view reads them as shown): checked against the real sheet by the practice run
 const salesDisplay = (sheet, col, v) => rt.sheetDate(v);
@@ -37,9 +37,20 @@ async function loadAll() {
     rt.load(ctx, path.join(DIR, 'Code.gs'));
     return Object.keys(sheets).length;
   }
-  ctx = SALES ? rt.makeContext(sheets, { props: {}, drive: files.DriveApp, http: rt.httpSync, journal, display: salesDisplay })
-    : rt.makeContext(sheets, { props: {}, photos, http: rt.httpSync, journal });
-  for (const f of SALES ? ['AuthClient.gs', 'ErpBridge.gs', 'Code.gs'] : ['AuthClient.gs', 'Code.gs']) rt.load(ctx, path.join(DIR, f));
+  if (CIRCLE) {
+    // Bihar Solar Circle: the partners' PINs need the key the Google script scrambled them with; stock and photos are this server's own (asked over the local address)
+    const key = async (k) => { const [[r]] = await pool.query(`SELECT v FROM ${T('settings')} WHERE k = ?`, [k]); return r ? String(r.v) : ''; };
+    const props = workerData.testProps || { SAATHI_SECRET: await key('circle_secret'), ERP_CIRCLE_KEY: await key('circle_key'), ERP_CIRCLE_ON: '1' };
+    if (!props.SAATHI_SECRET) throw new Error('the partners\' PIN key is missing');
+    const local = workerData.localUrl || `http://127.0.0.1:${Number(process.env.PORT) || 3210}`;
+    const http = (url, o) => rt.httpSync(String(url).replace(/^https:\/\/erp\.avipsolar\.in(?=\/)/, local), o);
+    ctx = rt.makeContext(sheets, { props, http, journal });
+    for (const f of ['AuthClient.gs', 'Code.gs']) rt.load(ctx, path.join(DIR, f));
+  } else {
+    ctx = SALES ? rt.makeContext(sheets, { props: {}, drive: files.DriveApp, http: rt.httpSync, journal, display: salesDisplay })
+      : rt.makeContext(sheets, { props: {}, photos, http: rt.httpSync, journal });
+    for (const f of SALES ? ['AuthClient.gs', 'ErpBridge.gs', 'Code.gs'] : ['AuthClient.gs', 'Code.gs']) rt.load(ctx, path.join(DIR, f));
+  }
   if (SALES) {
     // two things still need the office Google account: the shared documents folder and the hand-over to Installation
     ctx.listDocs = () => { try { return bridge.askSync(rt.httpSync, 'erpCall', { fn: 'listDocs' }).result; } catch (e) { return { ok: true, documents: [], note: 'documents not reachable' }; } };
@@ -122,6 +133,13 @@ async function handle(m) {
       return { ok: true, wrote, result };
     }
   }
+  if (CIRCLE && m.type === 'export') { const n = (t) => (sheets[t] ? Math.max(0, sheets[t].getLastRow() - 1) : 0); return { partners: n('Surya Saathi'), estimates: n('Quotations Log'), invoices: n('Tax Invoices') }; }
+  if (CIRCLE && m.type === 'circleRead') { // the founders' pages: the tabs as they stand (big app data left out)
+    const out = {};
+    for (const t of m.tabs || []) { const sh = sheets[t]; out[t] = sh ? sh.data.map((r) => rt.encodeRow(r.map((v, j) => (typeof v === 'string' && v.length > 2000 && m.lean ? '' : v)))) : []; }
+    return { ok: true, tabs: out };
+  }
+  if (CIRCLE && m.type === 'circleEdit') return circleEdit(m);
   if (m.type === 'export' && SALES) {
     // with each person's Sales App Role, so the dashboard can keep the franchisees apart
     let people = null;
@@ -291,6 +309,26 @@ async function deleteVisit(m) {
   sv.deleteRow(at + 1);
   try { await save(); } catch (e) { console.error('save failed:', e.message); try { await loadAll(); } catch (_) { ctx = null; } return { ok: false, error: 'Could not save. Try again in a minute.' }; }
   return { ok: true, wrote: true, customer: String(cell('Customer')), calls };
+}
+
+/** A founder's change from the dashboard: cells of one row, found by the value in one column (only the tabs and columns the dashboard offers). */
+const EDITABLE = { 'Surya Saathi': ['Status', 'Reset PIN', 'Surya Saathi Company', 'Contact Person', 'GST No', 'City', 'Address'],
+  'Tax Invoices': ['IRN', 'Ack No', 'Ack Date', 'Signed QR Code'], 'App Settings': ['Value'] };
+async function circleEdit(m) {
+  const sh = sheets[m.tab], cols = EDITABLE[m.tab];
+  if (!sh || !cols || !sh.data.length) return { ok: false, error: 'Not available.' };
+  const H = sh.data[0].map((h) => String(h).trim()), kc = H.indexOf(String(m.keyCol));
+  const norm = (v) => (m.keyCol === 'Mobile' ? String(v).replace(/\D/g, '').slice(-10) : String(v).trim());
+  const at = kc < 0 ? -1 : sh.data.findIndex((r, i) => i > 0 && norm(r[kc] === undefined ? '' : r[kc]) === norm(m.key));
+  if (at < 0) return { ok: false, error: 'That line is not there any more.' };
+  for (const [col, v] of Object.entries(m.set || {})) {
+    const c = H.indexOf(col);
+    if (c < 0 || !cols.includes(col)) return { ok: false, error: 'That cannot be changed here.' };
+    sh.set(at + 1, c + 1, v);
+  }
+  if (!changed()) return { ok: true, wrote: false };
+  try { await save(); ctx._clearCache(); } catch (e) { console.error('save failed:', e.message); try { await loadAll(); } catch (_) { ctx = null; } return { ok: false, error: 'Could not save. Try again in a minute.' }; }
+  return { ok: true, wrote: true };
 }
 
 let chain = Promise.resolve();

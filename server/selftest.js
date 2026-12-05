@@ -370,6 +370,44 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
     const sp = v.pricesStockPage({ user, moved: true, godown: ci.GODOWN, current: await ci.current(), history: await ci.history(5), count: null });
     assert.ok(sp.includes('Save minimum levels') && sp.includes('SC-1') && v.pricesStockPage({ user, moved: true, count: await ci.countDetail(st.draft.id) }).includes('Difference') && v.pricesStockPage({ user, moved: false, key: 'kk' }).includes('kk'));
   }
+  { // Bihar Solar Circle's office on this server: the real script in a worker, rows as the move loads them, founders' edits, the app's settings feed
+    const co = require('./circle-office');
+    const cu = { id: 'AVIP001', name: 'Atul', mobile: '9000000001', role: 'Admin', roles: { circle: 'Founder', expense: 'Admin' } };
+    const mkC = () => { const w = new Worker(path.join(__dirname, 'gas/worker.js'), { workerData: { app: 'circle', scriptDir: path.join(__dirname, 'gas/circle'), testUser: cu, localUrl: 'http://127.0.0.1:9', testProps: { SAATHI_SECRET: 's'.repeat(72), ERP_CIRCLE_KEY: 'k'.repeat(48), ERP_CIRCLE_ON: '1' } } }); let n = 0; const wait = new Map();
+      w.on('message', (m) => { const f = wait.get(m.id); wait.delete(m.id); m.error ? f[1](new Error(m.error)) : f[0](m.result); });
+      return { w, send: (m) => new Promise((res, rej) => { const id = ++n; wait.set(id, [res, rej]); w.postMessage(Object.assign({ id }, m)); }) }; };
+    const CKEY = (fs.readFileSync(path.join(__dirname, 'gas/circle/Code.gs'), 'utf8').match(/const SHARED_KEY = '([^']+)'/) || [])[1];
+    await db.pool.query(`DELETE FROM ${db.T('circle_rows')}`);
+    const SC = ['Registered On', 'Surya Saathi Company', 'Contact Person', 'Mobile', 'GST No', 'City', 'Device ID', 'App Version', 'Address', 'Device', 'Android', 'Last Login', 'Logins', 'Status', 'Reset PIN', 'Added By', 'PIN (scrambled)', 'Must Change PIN'];
+    const put = async (tab, rows) => { for (let i = 0; i < rows.length; i++) await db.pool.query(`INSERT INTO ${db.T('circle_rows')} (sheet, row_no, cells) VALUES (?,?,?)`, [tab, i + 1, JSON.stringify(rows[i])]); };
+    await put('Surya Saathi', [SC, [{ d: Date.UTC(2026, 9, 1) }, 'Old Traders', 'Mohan', '9811111111', '', 'Gaya', '', '', '', '', '', '', 3, 'Active', false, 'Self (app)', '', '']]);
+    await put('App Settings', [['Key', 'Value', 'What it controls'], ['invoice_prefix', 'BSC', ''], ['saathi_log_url', 'https://script.google.com/macros/s/x/exec', ''], ['price_last_updated', 'Nov 18, 2026', 'old'], ['phone', '+91 9939476289', '']]);
+    const kc = mkC(); assert.strictEqual((await kc.send({ type: 'load' })).sheets, 2);
+    const askC = async (body) => JSON.parse((await kc.send({ type: 'post', body: JSON.stringify(Object.assign({ key: CKEY }, body)) })).text);
+    let c = await askC({ kind: 'login', mobile: '9811111111', pin: '1234' }); assert.ok(c.ok && c.mustSetPin, 'a partner from the sheet logs in: ' + JSON.stringify(c));
+    c = await askC({ kind: 'register', mobile: '9822222222', company: 'New Solar', contact: 'Asha', city: 'Patna' }); assert.ok(c.ok, JSON.stringify(c));
+    c = await askC({ kind: 'invoiceCreate', token: 't', requestId: 'R1', mobile: '9822222222', company: 'New Solar', total: 1180, received: 0 }); assert.ok(c.ok && /^BSC\/\d\d-\d\d\/0001$/.test(c.number), JSON.stringify(c));
+    c = await askC({ kind: 'estimate', number: 'Q-7', company: 'New Solar', mobile: '9822222222', grandTotal: 500, installId: 'd' }); assert.ok(c.ok, JSON.stringify(c));
+    const gasT = { circle: { admin: (m) => kc.send(m) } };
+    assert.ok((await co.edit(gasT, 'Surya Saathi', 'Mobile', '+91 98111 11111', { Status: 'Blocked' })).wrote);
+    assert.ok(/BLOCKED/.test((await askC({ kind: 'login', mobile: '9811111111', pin: '1234' })).error), 'a block from the dashboard holds');
+    await assert.rejects(co.edit(gasT, 'Surya Saathi', 'Mobile', '9811111111', { 'PIN (scrambled)': 'x' }));
+    await assert.rejects(co.edit(gasT, 'Quotations Log', 'Quotation No', 'Q-7', { Items: 'x' }));
+    const inv = co.objects((await co.read(gasT, ['Tax Invoices']))['Tax Invoices'])[0];
+    assert.ok((await co.edit(gasT, 'Tax Invoices', 'Invoice No', inv['Invoice No'], { IRN: 'a'.repeat(64), 'Ack No': '1123' })).wrote);
+    c = await askC({ kind: 'invoiceList', token: 't' }); assert.ok(c.invoices[0].irn === 'a'.repeat(64) && c.invoices[0].ackNo === '1123', JSON.stringify(c.invoices[0]));
+    await co.edit(gasT, 'App Settings', 'Key', 'saathi_log_url', { Value: co.OFFICE_URL });
+    const csv = await co.settingsCsv(gasT, 'Dec 4, 2026');
+    assert.ok(csv.startsWith('"Key","Value"') && csv.includes('"saathi_log_url","https://erp.avipsolar.in/api/circle/office"') && csv.includes('"price_last_updated","Dec 4, 2026"'), csv);
+    const [ob] = await db.pool.query(`SELECT COUNT(*) n FROM ${db.T('circle_outbox')}`); assert.ok(ob[0].n >= 5, 'every change waits to be copied into the sheet');
+    const rd = await co.read(gasT, ['Surya Saathi', 'Quotations Log', 'Tax Invoices', 'App Settings']);
+    assert.ok(v.circlePartnersPage({ user, rows: co.objects(rd['Surya Saathi']), q: '' }).includes('Unblock') && !v.circlePartnersPage({ user, rows: co.objects(rd['Surya Saathi']), q: '' }).includes('PIN (scrambled)'));
+    assert.ok(v.circleEstimatesPage({ rows: co.objects(rd['Quotations Log']), q: 'q-7' }).includes('Q-7') && v.circleInvoicesPage({ rows: co.objects(rd['Tax Invoices']) }).includes('Entered'));
+    assert.ok(v.circleInvoicePage({ user, inv: co.objects(rd['Tax Invoices'])[0] }).includes('Signed QR Code') && v.circleSettingsPage({ user, rows: rd['App Settings'] }).includes('invoice_prefix'));
+    assert.ok(v.circleHomePage({ partners: co.objects(rd['Surya Saathi']), estimates: co.objects(rd['Quotations Log']), invoices: co.objects(rd['Tax Invoices']), mirror: { waiting: 3 } }).includes('Tax invoices'));
+    assert.ok(v.circleMovePage({ user, st: { moved: false, script: false, error: 'x' }, prog: { running: false, error: '' } }).includes('New version') && v.circleMovePage({ user, st: { script: true }, prog: { running: false } }).includes('Move the office now'));
+    await kc.w.terminate();
+  }
   await db.dropAll();
   console.log(`self-test passed: ${t.n} claims, ${c.advances} advances, ${c.requests} requests, ${bal.length} people`);
   process.exit(0);

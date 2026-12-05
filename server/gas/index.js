@@ -94,13 +94,31 @@ function makeApp(cfg) {
     try { const r = await send(m); if (r.wrote) { refresh(); mirrorSoon(); } return r; }
     catch (e) { return { ok: false, error: 'The office server is busy. Try again in a minute.' }; }
   }
-  return { boot, post, admin, mirrorState, isMaster: () => master, isLoaded: () => loaded, tell: (m) => (worker && loaded ? send(m).catch(() => null) : Promise.resolve(null)) };
+  return { boot, post, admin, mirrorState, reload: () => load(), isMaster: () => master, isLoaded: () => loaded, tell: (m) => (worker && loaded ? send(m).catch(() => null) : Promise.resolve(null)) };
 }
 
 const expense = makeApp({ name: 'expense', bridge: bridges, scriptDir: path.join(__dirname, 'expense'), outbox: 'mirror_outbox',
   rebuild: async (data) => { const c = await sync.importExpense(data); return `${c.claims} claims, ${c.advances} advances, ${c.requests} requests`; } });
 const sales = makeApp({ name: 'sales', bridge: bridges.sales, scriptDir: path.join(__dirname, 'sales'), outbox: 'sales_outbox',
   rebuild: async (dump) => { const c = await require('../sync-sales').importSales(dump); return `${c.leads} leads, ${c.visits} site visits, ${c.calls} follow-up calls`; } });
+
+// Bihar Solar Circle: its Google script (at the address the app had) is asked with the ERP's key; it keeps the sheet as a copy after the move
+const circleLink = {
+  url: '', key: '',
+  async init() { this.url = (await db.setting('circle_google_url')) || ''; this.key = (await db.setting('circle_key')) || ''; },
+  ready() { return !!(this.url && this.key); },
+  async ask(kind, body, timeoutMs) {
+    if (!this.ready()) throw new Error('The link to the Bihar Solar Circle sheet is not set up.');
+    const k = kind === 'erpMirror' ? 'erpCircleMirror' : kind;
+    const res = await fetch(this.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow',
+      body: JSON.stringify(Object.assign({ kind: k, circleKey: this.key }, body || {})), signal: AbortSignal.timeout(timeoutMs || 120000) });
+    let data; try { data = JSON.parse(await res.text()); } catch (_) { throw new Error('The Bihar Solar Circle sheet did not answer properly.'); }
+    if (!data.ok) throw new Error(data.error || 'refused');
+    return data;
+  },
+};
+const circle = makeApp({ name: 'circle', bridge: circleLink, scriptDir: path.join(__dirname, 'circle'), outbox: 'circle_outbox',
+  rebuild: async (c) => `${c.partners} partners, ${c.estimates} estimates, ${c.invoices} tax invoices` });
 
 // Expense: old photos are copied from Google Drive one at a time, slowly (Google limits how long a script may run per day)
 const photos = photoStore(PHOTO_DIR);
@@ -159,7 +177,7 @@ const auth = {
   async admin(kind, body) {
     const r = await authApp.admin({ type: 'authAdmin', kind, body });
     if (!r.ok) throw new Error(r.error || 'Not available right now.');
-    if (r.wrote) for (const a of [expense, sales]) a.tell({ type: 'clearCache' });
+    if (r.wrote) for (const a of [expense, sales, circle]) a.tell({ type: 'clearCache' });
     return r.result;
   },
 };
@@ -173,7 +191,9 @@ async function boot() {
   } catch (e) { console.error('login service setting:', e.message); }
   if (authLocal) authApp.boot();
   expense.boot(); sales.boot();
+  try { await circleLink.init(); } catch (_) {}
+  circle.boot();
   setInterval(copyOnePhoto, 90000); setTimeout(copyOnePhoto, 20000);
 }
 
-module.exports = { boot, expense, sales, auth, photos, files, idsIn, PHOTO_COLS };
+module.exports = { boot, expense, sales, circle, circleLink, auth, photos, files, idsIn, PHOTO_COLS };

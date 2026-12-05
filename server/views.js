@@ -41,12 +41,13 @@ function layout(o) {
   const u = o.user, tab = String(o.tab || '');
   // five places; what is inside Sales and Expense is on a second line
   const main = [['home', '/', 'Home', true], ['sales', u.backend ? '/sales/leads' : '/sales', 'Sales', u.sales], ['expense', '/expense', 'Expense', u.expense],
-    ['invoices', '/sales/invoices', 'Tax invoices', u.sales], ['prices', '/prices', 'Prices', u.admin], ['users', '/users', 'Users', u.admin], ['settings', '/settings', 'Settings', u.admin]].filter((x) => x[3]);
-  const at = tab === '/' ? 'home' : tab.startsWith('/sales/invoices') ? 'invoices' : tab.startsWith('/sales') ? 'sales' : tab.startsWith('/users') ? 'users' : tab.startsWith('/settings') ? 'settings' : tab.startsWith('/prices') ? 'prices' : 'expense';
+    ['invoices', '/sales/invoices', 'Tax invoices', u.sales], ['prices', '/prices', 'Prices', u.admin], ['circle', '/circle', 'Solar Circle', u.admin], ['users', '/users', 'Users', u.admin], ['settings', '/settings', 'Settings', u.admin]].filter((x) => x[3]);
+  const at = tab === '/' ? 'home' : tab.startsWith('/sales/invoices') ? 'invoices' : tab.startsWith('/sales') ? 'sales' : tab.startsWith('/users') ? 'users' : tab.startsWith('/settings') ? 'settings' : tab.startsWith('/prices') ? 'prices' : tab.startsWith('/circle') ? 'circle' : 'expense';
   const sub = at === 'sales' ? [].concat(u.backend ? [] : [['/sales', 'Overview']], [['/sales/leads', 'Leads'], ['/sales/visits', 'Site visits']], u.admin ? [['/sales/receipts', 'Cash receipts']] : [])
     : at === 'expense' ? [['/expense', 'Overview'], ['/expense/claims', 'Claims'], ['/expense/advances', 'Advances']]
+      : at === 'circle' ? [['/circle', 'Overview'], ['/circle/partners', 'Partners'], ['/circle/estimates', 'Estimates'], ['/circle/invoices', 'Tax invoices'], ['/circle/settings', 'App settings']]
       : at === 'prices' ? [['/prices', 'B2B Price Offer'], ['/prices/hsn', 'HSN codes'], ['/prices/stock', 'Stock'], ['/prices/photos', 'Product photos'], ['/prices/history', 'Change history'], ['/prices/offer', 'Printable price list']] : [];
-  const subOn = (h) => (h === '/sales' || h === '/expense' || h === '/prices' ? tab === h : tab.startsWith(h));
+  const subOn = (h) => (h === '/sales' || h === '/expense' || h === '/prices' || h === '/circle' ? tab === h : tab.startsWith(h));
   const s = o.sync || {}, src = o.sales ? 'visit log sheet' : 'Expense sheet';
   let note = '';
   if (o.quiet) note = '';
@@ -279,6 +280,88 @@ function pricesPhotosPage(d) {
 <div id="pmsg" class="note bad" hidden></div><input type="hidden" id="pcsrf" value="${esc(d.user.csrf)}">
 ${cats.map((c) => `<h2 class="phc">${esc(c || 'Other')}</h2><div class="phg">${d.rows.filter((r) => r.category === c).map(card).join('')}</div>`).join('')}
 <script src="/prices/photos/app.js"></script>`;
+}
+
+// ---- Bihar Solar Circle's office (founders)
+const CIRCLE_FIXED = ['saathi_log_url', 'price_last_updated']; // set by this server, not typed
+const istOf = (v) => (v instanceof Date ? istWhen(v.getTime()) : String(v == null ? '' : v));
+const okNote = (m) => (m ? `<div class="note" style="background:#e1f3e8;border-color:#b5dcc4">${esc(m)}</div>` : '');
+const badNote = (m) => (m ? `<div class="note bad">${esc(m)}</div>` : '');
+const csrfIn = (u) => `<input type="hidden" name="csrf" value="${esc(u.csrf)}">`;
+const yes = (v) => v === true || String(v).toUpperCase() === 'TRUE';
+function circleMovePage(d) {
+  const st = d.st, pr = d.prog;
+  const steps = `<ol style="margin:8px 0 0 18px;line-height:1.75"><li>Open the price sheet → Extensions → Apps Script.</li><li>Replace everything in <b>Code.gs</b> with the new script Claude gave you. Save.</li>
+<li>Deploy → Manage deployments → pencil → Version: <b>New version</b> → Deploy.</li><li>Refresh this page. When it says the script is ready, press <b>Move the office now</b>.</li></ol>`;
+  return `<h1>Solar Circle</h1><p class="sub">The Bihar Solar Circle app's office: partners' accounts and PINs, the estimates log, tax invoices and the app's settings. Today it runs on Google; this moves it to this server. The Google Sheet stays as a full copy, updated after every change.</p>
+${badNote(d.error)}${okNote(d.note)}
+${pr.running ? `<meta http-equiv="refresh" content="8"><div class="note">Moving now… (started by ${esc(pr.by || '')}). This page refreshes by itself.</div>` : ''}
+${pr.error && !pr.running ? `<div class="note bad"><b>The last try did not finish:</b> ${esc(pr.error)}<br>Nothing was lost: the Google script kept the office. You can try again.</div>` : ''}
+${!pr.running ? (st.script ? `<div class="note" style="background:#e1f3e8;border-color:#b5dcc4"><b>The new script is in place.</b> The move takes a minute or two. During it, partners who try something are asked to try again in a minute.</div>
+<form method="post" action="/circle/move" style="margin-top:14px">${csrfIn(d.user)}<button class="pbtn" style="font:inherit;font-weight:600">Move the office now</button></form>`
+    : `<div class="note"><b>One step first: paste the new script.</b>${st.error ? ' <span class="mut">(' + esc(st.error) + ')</span>' : ''}${steps}</div>`) : ''}`;
+}
+function circleHomePage(d) {
+  const active = d.partners.filter((r) => String(r.Mobile)).length, blocked = d.partners.filter((r) => /blocked/i.test(r.Status)).length;
+  const day = 24 * 3600 * 1000, now = Date.now();
+  const recent = d.estimates.filter((r) => r['Created On'] instanceof Date && now - r['Created On'].getTime() < 30 * day).length;
+  const inv = d.invoices.filter((r) => String(r['Invoice No']));
+  const due = inv.filter((r) => String(r.Status) !== 'Cancelled').reduce((t, r) => t + (Number(r.Balance) || 0), 0);
+  const noIrn = inv.filter((r) => String(r.Status) !== 'Cancelled' && !String(r.IRN || '')).length;
+  const m = d.mirror || {};
+  return `<h1>Solar Circle</h1><p class="sub">The Bihar Solar Circle app's office runs on this server. The Google Sheet is kept as a copy${m.waiting ? ` (${m.waiting} change(s) on their way${m.error ? ': ' + esc(m.error) : ''})` : ', up to date'}.</p>${badNote(d.error)}${okNote(d.note)}
+<div class="tw"><table><tbody>
+<tr><td><a href="/circle/partners">Partners</a></td><td class="r"><b>${active}</b></td><td class="mut">${blocked} blocked</td></tr>
+<tr><td><a href="/circle/estimates">Estimates</a></td><td class="r"><b>${d.estimates.length}</b></td><td class="mut">${recent} in the last 30 days</td></tr>
+<tr><td><a href="/circle/invoices">Tax invoices</a></td><td class="r"><b>${inv.length}</b></td><td class="mut">${inr(due)} to be received · ${noIrn} without an IRN</td></tr>
+</tbody></table></div>`;
+}
+function circlePartnersPage(d) {
+  const q = String(d.q || '').toLowerCase();
+  const rows = d.rows.filter((r) => String(r.Mobile)).filter((r) => !q || [r['Surya Saathi Company'], r['Contact Person'], r.Mobile, r.City, r['GST No']].join(' ').toLowerCase().includes(q))
+    .sort((a, b) => (b['Last Login'] instanceof Date ? b['Last Login'].getTime() : 0) - (a['Last Login'] instanceof Date ? a['Last Login'].getTime() : 0));
+  const act = (r, op, label, cls) => `<form method="post" action="/circle/partner" style="display:inline">${csrfIn(d.user)}<input type="hidden" name="mobile" value="${esc(r.Mobile)}"><input type="hidden" name="op" value="${op}"><button class="${cls || ''}" style="font:inherit;font-size:13px;padding:4px 10px;border-radius:7px;border:1px solid var(--line);background:#fff;cursor:pointer">${label}</button></form>`;
+  return `<h1>Partners</h1><p class="sub">Surya Saathis registered in the Bihar Solar Circle app. ${rows.length} shown. Block stops a login; Reset PIN makes the PIN 1234 at the next login (the partner then sets a new one).</p>${badNote(d.error)}${okNote(d.note)}
+<form method="get" action="/circle/partners" style="margin:0 0 12px"><input name="q" value="${esc(d.q)}" placeholder="Search name, mobile, city, GST" aria-label="Search partners" style="width:min(100%,320px)"> <button class="pbtn" style="font:inherit">Search</button></form>
+<div class="tw"><table><thead><tr><th>Company</th><th>Contact</th><th>Mobile</th><th>City</th><th>GST</th><th>Registered</th><th>Last login</th><th class="r">Logins</th><th>App</th><th>Status</th><th></th></tr></thead><tbody>
+${rows.map((r) => { const bl = /blocked/i.test(r.Status); return `<tr><td>${esc(r['Surya Saathi Company'])}</td><td>${esc(r['Contact Person'])}</td><td>${esc(r.Mobile)}</td><td>${esc(r.City)}</td><td>${esc(r['GST No'])}</td><td>${esc(istOf(r['Registered On']))}</td><td>${esc(istOf(r['Last Login']))}</td><td class="r">${esc(r.Logins)}</td><td>${esc(r['App Version'])}</td><td>${bl ? '<b style="color:#b3261e">Blocked</b>' : 'Active'}${yes(r['Reset PIN']) ? '<br><span class="mut">PIN reset waiting</span>' : ''}</td><td style="white-space:nowrap">${bl ? act(r, 'unblock', 'Unblock') : act(r, 'block', 'Block')} ${act(r, 'reset', 'Reset PIN')}</td></tr>`; }).join('')}
+</tbody></table></div>`;
+}
+function circleEstimatesPage(d) {
+  const q = String(d.q || '').toLowerCase();
+  const rows = d.rows.filter((r) => String(r['Quotation No'])).filter((r) => !q || [r['Quotation No'], r['Surya Saathi Company'], r['Contact Person'], r.Mobile, r['Made By']].join(' ').toLowerCase().includes(q))
+    .sort((a, b) => (b['Created On'] instanceof Date ? b['Created On'].getTime() : 0) - (a['Created On'] instanceof Date ? a['Created On'].getTime() : 0)).slice(0, 500);
+  return `<h1>Estimates</h1><p class="sub">Cost estimates made in the Bihar Solar Circle app, newest first (at most 500 shown).</p>
+<form method="get" action="/circle/estimates" style="margin:0 0 12px"><input name="q" value="${esc(d.q)}" placeholder="Search number, customer, mobile, made by" aria-label="Search estimates" style="width:min(100%,340px)"> <button class="pbtn" style="font:inherit">Search</button></form>
+<div class="tw"><table><thead><tr><th>Date</th><th>No.</th><th>Customer</th><th>Mobile</th><th>Items</th><th class="r">Total</th><th>Made by</th></tr></thead><tbody>
+${rows.map((r) => `<tr><td>${esc(istOf(r['Created On']))}</td><td>${esc(r['Quotation No'])}</td><td>${esc(r['Surya Saathi Company'])}${r['Contact Person'] ? '<br><span class="mut">' + esc(r['Contact Person']) + '</span>' : ''}</td><td>${esc(r.Mobile)}</td><td style="max-width:380px;font-size:13px">${esc(String(r.Items || '').slice(0, 300))}</td><td class="r">${inr(r['Grand Total'])}</td><td>${esc(r['Made By'])}</td></tr>`).join('')}
+</tbody></table></div>`;
+}
+function circleInvoicesPage(d) {
+  const rows = d.rows.filter((r) => String(r['Invoice No'])).sort((a, b) => (b['Invoice Date'] instanceof Date ? b['Invoice Date'].getTime() : 0) - (a['Invoice Date'] instanceof Date ? a['Invoice Date'].getTime() : 0));
+  return `<h1>Tax invoices</h1><p class="sub">Tax invoices made in the Bihar Solar Circle app. Open one to enter its e-invoice IRN, Ack No, Ack Date and signed QR code from the e-invoice portal; the app then prints them.</p>${badNote(d.error)}${okNote(d.note)}
+<div class="tw"><table><thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th class="r">Total</th><th class="r">Received</th><th class="r">Balance</th><th>Payment</th><th>IRN</th><th>Status</th></tr></thead><tbody>
+${rows.map((r) => { const c = String(r.Status) === 'Cancelled'; return `<tr${c ? ' style="opacity:.6"' : ''}><td><a href="/circle/invoices?no=${encodeURIComponent(r['Invoice No'])}">${esc(r['Invoice No'])}</a></td><td>${esc(istOf(r['Invoice Date']))}</td><td>${esc(r.Customer)}<br><span class="mut">${esc(r.GSTIN)}</span></td><td class="r">${inr(r['Invoice Total'])}</td><td class="r">${inr(r['Amount Received'])}</td><td class="r">${inr(r.Balance)}</td><td>${esc(r['Payment Status'])}</td><td>${String(r.IRN || '') ? 'Entered' : c ? '' : '<b style="color:#8a5a00">Pending</b>'}</td><td>${esc(r.Status || 'Issued')}</td></tr>`; }).join('')}
+</tbody></table></div>`;
+}
+function circleInvoicePage(d) {
+  const r = d.inv;
+  return `<h1>Tax invoice ${esc(r['Invoice No'])}</h1><p class="sub">${esc(istOf(r['Invoice Date']))} · ${esc(r.Customer)} · ${inr(r['Invoice Total'])} · ${esc(r.Status || 'Issued')} · <a href="/circle/invoices">All invoices</a></p>${badNote(d.error)}${okNote(d.note)}
+${String(r.Status) === 'Cancelled' ? `<div class="note">Cancelled: ${esc(r['Cancel Reason'])}</div>` : ''}
+<form method="post" action="/circle/invoice" style="max-width:720px;display:grid;gap:12px">${csrfIn(d.user)}<input type="hidden" name="no" value="${esc(r['Invoice No'])}">
+<label>IRN<br><input name="irn" value="${esc(r.IRN)}" maxlength="64" style="width:100%;font-family:monospace"></label>
+<label>Ack No<br><input name="ack" value="${esc(r['Ack No'])}" maxlength="40" style="width:260px"></label>
+<label>Ack Date (as on the portal)<br><input name="ackdate" value="${esc(istOf(r['Ack Date']))}" maxlength="40" style="width:260px"></label>
+<label>Signed QR Code<br><textarea name="qr" rows="5" maxlength="4000" style="width:100%;font-family:monospace;font-size:12px">${esc(r['Signed QR Code'])}</textarea></label>
+<p><button class="pbtn" style="font:inherit;font-weight:600">Save</button></p></form>`;
+}
+function circleSettingsPage(d) {
+  const rows = d.rows.slice(1).map((r) => ({ k: String(r[0] == null ? '' : r[0]).trim(), v: r[1] instanceof Date ? r[1].toISOString().slice(0, 10) : String(r[1] == null ? '' : r[1]), what: String(r[2] == null ? '' : r[2]) })).filter((r) => r.k);
+  return `<h1>App settings</h1><p class="sub">What the Bihar Solar Circle app shows and prints: company details, bank, terms, links. Phones get changes when the app next refreshes its prices. The price date and the office address are set by this server.</p>${badNote(d.error)}${okNote(d.note)}
+<form method="post" action="/circle/settings">${csrfIn(d.user)}<input type="hidden" name="n" value="${rows.length}">
+<div class="tw"><table><thead><tr><th>Setting</th><th>Value</th><th>What it controls</th></tr></thead><tbody>
+${rows.map((r, i) => { const fixed = CIRCLE_FIXED.includes(r.k); const long = r.v.length > 60 || /^(price_note|terms_|announcement|address)/.test(r.k); return `<tr><td><code>${esc(r.k)}</code><input type="hidden" name="k_${i}" value="${esc(r.k)}"></td><td>${fixed ? `<span class="mut">${esc(r.v)}</span>` : long ? `<textarea name="v_${i}" rows="2" maxlength="2000" style="width:min(100%,460px)" aria-label="${esc(r.k)}">${esc(r.v)}</textarea>` : `<input name="v_${i}" value="${esc(r.v)}" maxlength="2000" style="width:min(100%,460px)" aria-label="${esc(r.k)}">`}</td><td class="mut" style="font-size:13px">${esc(r.what)}</td></tr>`; }).join('')}
+</tbody></table></div><p style="margin-top:14px"><button class="pbtn" style="font:inherit;font-weight:600">Save settings</button></p></form>`;
 }
 
 // what partners are given: the published list, laid out to print or save as PDF from the browser
@@ -800,4 +883,4 @@ ${Math.abs(r.roundOff) >= 0.005 ? `<tr><td colspan="5">Round off</td><td class="
 </main></body></html>`;
 }
 
-module.exports = { pricesStockPage, pricesPhotosPage, assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, settingsPage, pricesPage, pricesReviewPage, pricesHistoryPage, pricesHsnPage, pricesOfferPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };
+module.exports = { CIRCLE_FIXED, circleMovePage, circleHomePage, circlePartnersPage, circleEstimatesPage, circleInvoicesPage, circleInvoicePage, circleSettingsPage, pricesStockPage, pricesPhotosPage, assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, settingsPage, pricesPage, pricesReviewPage, pricesHistoryPage, pricesHsnPage, pricesOfferPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };

@@ -34,6 +34,8 @@ class Range {
   setValues(vals) { vals.forEach((row, i) => row.forEach((v, j) => this.sh.set(this.r + i, this.c + j, v))); return this; }
   setFormula(f) { return this.setValue(f); }
   setNumberFormat() { return this; } setFontWeight() { return this; } setBackground() { return this; } setFontColor() { return this; } setFontSize() { return this; }
+  setBackgrounds() { return this; } insertCheckboxes() { return this; } setNote() { return this; } setDataValidation() { return this; } setWrap() { return this; } setHorizontalAlignment() { return this; }
+  getFormula() { const v = this.getValue(); return typeof v === 'string' && v.charAt(0) === '=' ? v : ''; }
 }
 
 class Sheet {
@@ -69,7 +71,7 @@ class Sheet {
   getLastColumn() { let n = 0; for (const row of this.data) for (let j = row.length - 1; j >= n; j--) if (!blank(row[j])) { n = j + 1; break; } return n; }
   getMaxRows() { return 1000000; }
   getMaxColumns() { return 1000; }
-  insertRowsAfter() {} insertColumnAfter() {} insertColumnsAfter() {} setFrozenRows() {}
+  insertRowsAfter() {} insertColumnAfter() {} insertColumnsAfter() {} setFrozenRows() {} hideColumns() {} showColumns() {} hideSheet() { return this; } setColumnWidth() { return this; } setRowHeights() { return this; }
   getDataRange() { return new Range(this, 1, 1, Math.max(this.getLastRow(), 1), Math.max(this.getLastColumn(), 1)); }
   appendRow(row) { const r = this.getLastRow() + 1; row.forEach((v, j) => this.set(r, j + 1, v)); }
   deleteRow(r) {
@@ -225,7 +227,8 @@ function makeContext(sheets, opt) {
     createFile: (blob) => { const f = { name: blob.name, getUrl: () => 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0' + files.length + '/view', getId: () => 'F' + files.length, setSharing() {} }; files.push(f); return f; } };
   const ctx = {
     console, Logger: { log() {} },
-    SpreadsheetApp: { getActiveSpreadsheet: () => book, openById: () => book, flush() {} },
+    SpreadsheetApp: { getActiveSpreadsheet: () => book, openById: () => book, flush() {},
+      newDataValidation: () => { const b = { requireValueInList: () => b, setAllowInvalid: () => b, setHelpText: () => b, requireCheckbox: () => b, build: () => ({}) }; return b; } },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (props[k] === undefined ? null : props[k]), setProperty: (k, v) => { props[k] = String(v); }, deleteProperty: (k) => { delete props[k]; } }) },
     CacheService: { getScriptCache: () => ({
       get: (k) => { const e = cache.get(k); if (!e) return null; if (e.until < Date.now()) { cache.delete(k); return null; } return e.v; },

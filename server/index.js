@@ -36,6 +36,8 @@ async function health() {
       out.expenseMaster = gas.expense.isMaster() ? (gas.expense.isLoaded() ? 'server' : 'server, not loaded') : 'sheet';
       try { out.photos = JSON.parse((await db.setting('photos_state')) || 'null'); } catch (_) {}
       try { out.circle = await require('./circle').state(); } catch (_) {}
+      out.circleMaster = gas.circle.isMaster() ? (gas.circle.isLoaded() ? 'server' : 'server, not loaded') : 'sheet';
+      if (gas.circle.isMaster()) { out.circleSheetCopy = await gas.circle.mirrorState(); if (!gas.circle.isLoaded()) out.ok = false; }
       if (gas.expense.isMaster()) { out.sheetCopy = await gas.expense.mirrorState(); if (!gas.expense.isLoaded()) out.ok = false; }
       out.salesMaster = gas.sales.isMaster() ? (gas.sales.isLoaded() ? 'server' : 'server, not loaded') : 'sheet';
       if (gas.sales.isMaster()) { out.salesSheetCopy = await gas.sales.mirrorState(); if (!gas.sales.isLoaded()) out.ok = false; }
@@ -70,6 +72,8 @@ function raw(req, max) {
 }
 // a form may only be posted from our own pages
 const sameSite = (req) => { const o = req.headers.origin; if (!o) return true; try { return new URL(o).host === req.headers.host; } catch (_) { return false; } };
+/** The date of a published price list as the app shows it: "Dec 4, 2026". */
+const priceDate = (pub) => { const t = pub.at instanceof Date ? pub.at : new Date(pub.at); return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][t.getMonth()]} ${t.getDate()}, ${t.getFullYear()}`; };
 const clip = (s, n) => String(s || '').trim().slice(0, n);
 
 http.createServer(async (req, res) => {
@@ -109,8 +113,20 @@ http.createServer(async (req, res) => {
       const pubHead = { 'Cache-Control': 'public, max-age=60' };
       if (p.endsWith('prices.csv')) return send(res, 200, pr.pricesCsv(pub.data), 'text/csv; charset=utf-8', pubHead);
       if (p.endsWith('hsn.csv')) return send(res, 200, pr.hsnCsv(pub.data), 'text/csv; charset=utf-8', pubHead);
-      const t = pub.at instanceof Date ? pub.at : new Date(pub.at);
-      return send(res, 200, `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][t.getMonth()]} ${t.getDate()}, ${t.getFullYear()}`, 'text/plain; charset=utf-8', pubHead);
+      return send(res, 200, priceDate(pub), 'text/plain; charset=utf-8', pubHead);
+    }
+    // Bihar Solar Circle's office once it runs here: the phones' requests, and the app's settings in the shape of the sheet's tab
+    if (p === '/api/circle/office') {
+      if (req.method !== 'POST') return send(res, 200, JSON.stringify({ ok: true }), 'application/json');
+      let body; try { body = await raw(req, 14 * 1024 * 1024); } catch (_) { return send(res, 413, JSON.stringify({ ok: false, error: 'Too large to send.' }), 'application/json'); }
+      return send(res, 200, await gas.circle.post(body), 'application/json');
+    }
+    if (p === '/api/circle/settings.csv') {
+      if (req.method !== 'GET') return send(res, 405, 'GET only', 'text/plain');
+      const co = require('./circle-office');
+      if (!(await co.moved()) || !gas.circle.isLoaded()) return send(res, 404, 'Not here yet', 'text/plain');
+      try { const pub = await require('./prices').latest(); return send(res, 200, await co.settingsCsv(gas, pub ? priceDate(pub) : ''), 'text/csv; charset=utf-8', { 'Cache-Control': 'public, max-age=60' }); }
+      catch (e) { return send(res, 503, 'Try again in a minute', 'text/plain'); }
     }
     // Bihar Solar Circle: its Google office script hands stock and photo requests here (with its key); photos and their list are public like the sheet's tab was
     if (p === '/api/circle') {
@@ -187,7 +203,7 @@ http.createServer(async (req, res) => {
       return go(res, '/sales/receipts?removed=' + encodeURIComponent(no));
     }
     // the pages below that save something take a POST (each checks its own form token); everything else is read-only
-    const POSTS = ['/settings', '/prices/save', '/prices/import', '/prices/publish', '/prices/discard', '/prices/category', '/prices/hsn', '/prices/stock/min', '/prices/photos/set', '/expense/claims/approve', '/expense/claims/paid', '/expense/advances/decide', '/expense/advances/pay', '/sales/leads/new', '/sales/leads/assign', '/sales/leads/delete', '/sales/invoices/new', '/sales/invoices/cancel', '/expense/claims/review'];
+    const POSTS = ['/settings', '/prices/save', '/prices/import', '/prices/publish', '/prices/discard', '/prices/category', '/prices/hsn', '/circle/move', '/circle/partner', '/circle/invoice', '/circle/settings', '/prices/stock/min', '/prices/photos/set', '/expense/claims/approve', '/expense/claims/paid', '/expense/advances/decide', '/expense/advances/pay', '/sales/leads/new', '/sales/leads/assign', '/sales/leads/delete', '/sales/invoices/new', '/sales/invoices/cancel', '/expense/claims/review'];
     if (req.method !== 'GET' && !(req.method === 'POST' && (p.startsWith('/users/') || POSTS.includes(p)))) return send(res, 405, 'This page cannot be saved. Go back and refresh.', 'text/plain');
 
     const limited = user.role === 'Approver'; // managers do not see founders' advances
@@ -214,6 +230,55 @@ http.createServer(async (req, res) => {
       if (!mobile) { try { const r = await gas.sales.admin({ type: 'roster', app: 'sales' }); mobile = String(((r.people || []).find((x) => x.id === user.id) || {}).mobile || '').replace(/\D/g, '').slice(-10); } catch (_) {} }
       return { name: user.name, mobile, role: user.salesRole, roles: { sales: user.salesRole, expense: user.role } };
     };
+
+    // Bihar Solar Circle's office (founders): the move, partners, estimates, tax invoices, the app's settings
+    if (p === '/circle' || p.startsWith('/circle/')) {
+      if (!user.admin) return send(res, 403, 'Only founders can open this.', 'text/plain');
+      const co = require('./circle-office');
+      const cpage = (title, body) => send(res, 200, v.layout({ tab: p, title, body, user, quiet: true, connected: true, sync: null, live: true }));
+      const note = clip(q.note, 400), error = clip(q.bad, 400), back = (to, ok, msg) => go(res, to + (to.includes('?') ? '&' : '?') + (ok ? 'note=' : 'bad=') + encodeURIComponent(msg));
+      if (req.method === 'POST') {
+        const f = Object.fromEntries(new URLSearchParams(await raw(req, 20000)));
+        const from = p === '/circle/move' ? '/circle' : p === '/circle/partner' ? '/circle/partners' : p === '/circle/invoice' ? '/circle/invoices' + (f.no ? '?no=' + encodeURIComponent(f.no) : '') : '/circle/settings';
+        if (!(sameSite(req) && f.csrf && f.csrf === user.csrf)) return back(from, false, 'This page was open from an earlier login. Nothing was changed. Try again.');
+        try {
+          if (p === '/circle/move') { const r = co.start(gas, user.name); return back('/circle', r.ok, r.ok ? 'The move has started. This page shows when it is done (usually within two minutes).' : r.error); }
+          if (!(await co.moved())) return back('/circle', false, 'Move the office first.');
+          if (p === '/circle/partner') {
+            const set = f.op === 'block' ? { Status: 'Blocked' } : f.op === 'unblock' ? { Status: 'Active' } : f.op === 'reset' ? { 'Reset PIN': true } : null;
+            if (!set) return back(from, false, 'Unknown change.');
+            await co.edit(gas, 'Surya Saathi', 'Mobile', f.mobile, set);
+            console.log(new Date().toISOString(), 'Solar Circle partner', f.op, 'by', user.name);
+            return back(from, true, f.op === 'reset' ? 'PIN reset: at the next login the PIN is 1234 and the partner sets a new one.' : f.op === 'block' ? 'Blocked: the partner cannot log in until unblocked.' : 'Unblocked.');
+          }
+          if (p === '/circle/invoice') {
+            const set = { IRN: clip(f.irn, 120), 'Ack No': clip(f.ack, 40), 'Ack Date': clip(f.ackdate, 40), 'Signed QR Code': clip(f.qr, 4000) };
+            if (set.IRN && !/^[a-f0-9]{64}$/i.test(set.IRN)) return back(from, false, 'An IRN is 64 letters and digits (0-9, a-f).');
+            await co.edit(gas, 'Tax Invoices', 'Invoice No', f.no, set);
+            return back(from, true, 'Saved. The app prints these on the invoice.');
+          }
+          if (p === '/circle/settings') {
+            const n = Math.min(Number(f.n) || 0, 200); let k = 0;
+            for (let i = 0; i < n; i++) { const key = clip(f['k_' + i], 80); if (!key || v.CIRCLE_FIXED.includes(key)) continue; const r = await co.edit(gas, 'App Settings', 'Key', key, { Value: String(f['v_' + i] == null ? '' : f['v_' + i]).slice(0, 2000) }); if (r.wrote) k++; }
+            console.log(new Date().toISOString(), 'Solar Circle settings', k, 'changed by', user.name);
+            return back(from, true, k ? `${k} setting${k === 1 ? '' : 's'} saved. Phones get them when the app next refreshes its prices.` : 'Nothing had changed.');
+          }
+        } catch (e) { return back(from, false, String(e.message || e).slice(0, 300)); }
+        return go(res, '/circle');
+      }
+      if (!(await co.moved())) {
+        if (p !== '/circle') return go(res, '/circle');
+        return cpage('Solar Circle', v.circleMovePage({ user, prog: await co.progress(), st: (await co.progress()).running ? { moved: false, script: true } : await co.status(gas), key: await require('./circle').key(), note, error }));
+      }
+      try {
+        if (p === '/circle') { const t = co.objects; const d = await co.read(gas, ['Surya Saathi', 'Quotations Log', 'Tax Invoices']); return cpage('Solar Circle', v.circleHomePage({ partners: t(d['Surya Saathi']), estimates: t(d['Quotations Log']), invoices: t(d['Tax Invoices']), mirror: await gas.circle.mirrorState(), note, error })); }
+        if (p === '/circle/partners') return cpage('Partners', v.circlePartnersPage({ user, rows: co.objects((await co.read(gas, ['Surya Saathi']))['Surya Saathi']), q: clip(q.q, 60), note, error }));
+        if (p === '/circle/estimates') return cpage('Estimates', v.circleEstimatesPage({ rows: co.objects((await co.read(gas, ['Quotations Log']))['Quotations Log']), q: clip(q.q, 60) }));
+        if (p === '/circle/invoices') { const rows = co.objects((await co.read(gas, ['Tax Invoices']))['Tax Invoices']); const one = q.no ? rows.find((r) => String(r['Invoice No']) === String(q.no)) : null; return cpage('Tax invoices', one ? v.circleInvoicePage({ user, inv: one, note, error }) : v.circleInvoicesPage({ rows, note, error })); }
+        if (p === '/circle/settings') return cpage('App settings', v.circleSettingsPage({ user, rows: (await co.read(gas, ['App Settings']))['App Settings'], note, error }));
+      } catch (e) { return cpage('Solar Circle', `<div class="note bad">${String(e.message || e).replace(/[<>&]/g, '')}</div>`); }
+      return send(res, 404, 'Not found', 'text/plain');
+    }
 
     // B2B Price Offer: founders edit a working copy in a sheet-like grid; partners see only what was published
     if (p === '/prices' || p.startsWith('/prices/')) {
