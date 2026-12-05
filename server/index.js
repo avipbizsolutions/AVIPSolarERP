@@ -231,6 +231,28 @@ http.createServer(async (req, res) => {
       return { name: user.name, mobile, role: user.salesRole, roles: { sales: user.salesRole, expense: user.role } };
     };
 
+    // Team map (founders): where the field staff are, from the Sales app's route recording (9 AM – 8 PM, staff told in writing)
+    if (p.startsWith('/sales/map')) {
+      if (!user.admin) return send(res, 403, 'Only founders can open this.', 'text/plain');
+      const P = require('path'), F = require('fs'), lf = P.join(__dirname, 'node_modules', 'leaflet', 'dist');
+      if (p === '/sales/map/leaflet.js') return send(res, 200, F.readFileSync(P.join(lf, 'leaflet.js')), 'text/javascript; charset=utf-8', { 'Cache-Control': 'private, max-age=86400' });
+      if (p === '/sales/map/leaflet.css') return send(res, 200, F.readFileSync(P.join(lf, 'leaflet.css')), 'text/css; charset=utf-8', { 'Cache-Control': 'private, max-age=86400' });
+      if (p === '/sales/map/app.js') return send(res, 200, F.readFileSync(P.join(__dirname, 'static', 'teammap.js')), 'text/javascript; charset=utf-8');
+      const today = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+      if (p === '/sales/map/data') {
+        const date = /^\d{4}-\d{2}-\d{2}$/.test(String(q.date || '')) ? String(q.date) : today;
+        let routes = [], people = [], recording = true;
+        try { const r = await gas.sales.admin({ type: 'routesDay', date }); if (!r.ok) throw new Error(r.error); routes = r.routes || []; }
+        catch (e) { return send(res, 200, JSON.stringify({ ok: false, error: 'The Sales office is not answering right now. Try again in a minute.' }), 'application/json'); }
+        try { const r = await gas.sales.admin({ type: 'roster', app: 'sales' }); people = (r.people || []).map((x) => ({ name: x.name, mobile: String(x.mobile || '').replace(/\D/g, '').slice(-10), team: x.team, role: x.role })); } catch (_) {}
+        try { const r = await gas.sales.admin({ type: 'settings' }); recording = String(((r.settings || {}).route_logging) || 'on').toLowerCase() !== 'off'; } catch (_) {}
+        return send(res, 200, JSON.stringify({ ok: true, date, today, now: Date.now(), recording, routes, people }), 'application/json');
+      }
+      if (p === '/sales/map') return send(res, 200, v.layout({ tab: '/sales/map', title: 'Team map', body: v.teamMapPage({ today }), user, quiet: true, connected: true, sync: null, live: true }), 'text/html; charset=utf-8',
+        { 'Referrer-Policy': 'strict-origin-when-cross-origin', 'Content-Security-Policy': "default-src 'none'; img-src 'self' data: https://tile.openstreetmap.org; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" });
+      return send(res, 404, 'Not found', 'text/plain');
+    }
+
     // Bihar Solar Circle's office (founders): the move, partners, estimates, tax invoices, the app's settings
     if (p === '/circle' || p.startsWith('/circle/')) {
       if (!user.admin) return send(res, 403, 'Only founders can open this.', 'text/plain');

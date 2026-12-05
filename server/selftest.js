@@ -164,6 +164,14 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
     const askS = async (kind, body) => JSON.parse((await k2.send({ type: 'post', body: JSON.stringify(Object.assign({ key: SKEY, kind, token: 't' }, body)) })).text);
     await k2.send({ type: 'load' });
     let a = await askS('leadSave', { lead: { id: 'LD-9-AVIP005', name: 'Self Test', mobile: '9000000009', stage: 'New', createdAt: Date.now() } }); assert.ok(a.ok, 'lead: ' + a.error);
+    { // the Team map reads the day's route points
+      const t0 = Math.floor(Date.now() / 1000), day = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+      assert.ok((await askS('routePing', { points: [[25.61234, 85.14567, t0 - 300], [25.62, 85.15, t0]] })).ok);
+      const rd = await k2.send({ type: 'routesDay', date: day });
+      assert.ok(rd.ok && rd.routes.length === 1 && rd.routes[0].mobile === '8102915898' && rd.routes[0].points.length === 2 && rd.routes[0].points[1][2] === t0 * 1000 && Math.abs(rd.routes[0].points[0][0] - 25.61234) < 1e-6, JSON.stringify(rd));
+      assert.strictEqual((await k2.send({ type: 'routesDay', date: '2020-01-01' })).routes.length, 0);
+      assert.ok(v.teamMapPage({ today: day }).includes('/sales/map/app.js'));
+    }
     a = await askS('visit', { number: 'AVQ-ST-1', visitDate: ex.today(), customer: 'Self Test', mobile: '9000000009', system: '3 kW', kwp: 3, finalPrice: 200000, leadStatus: 'Open', leadId: 'LD-9-AVIP005' }); assert.ok(a.ok, 'visit: ' + a.error);
     a = await askS('file', { number: 'AVQ-ST-1', customer: 'Self Test', name: 'Quotation-AVQ-ST-1.pdf', mime: 'application/pdf', data: Buffer.from('%PDF').toString('base64') }); assert.ok(a.ok, 'file: ' + a.error);
     const x1 = await k2.send({ type: 'export' });

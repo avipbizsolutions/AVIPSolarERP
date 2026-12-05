@@ -159,6 +159,19 @@ async function handle(m) {
     try { return { ok: true, people: ctx.authUsers_(String(m.app)).map((p) => ({ id: String(p.id || ''), name: String(p.name || ''), mobile: String(p.mobile || ''), team: String(p.team || ''), role: String(p.role || '') })) }; }
     catch (e) { return { ok: false, error: String(e.message || e) }; }
   }
+  if (m.type === 'routesDay' && SALES) { // the founders' Team map: everyone's recorded points on one day (India time)
+    const sh = sheets['Routes'], want = String(m.date || '');
+    if (!sh || sh.data.length < 2) return { ok: true, routes: [] };
+    const H = sh.data[0].map((h) => String(h).trim()), c = (h) => H.indexOf(h);
+    const day = (v) => (v instanceof Date ? new Date(v.getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 10) : String(v).slice(0, 10));
+    const routes = [];
+    for (const r of sh.data.slice(1)) {
+      if (day(r[c('Date')]) !== want) continue;
+      const pts = String(r[c('Points')] || '').split(';').map((x) => x.split(',').map(Number)).filter((a) => a.length >= 3 && a.every(Number.isFinite)).map((a) => [a[0] / 1e5, a[1] / 1e5, a[2] * 1000]);
+      if (pts.length) routes.push({ name: String(r[c('Executive')] || ''), mobile: String(r[c('Exec Mobile')] || '').replace(/\D/g, '').slice(-10), points: pts });
+    }
+    return { ok: true, routes };
+  }
   if (m.type === 'deleteVisit' && SALES) return deleteVisit(m);
   if (m.type === 'settings' && SALES) {
     // the dashboard's Settings page: the sales office script keeps what the founders changed ("App Settings" tab) and gives it to the phones

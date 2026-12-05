@@ -43,7 +43,7 @@ function layout(o) {
   const main = [['home', '/', 'Home', true], ['sales', u.backend ? '/sales/leads' : '/sales', 'Sales', u.sales], ['expense', '/expense', 'Expense', u.expense],
     ['invoices', '/sales/invoices', 'Tax invoices', u.sales], ['prices', '/prices', 'Prices', u.admin], ['circle', '/circle', 'Solar Circle', u.admin], ['users', '/users', 'Users', u.admin], ['settings', '/settings', 'Settings', u.admin]].filter((x) => x[3]);
   const at = tab === '/' ? 'home' : tab.startsWith('/sales/invoices') ? 'invoices' : tab.startsWith('/sales') ? 'sales' : tab.startsWith('/users') ? 'users' : tab.startsWith('/settings') ? 'settings' : tab.startsWith('/prices') ? 'prices' : tab.startsWith('/circle') ? 'circle' : 'expense';
-  const sub = at === 'sales' ? [].concat(u.backend ? [] : [['/sales', 'Overview']], [['/sales/leads', 'Leads'], ['/sales/visits', 'Site visits']], u.admin ? [['/sales/receipts', 'Cash receipts']] : [])
+  const sub = at === 'sales' ? [].concat(u.backend ? [] : [['/sales', 'Overview']], [['/sales/leads', 'Leads'], ['/sales/visits', 'Site visits']], u.admin ? [['/sales/receipts', 'Cash receipts'], ['/sales/map', 'Team map']] : [])
     : at === 'expense' ? [['/expense', 'Overview'], ['/expense/claims', 'Claims'], ['/expense/advances', 'Advances']]
       : at === 'circle' ? [['/circle', 'Overview'], ['/circle/partners', 'Partners'], ['/circle/estimates', 'Estimates'], ['/circle/invoices', 'Tax invoices'], ['/circle/settings', 'App settings']]
       : at === 'prices' ? [['/prices', 'B2B Price Offer'], ['/prices/hsn', 'HSN codes'], ['/prices/stock', 'Stock'], ['/prices/photos', 'Product photos'], ['/prices/history', 'Change history'], ['/prices/offer', 'Printable price list']] : [];
@@ -280,6 +280,20 @@ function pricesPhotosPage(d) {
 <div id="pmsg" class="note bad" hidden></div><input type="hidden" id="pcsrf" value="${esc(d.user.csrf)}">
 ${cats.map((c) => `<h2 class="phc">${esc(c || 'Other')}</h2><div class="phg">${d.rows.filter((r) => r.category === c).map(card).join('')}</div>`).join('')}
 <script src="/prices/photos/app.js"></script>`;
+}
+
+// ---- Team map (founders): the field staff's recorded locations
+function teamMapPage(d) {
+  return `<link rel="stylesheet" href="/sales/map/leaflet.css">
+<style>.tm{display:grid;grid-template-columns:300px 1fr;gap:12px}@media(max-width:820px){.tm{grid-template-columns:1fr}}#tmap{height:72vh;border:1px solid var(--line);border-radius:12px}
+.tl{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:auto;max-height:72vh}.tp{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:0;border-bottom:1px solid var(--line);cursor:pointer;width:100%;text-align:left;background:none;font:inherit;color:#1d2421}.tp b{color:#1d2421}.tp .mut{color:#59625e}.tp:hover,.tp.on{background:var(--pl)}.tp:disabled{cursor:default;opacity:.65}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-top:4px;flex:none}.g{background:#1c8a4a}.a{background:#e0a100}.o{background:#9aa5a0}.n{background:#fff;border:2px solid #c8d0cc}
+.tmk{background:#fff;border:2px solid #1c8a4a;border-radius:99px;padding:1px 7px;font:600 12px system-ui,sans-serif;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.25);display:inline-block}.tmk.a{border-color:#e0a100}.tmk.o{border-color:#9aa5a0;color:#59625e}</style>
+<h1>Team map</h1><p class="sub">Where the field staff are, from the Sales app's route recording (working days, 9 AM – 8 PM). Phones send their position about every 5 minutes; this page refreshes every minute. <span class="dot g"></span> seen in the last 15 min · <span class="dot a"></span> up to an hour · <span class="dot o"></span> older.</p>
+<p style="margin:0 0 10px"><label>Day <input type="date" id="tday" value="${esc(d.today)}" max="${esc(d.today)}"></label> <span id="tinfo" class="mut" aria-live="polite"></span></p>
+<div id="terr" class="note bad" hidden></div>
+<div class="tm"><div class="tl" id="tlist" aria-label="Team members"></div><div id="tmap" role="region" aria-label="Map"></div></div>
+<script src="/sales/map/leaflet.js"></script><script src="/sales/map/app.js"></script>`;
 }
 
 // ---- Bihar Solar Circle's office (founders)
@@ -883,4 +897,4 @@ ${Math.abs(r.roundOff) >= 0.005 ? `<tr><td colspan="5">Round off</td><td class="
 </main></body></html>`;
 }
 
-module.exports = { CIRCLE_FIXED, circleMovePage, circleHomePage, circlePartnersPage, circleEstimatesPage, circleInvoicesPage, circleInvoicePage, circleSettingsPage, pricesStockPage, pricesPhotosPage, assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, settingsPage, pricesPage, pricesReviewPage, pricesHistoryPage, pricesHsnPage, pricesOfferPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };
+module.exports = { teamMapPage, CIRCLE_FIXED, circleMovePage, circleHomePage, circlePartnersPage, circleEstimatesPage, circleInvoicesPage, circleInvoicePage, circleSettingsPage, pricesStockPage, pricesPhotosPage, assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, settingsPage, pricesPage, pricesReviewPage, pricesHistoryPage, pricesHsnPage, pricesOfferPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };
