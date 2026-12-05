@@ -35,6 +35,7 @@ async function health() {
     if (ready) {
       out.expenseMaster = gas.expense.isMaster() ? (gas.expense.isLoaded() ? 'server' : 'server, not loaded') : 'sheet';
       try { out.photos = JSON.parse((await db.setting('photos_state')) || 'null'); } catch (_) {}
+      try { out.circle = await require('./circle').state(); } catch (_) {}
       if (gas.expense.isMaster()) { out.sheetCopy = await gas.expense.mirrorState(); if (!gas.expense.isLoaded()) out.ok = false; }
       out.salesMaster = gas.sales.isMaster() ? (gas.sales.isLoaded() ? 'server' : 'server, not loaded') : 'sheet';
       if (gas.sales.isMaster()) { out.salesSheetCopy = await gas.sales.mirrorState(); if (!gas.sales.isLoaded()) out.ok = false; }
