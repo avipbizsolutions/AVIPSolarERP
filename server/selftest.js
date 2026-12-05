@@ -381,8 +381,9 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
     const SC = ['Registered On', 'Surya Saathi Company', 'Contact Person', 'Mobile', 'GST No', 'City', 'Device ID', 'App Version', 'Address', 'Device', 'Android', 'Last Login', 'Logins', 'Status', 'Reset PIN', 'Added By', 'PIN (scrambled)', 'Must Change PIN'];
     const put = async (tab, rows) => { for (let i = 0; i < rows.length; i++) await db.pool.query(`INSERT INTO ${db.T('circle_rows')} (sheet, row_no, cells) VALUES (?,?,?)`, [tab, i + 1, JSON.stringify(rows[i])]); };
     await put('Surya Saathi', [SC, [{ d: Date.UTC(2026, 9, 1) }, 'Old Traders', 'Mohan', '9811111111', '', 'Gaya', '', '', '', '', '', '', 3, 'Active', false, 'Self (app)', '', '']]);
+    await put('Quotations Log', [['Created On', 'Quotation No', 'Surya Saathi Company', 'Contact Person', 'Mobile', 'GSTIN', 'Items', 'Sub Total', 'GST', 'Grand Total', 'Made By', 'Special Rates', 'Device ID', 'Estimate Data (app)']]);
     await put('App Settings', [['Key', 'Value', 'What it controls'], ['invoice_prefix', 'BSC', ''], ['saathi_log_url', 'https://script.google.com/macros/s/x/exec', ''], ['price_last_updated', 'Nov 18, 2026', 'old'], ['phone', '+91 9939476289', '']]);
-    const kc = mkC(); assert.strictEqual((await kc.send({ type: 'load' })).sheets, 2);
+    const kc = mkC(); assert.strictEqual((await kc.send({ type: 'load' })).sheets, 3);
     const askC = async (body) => JSON.parse((await kc.send({ type: 'post', body: JSON.stringify(Object.assign({ key: CKEY }, body)) })).text);
     let c = await askC({ kind: 'login', mobile: '9811111111', pin: '1234' }); assert.ok(c.ok && c.mustSetPin, 'a partner from the sheet logs in: ' + JSON.stringify(c));
     c = await askC({ kind: 'register', mobile: '9822222222', company: 'New Solar', contact: 'Asha', city: 'Patna' }); assert.ok(c.ok, JSON.stringify(c));
