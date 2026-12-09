@@ -172,6 +172,19 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
       assert.strictEqual((await k2.send({ type: 'routesDay', date: '2020-01-01' })).routes.length, 0);
       assert.ok(v.teamMapPage({ today: day }).includes('/sales/map/app.js'));
     }
+    { // call tracking: calls with a lead's number are kept once; the founders' report counts them and lists leads not yet spoken with
+      const now = Date.now(), day = new Date(now + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+      const c1 = await askS('callLog', { calls: [{ leadId: 'LD-9-AVIP005', mobile: '+91 90000 00009', dir: 'out', at: now - 600000, dur: 0 },
+        { leadId: 'LD-9-AVIP005', mobile: '9000000009', dir: 'out', at: now - 300000, dur: 125 }, { leadId: 'X', mobile: '9111111111', dir: 'out', at: now, dur: 30 }] });
+      assert.ok(c1.ok && c1.added === 2, JSON.stringify(c1));
+      assert.strictEqual((await askS('callLog', { calls: [{ leadId: 'LD-9-AVIP005', mobile: '9000000009', dir: 'out', at: now - 300000, dur: 125 }] })).added, 0);
+      const cr = await k2.send({ type: 'callReport', from: day, to: day });
+      assert.ok(cr.ok && cr.people.length === 1 && cr.people[0].dialled === 2 && cr.people[0].connected === 1 && cr.people[0].talkSec === 125 && cr.callCount === 2, JSON.stringify(cr));
+      const no = await askS('callReport', { from: day });
+      assert.ok(!no.ok, 'a manager must not get the call report');
+      const page = v.callsPage({ r: cr, from: day, to: day, exec: '', execs: [{ name: '<b>', mobile: '8102915898' }], today: day });
+      assert.ok(page.includes('Self Test') && page.includes('2 min 5 s') && page.includes('&lt;b&gt;') && !page.includes('<b>,'), 'calls page');
+    }
     a = await askS('visit', { number: 'AVQ-ST-1', visitDate: ex.today(), customer: 'Self Test', mobile: '9000000009', system: '3 kW', kwp: 3, finalPrice: 200000, leadStatus: 'Open', leadId: 'LD-9-AVIP005' }); assert.ok(a.ok, 'visit: ' + a.error);
     a = await askS('file', { number: 'AVQ-ST-1', customer: 'Self Test', name: 'Quotation-AVQ-ST-1.pdf', mime: 'application/pdf', data: Buffer.from('%PDF').toString('base64') }); assert.ok(a.ok, 'file: ' + a.error);
     const x1 = await k2.send({ type: 'export' });

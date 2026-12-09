@@ -231,6 +231,22 @@ http.createServer(async (req, res) => {
       return { name: user.name, mobile, role: user.salesRole, roles: { sales: user.salesRole, expense: user.role } };
     };
 
+    // Calls (founders): the Sales app's calls with the leads' customers (staff and franchisees told in writing)
+    if (p === '/sales/calls') {
+      if (!user.admin) return send(res, 403, 'Only founders can open this.', 'text/plain');
+      const today = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+      const ok = (x) => /^\d{4}-\d{2}-\d{2}$/.test(String(x || ''));
+      let from = ok(q.from) ? String(q.from) : today, to = ok(q.to) ? String(q.to) : from;
+      if (to < from) [from, to] = [to, from];
+      const exec = String(q.execMobile || '').replace(/\D/g, '').slice(-10);
+      let r = null, error = '', execs = [], off = false;
+      try { r = await gas.sales.admin({ type: 'callReport', from, to, execMobile: exec, by: user.name }); if (!r || !r.ok) throw new Error((r && r.error) || 'no answer'); }
+      catch (e) { error = 'The Sales office is not answering right now. Try again in a minute.'; }
+      try { const ro = await gas.sales.admin({ type: 'roster', app: 'sales' }); execs = (ro.people || []).filter((x) => x.role !== 'Founder').map((x) => ({ name: x.name, mobile: String(x.mobile || '').replace(/\D/g, '').slice(-10) })).filter((x) => x.mobile); } catch (_) {}
+      try { const st = await gas.sales.admin({ type: 'settings' }); off = String(((st.settings || {}).call_tracking) || 'on').toLowerCase() === 'off'; } catch (_) {}
+      return send(res, 200, v.layout({ tab: '/sales/calls', title: 'Calls', body: v.callsPage({ r, error, from, to, exec, execs, today, off }), user }), 'text/html; charset=utf-8');
+    }
+
     // Team map (founders): where the field staff are, from the Sales app's route recording (9 AM – 8 PM, staff told in writing)
     if (p.startsWith('/sales/map')) {
       if (!user.admin) return send(res, 403, 'Only founders can open this.', 'text/plain');

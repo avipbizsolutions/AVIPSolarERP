@@ -43,7 +43,7 @@ function layout(o) {
   const main = [['home', '/', 'Home', true], ['sales', u.backend ? '/sales/leads' : '/sales', 'Sales', u.sales], ['expense', '/expense', 'Expense', u.expense],
     ['invoices', '/sales/invoices', 'Tax invoices', u.sales], ['prices', '/prices', 'Prices', u.admin], ['circle', '/circle', 'Solar Circle', u.admin], ['users', '/users', 'Users', u.admin], ['settings', '/settings', 'Settings', u.admin]].filter((x) => x[3]);
   const at = tab === '/' ? 'home' : tab.startsWith('/sales/invoices') ? 'invoices' : tab.startsWith('/sales') ? 'sales' : tab.startsWith('/users') ? 'users' : tab.startsWith('/settings') ? 'settings' : tab.startsWith('/prices') ? 'prices' : tab.startsWith('/circle') ? 'circle' : 'expense';
-  const sub = at === 'sales' ? [].concat(u.backend ? [] : [['/sales', 'Overview']], [['/sales/leads', 'Leads'], ['/sales/visits', 'Site visits']], u.admin ? [['/sales/receipts', 'Cash receipts'], ['/sales/map', 'Team map']] : [])
+  const sub = at === 'sales' ? [].concat(u.backend ? [] : [['/sales', 'Overview']], [['/sales/leads', 'Leads'], ['/sales/visits', 'Site visits']], u.admin ? [['/sales/receipts', 'Cash receipts'], ['/sales/calls', 'Calls'], ['/sales/map', 'Team map']] : [])
     : at === 'expense' ? [['/expense', 'Overview'], ['/expense/claims', 'Claims'], ['/expense/advances', 'Advances']]
       : at === 'circle' ? [['/circle', 'Overview'], ['/circle/partners', 'Partners'], ['/circle/estimates', 'Estimates'], ['/circle/invoices', 'Tax invoices'], ['/circle/settings', 'App settings']]
       : at === 'prices' ? [['/prices', 'B2B Price Offer'], ['/prices/hsn', 'HSN codes'], ['/prices/stock', 'Stock'], ['/prices/photos', 'Product photos'], ['/prices/history', 'Change history'], ['/prices/offer', 'Printable price list']] : [];
@@ -294,6 +294,42 @@ function teamMapPage(d) {
 <div id="terr" class="note bad" hidden></div>
 <div class="tm"><div class="tl" id="tlist" aria-label="Team members"></div><div id="tmap" role="region" aria-label="Map"></div></div>
 <script src="/sales/map/leaflet.js"></script><script src="/sales/map/app.js"></script>`;
+}
+
+// ---- Calls (founders): the Sales app's calls with the leads' customers, from the phones' call history
+function callsPage(d) {
+  const r = d.r || {}, people = r.people || [], pend = r.pending || [], calls = r.calls || [];
+  const ist = (ms) => new Date(Number(ms) + 5.5 * 3600 * 1000);
+  const tm = (ms) => { if (!ms) return ''; const x = ist(ms); let h = x.getUTCHours(); const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; return h + ':' + String(x.getUTCMinutes()).padStart(2, '0') + ' ' + ap; };
+  const dt = (ms) => { if (!ms) return ''; const x = ist(ms); return x.getUTCDate() + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][x.getUTCMonth()] + ', ' + tm(ms); };
+  const dur = (s) => { s = Number(s) || 0; return s < 60 ? s + ' s' : s < 3600 ? Math.floor(s / 60) + ' min ' + (s % 60) + ' s' : Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' min'; };
+  const hm = (s) => { s = Number(s) || 0; return s < 3600 ? Math.round(s / 60) + ' min' : Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' min'; };
+  const sum = (k) => people.reduce((a, p) => a + Number(p[k] || 0), 0);
+  const day = (n) => new Date(Date.now() + 5.5 * 3600 * 1000 - n * 86400000).toISOString().slice(0, 10);
+  const quick = [['Today', day(0), day(0)], ['Yesterday', day(1), day(1)], ['Last 7 days', day(6), day(0)], ['Last 30 days', day(29), day(0)]];
+  const execs = (d.execs || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const ex = d.exec ? { execMobile: d.exec } : {};
+  return `<h1>Calls</h1><p class="sub">Calls of the sales team and franchisees with the customers of their leads, read by the Sales app from the phone's call history (staff told in writing; personal calls are never sent). ${esc(dmy(r.from || d.from))}${(r.to || d.to) !== (r.from || d.from) ? ' to ' + esc(dmy(r.to || d.to)) : ''}.${d.off ? ' <b>Call tracking is off</b> in Settings.' : ''}</p>
+<div class="pills">${quick.map(([l, f, t]) => `<a class="${f === d.from && t === d.to ? 'on' : ''}" href="/sales/calls?${qs(Object.assign({ from: f, to: t }, ex))}">${l}</a>`).join('')}</div>
+<form method="get" action="/sales/calls" style="margin:10px 0"><label>From <input type="date" name="from" value="${esc(d.from)}" max="${esc(d.today)}"></label> <label>To <input type="date" name="to" value="${esc(d.to)}" max="${esc(d.today)}"></label>
+<label>Person <select name="execMobile"><option value="">Everyone</option>${execs.map((p) => `<option value="${esc(p.mobile)}"${p.mobile === d.exec ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label> <button class="pbtn">Show</button></form>
+${d.error ? `<div class="note bad">${esc(d.error)}</div>` : `
+<div class="cards"><div class="card"><small>Calls dialled</small><b>${sum('dialled')}</b><i>${sum('notAnswered')} not answered</i></div>
+<div class="card"><small>Connected</small><b>${sum('connected')}</b><i>outgoing calls that were answered</i></div>
+<div class="card"><small>Talk time</small><b>${hm(sum('talkSec'))}</b><i>outgoing and incoming</i></div>
+<div class="card"><small>Incoming</small><b>${sum('incoming')}</b><i>${sum('missed')} missed or rejected</i></div>
+<div class="card"><small>Leads not spoken with yet</small><b class="${r.pendingCount ? 'late' : ''}">${Number(r.pendingCount || 0)}</b><i>open, as of now</i></div></div>
+<h2>By person</h2><div class="tw"><table><thead><tr><th>Person</th><th class="n">Dialled</th><th class="n">Connected</th><th class="n">Not answered</th><th class="n">Incoming</th><th class="n">Missed</th><th class="n">Customers</th><th class="n">Talk time</th><th class="n">Average call</th><th>First – last call</th><th class="n">Not spoken with</th></tr></thead><tbody>
+${people.length ? people.map((p) => { const n = Number(p.connected) + Number(p.incoming); return `<tr><td><a href="/sales/calls?${qs({ from: d.from, to: d.to, execMobile: p.mobile })}">${esc(p.name)}</a></td><td class="n">${p.dialled}</td><td class="n">${p.connected}</td><td class="n">${p.notAnswered}</td><td class="n">${p.incoming}</td><td class="n">${p.missed}</td><td class="n">${p.customers}</td><td class="n">${hm(p.talkSec)}</td><td class="n">${n ? dur(Math.round(p.talkSec / n)) : ''}</td><td>${p.firstAt ? esc(tm(p.firstAt) + ' – ' + tm(p.lastAt)) : ''}</td><td class="n">${p.pending ? `<b class="late">${p.pending}</b>` : '0'}</td></tr>`; }).join('') : '<tr><td colspan="11" class="mut">No calls with leads in this period. Calls are recorded once a person has Sales app 1.0.183 or newer and has allowed call history.</td></tr>'}
+</tbody></table></div>
+${pend.length ? `<h2>Not spoken with yet <span class="mut" style="font-weight:400;font-size:13px">· open leads whose customer has not been spoken with since the lead was given · oldest first</span></h2>
+<div class="tw"><table><thead><tr><th>Customer</th><th>Mobile</th><th>Given to</th><th>Stage</th><th>Given</th><th class="n">Waiting</th><th>Tries</th></tr></thead><tbody>
+${pend.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(x.mobile)}</td><td>${esc(x.exec)}</td><td>${esc(x.stage)}</td><td>${esc(dt(x.assignedAt))}</td><td class="n${x.hours >= 24 ? ' late' : ''}">${x.hours < 24 ? x.hours + ' h' : Math.floor(x.hours / 24) + ' d'}</td><td>${x.tries ? x.tries + ' not answered' + (x.lastTry ? ', last ' + esc(dt(x.lastTry)) : '') : 'not dialled'}</td></tr>`).join('')}
+</tbody></table></div>${r.pendingCount > pend.length ? `<p class="sub">Showing the oldest ${pend.length} of ${r.pendingCount}.</p>` : ''}` : ''}
+${calls.length ? `<h2>Calls <span class="mut" style="font-weight:400;font-size:13px">· newest first${r.callCount > calls.length ? ' · showing ' + calls.length + ' of ' + r.callCount : ''}</span></h2>
+<div class="tw"><table><thead><tr><th>When</th><th>Person</th><th>Customer</th><th>Mobile</th><th>Call</th><th class="n">Duration</th></tr></thead><tbody>
+${calls.map((c) => { const ok = Number(c.dur) > 0 && (c.dir === 'Outgoing' || c.dir === 'Incoming'); return `<tr><td>${esc(dt(c.at))}</td><td>${esc(c.exec)}</td><td>${esc(c.customer)}</td><td>${esc(c.mobile)}</td><td>${esc(c.dir)}${c.dir === 'Outgoing' && !ok ? ' <span class="late">not answered</span>' : ''}</td><td class="n">${ok ? esc(dur(c.dur)) : ''}</td></tr>`; }).join('')}
+</tbody></table></div>` : ''}`}`;
 }
 
 // ---- Bihar Solar Circle's office (founders)
@@ -897,4 +933,4 @@ ${Math.abs(r.roundOff) >= 0.005 ? `<tr><td colspan="5">Round off</td><td class="
 </main></body></html>`;
 }
 
-module.exports = { teamMapPage, CIRCLE_FIXED, circleMovePage, circleHomePage, circlePartnersPage, circleEstimatesPage, circleInvoicesPage, circleInvoicePage, circleSettingsPage, pricesStockPage, pricesPhotosPage, assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, settingsPage, pricesPage, pricesReviewPage, pricesHistoryPage, pricesHsnPage, pricesOfferPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };
+module.exports = { callsPage, teamMapPage, CIRCLE_FIXED, circleMovePage, circleHomePage, circlePartnersPage, circleEstimatesPage, circleInvoicesPage, circleInvoicePage, circleSettingsPage, pricesStockPage, pricesPhotosPage, assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, settingsPage, pricesPage, pricesReviewPage, pricesHistoryPage, pricesHsnPage, pricesOfferPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };

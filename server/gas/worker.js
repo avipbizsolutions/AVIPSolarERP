@@ -172,6 +172,10 @@ async function handle(m) {
     }
     return { ok: true, routes };
   }
+  if (m.type === 'callReport' && SALES) { // the founders' Calls page: the office script's own report (read only)
+    try { return ctx.callReport(ctx.SpreadsheetApp.getActiveSpreadsheet(), { role: 'Founder', name: String(m.by || '') }, m); }
+    catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  }
   if (m.type === 'deleteVisit' && SALES) return deleteVisit(m);
   if (m.type === 'settings' && SALES) {
     // the dashboard's Settings page: the sales office script keeps what the founders changed ("App Settings" tab) and gives it to the phones

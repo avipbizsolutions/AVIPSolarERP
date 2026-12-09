@@ -46,6 +46,7 @@ const DEFAULTS = {
   "q_loan_terms_1": "Stamp paper charges for the loan agreement to be executed between the bank and the customer shall be borne by the customer.",
   "announcement": "",
   "route_logging": "on",
+  "call_tracking": "on",
   "cibil_min": "680"
 };
 
@@ -56,6 +57,7 @@ const GROUPS = [
   ['Team', 'What the sales team sees and how the app behaves.', [
     ['announcement', 'Announcement to the team', 'long', 'Shown on the app\'s home screen until read. Leave blank for none.'],
     ['route_logging', 'Route recording and the "Allow all the time" location rule', 'onoff', 'Off stops the recording for everyone and lifts the location rule.'],
+    ['call_tracking', 'Call tracking: calls with the leads\' customers, and the call-history rule', 'onoff', 'Off stops it for everyone and lifts the call-history rule. Founders are never tracked.'],
     ['cibil_min', 'Lowest CIBIL score to go ahead with a loan', 'int', '300 to 900.', 300, 900],
   ]],
   ['Company details', 'Printed on quotations, cash receipts and tax invoices.', [
