@@ -41,14 +41,15 @@ function layout(o) {
   const u = o.user, tab = String(o.tab || '');
   // five places; what is inside Sales and Expense is on a second line
   const main = [['home', '/', 'Home', true], ['sales', u.backend ? '/sales/leads' : '/sales', 'Sales', u.sales], ['expense', '/expense', 'Expense', u.expense],
-    ['invoices', '/sales/invoices', 'Tax invoices', u.sales], ['prices', '/prices', 'Prices', u.admin], ['circle', '/circle', 'Solar Circle', u.admin], ['users', '/users', 'Users', u.admin], ['settings', '/settings', 'Settings', u.admin]].filter((x) => x[3]);
-  const at = tab === '/' ? 'home' : tab.startsWith('/sales/invoices') ? 'invoices' : tab.startsWith('/sales') ? 'sales' : tab.startsWith('/users') ? 'users' : tab.startsWith('/settings') ? 'settings' : tab.startsWith('/prices') ? 'prices' : tab.startsWith('/circle') ? 'circle' : 'expense';
+    ['invoices', '/sales/invoices', 'Tax invoices', u.sales], ['accounts', '/accounts', 'Accounts', u.admin || u.role === 'Accounts' || u.backend], ['prices', '/prices', 'Prices', u.admin], ['circle', '/circle', 'Solar Circle', u.admin], ['users', '/users', 'Users', u.admin], ['settings', '/settings', 'Settings', u.admin]].filter((x) => x[3]);
+  const at = tab === '/' ? 'home' : tab.startsWith('/accounts') ? 'accounts' : tab.startsWith('/sales/invoices') ? 'invoices' : tab.startsWith('/sales') ? 'sales' : tab.startsWith('/users') ? 'users' : tab.startsWith('/settings') ? 'settings' : tab.startsWith('/prices') ? 'prices' : tab.startsWith('/circle') ? 'circle' : 'expense';
   const sub = at === 'sales' ? [].concat(u.backend ? [] : [['/sales', 'Overview']], [['/sales/leads', 'Leads'], ['/sales/visits', 'Site visits']], u.admin ? [['/sales/receipts', 'Cash receipts'], ['/sales/calls', 'Calls'], ['/sales/map', 'Team map']] : [])
     : at === 'expense' ? [['/expense', 'Overview'], ['/expense/claims', 'Claims'], ['/expense/advances', 'Advances']]
       : at === 'invoices' ? [['/sales/invoices', 'Tax invoices'], ['/sales/invoices/warranty', 'Warranty packs']].concat(u.admin ? [['/sales/invoices/warranty/makers', 'Manufacturers']] : [])
+      : at === 'accounts' ? [['/accounts', 'Overview'], ['/accounts/quotes', 'Quotations'], ['/accounts/invoices', 'Tax invoices'], ['/accounts/payments', 'Payments'], ['/accounts/parties', 'Parties'], ['/accounts/ewaybills', 'E-way bills'], ['/accounts/tally', 'Tally export'], ['/accounts/settings', 'Settings']]
       : at === 'circle' ? [['/circle', 'Overview'], ['/circle/partners', 'Partners'], ['/circle/estimates', 'Estimates'], ['/circle/invoices', 'Tax invoices'], ['/circle/settings', 'App settings']]
       : at === 'prices' ? [['/prices', 'B2B Price Offer'], ['/prices/hsn', 'HSN codes'], ['/prices/stock', 'Stock'], ['/prices/photos', 'Product photos'], ['/prices/history', 'Change history'], ['/prices/offer', 'Printable price list']] : [];
-  const subOn = (h) => (h === '/sales' || h === '/expense' || h === '/prices' || h === '/circle' || h === '/sales/invoices' ? tab === h
+  const subOn = (h) => (h === '/sales' || h === '/expense' || h === '/prices' || h === '/circle' || h === '/sales/invoices' || h === '/accounts' ? tab === h
     : h === '/sales/invoices/warranty' ? tab.startsWith(h) && !tab.startsWith(h + '/makers') : tab.startsWith(h));
   const s = o.sync || {}, src = o.sales ? 'visit log sheet' : 'Expense sheet';
   let note = '';

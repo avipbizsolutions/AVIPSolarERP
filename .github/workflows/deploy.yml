@@ -115,6 +115,7 @@ jobs:
           else echo "push key: not set (push notifications off)"; fi
           [ -n "$SSK" ] && echo "sales sync key: set" || echo "::warning::SALES_SYNC_KEY is not set: the Sales pages will open but stay empty."
           node selftest.js
+          node test/accounts.test.js
           node rehearse.js || true
           node rehearse-sales.js || true
           node cutover-auth.js check || true

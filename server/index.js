@@ -202,6 +202,15 @@ http.createServer(async (req, res) => {
       console.log(new Date().toISOString(), 'receipt deleted', no, 'by', user.name);
       return go(res, '/sales/receipts?removed=' + encodeURIComponent(no));
     }
+    // Accounts: parties, quotations, tax invoices, payments, e-way bills, Tally export (its own forms and form-token checks)
+    if (p === '/accounts' || p.startsWith('/accounts/')) {
+      const solarInvoices = user.admin && gas.sales.isMaster() ? async () => {
+        const r = await gas.sales.admin({ type: 'invoice', op: 'list', user: { name: user.name, mobile: user.mobile, role: user.salesRole, roles: { sales: user.salesRole, expense: user.role } } });
+        return r.ok ? (r.list.invoices || []) : [];
+      } : null;
+      await require('./accounts-routes').handle({ req, res, p, q, user, send, go, raw, sameSite, v, solarInvoices });
+      return;
+    }
     // the pages below that save something take a POST (each checks its own form token); everything else is read-only
     const POSTS = ['/settings', '/prices/save', '/prices/import', '/prices/publish', '/prices/discard', '/prices/category', '/prices/hsn', '/circle/move', '/circle/partner', '/circle/invoice', '/circle/settings', '/prices/stock/min', '/prices/photos/set', '/expense/claims/approve', '/expense/claims/paid', '/expense/advances/decide', '/expense/advances/pay', '/sales/leads/new', '/sales/leads/assign', '/sales/leads/delete', '/sales/invoices/new', '/sales/invoices/edit', '/sales/invoices/cancel', '/sales/invoices/warranty/save', '/sales/invoices/warranty/makers', '/expense/claims/review'];
     if (req.method !== 'GET' && !(req.method === 'POST' && (p.startsWith('/users/') || POSTS.includes(p)))) return send(res, 405, 'This page cannot be saved. Go back and refresh.', 'text/plain');
