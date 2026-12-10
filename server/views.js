@@ -874,33 +874,51 @@ function invoicesPage(d) {
   const live = d.rows.filter((r) => !r.cancelled);
   const rows = d.rows.map((r) => `<tr${r.cancelled ? ' style="color:#888"' : ''}><td style="white-space:nowrap"><a href="/sales/invoices/view?no=${encodeURIComponent(r.number)}" target="_blank" rel="noopener"><b>${esc(r.number)}</b></a>${r.cancelled ? '<br><span style="color:#A12626;font-size:12px;font-weight:600">CANCELLED' + (r.cancelledBy ? ' by ' + esc(r.cancelledBy) : '') + '</span>' : ''}</td>
 <td style="white-space:nowrap">${esc(istDay(r.date))}</td><td><b>${esc(r.name)}</b><br><span class="mut">${esc(r.address)}</span></td><td>${esc(r.system)}</td><td class="num">${money2(r.goods + r.service)}</td><td class="num">${money2(r.goodsGst + r.serviceGst)}</td><td class="num"><b>${inr(r.total)}</b></td>
-<td>${esc(r.by)}<br><span class="mut">${esc(r.byRole)}</span></td><td style="white-space:nowrap"><a href="/sales/invoices/view?no=${encodeURIComponent(r.number)}" target="_blank" rel="noopener">Print</a>${d.canCancel && !r.cancelled ? ` · <a href="/sales/invoices/cancel?no=${encodeURIComponent(r.number)}" style="color:#A12626">Cancel</a>` : ''}</td></tr>`).join('');
+<td>${esc(r.by)}<br><span class="mut">${esc(r.byRole)}</span>${r.editedBy ? `<br><span class="mut" style="font-size:12px">edited by ${esc(r.editedBy)}${r.editedOn ? ', ' + esc(istDay(r.editedOn)) : ''}</span>` : ''}</td><td style="white-space:nowrap"><a href="/sales/invoices/view?no=${encodeURIComponent(r.number)}" target="_blank" rel="noopener">Print</a> · <a href="/sales/invoices/pdf?no=${encodeURIComponent(r.number)}">PDF</a>${d.canCancel && !r.cancelled ? ` · <a href="/sales/invoices/edit?no=${encodeURIComponent(r.number)}">Edit</a> · <a href="/sales/invoices/cancel?no=${encodeURIComponent(r.number)}" style="color:#A12626">Cancel</a>` : ''}</td></tr>`).join('');
   return `<h1>Tax invoices</h1><p class="sub">${d.all ? 'Every tax invoice' : 'The tax invoices you made'} · ${live.length} invoice${live.length === 1 ? '' : 's'} · ${inr(live.reduce((a, r) => a + r.total, 0))}${d.rows.length > live.length ? ` · ${d.rows.length - live.length} cancelled` : ''}</p>
-${d.made ? `<div class="note">Invoice <b>${esc(d.made)}</b> is made. <a href="/sales/invoices/view?no=${encodeURIComponent(d.made)}" target="_blank" rel="noopener">Open it to print</a>.</div>` : ''}${d.cancelled ? `<div class="note">Invoice <b>${esc(d.cancelled)}</b> is cancelled. Its number will not be used again.</div>` : ''}
+${d.made ? `<div class="note">Invoice <b>${esc(d.made)}</b> is made. <a href="/sales/invoices/view?no=${encodeURIComponent(d.made)}" target="_blank" rel="noopener">Open it to print</a> · <a href="/sales/invoices/pdf?no=${encodeURIComponent(d.made)}">Download PDF</a>.</div>` : ''}${d.edited ? `<div class="note">Invoice <b>${esc(d.edited)}</b> is changed. <a href="/sales/invoices/view?no=${encodeURIComponent(d.edited)}" target="_blank" rel="noopener">Open it</a> · <a href="/sales/invoices/pdf?no=${encodeURIComponent(d.edited)}">Download PDF</a>.</div>` : ''}${d.cancelled ? `<div class="note">Invoice <b>${esc(d.cancelled)}</b> is cancelled. Its number will not be used again.</div>` : ''}
 <p><a href="/sales/invoices/new" style="display:inline-block;background:var(--p);color:#fff;padding:8px 16px;border-radius:9px;text-decoration:none">New tax invoice</a></p>
 <div class="tw"><table><thead><tr><th>Invoice no.</th><th>Date</th><th>Customer</th><th>System</th><th class="num">Taxable value</th><th class="num">GST</th><th class="num">Total</th><th>Made by</th><th></th></tr></thead>
 <tbody>${rows || '<tr><td colspan="9" class="mut">No tax invoices yet.</td></tr>'}</tbody></table></div>
-<p class="sub">Numbers run one after the other within the financial year. An invoice cannot be changed after it is made; a founder can cancel it, and a cancelled number is never used again. GST: 70% of the value as goods at 5%, 30% as installation service at 18%.</p>`;
+<p class="sub">Numbers run one after the other within the financial year. A founder can edit an invoice (the number stays, and what it said before is kept in the sheet's Edit Log) or cancel it; a cancelled number is never used again. The GST parts add up exactly to the project cost. GST: 70% of the value as goods at 5%, 30% as installation service at 18%.</p>`;
 }
 
 function invoiceFormPage(d) {
-  const f = d.f || {}, type = f.type || 'On-grid';
-  return `<h1>New tax invoice</h1><p class="sub">For the bank, after the project is complete · <a href="/sales/invoices">Back to tax invoices</a></p>
-${d.error ? `<div class="note bad"><b>Not made.</b> ${esc(d.error)}</div>` : ''}
-<form method="post" action="/sales/invoices/new" style="${BOX}" autocomplete="off"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><input type="hidden" name="ref" value="${esc(f.ref || '')}">
+  const f = d.f || {}, type = f.type || 'On-grid', ed = !!d.editing;
+  return `<h1>${ed ? 'Edit tax invoice ' + esc(f.no) : 'New tax invoice'}</h1><p class="sub">${ed ? 'The invoice keeps its number. The GST is worked out again from the project cost.' : 'For the bank, after the project is complete'} · <a href="/sales/invoices">Back to tax invoices</a></p>
+${d.error ? `<div class="note bad"><b>Not saved.</b> ${esc(d.error)}</div>` : ''}
+<form method="post" action="/sales/invoices/${ed ? 'edit' : 'new'}" style="${BOX}" autocomplete="off"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><input type="hidden" name="ref" value="${esc(f.ref || '')}">${ed ? `<input type="hidden" name="no" value="${esc(f.no)}">` : ''}
 ${fld('i_date', 'Invoice date', 'date', f.date || d.today, `type="date" required min="${esc(d.fyStart)}" max="${esc(d.today)}"`)}
 ${fld('i_name', 'Customer name (as in the bank papers)', 'name', f.name, 'required maxlength="100"')}
 ${fld('i_addr', 'Address', 'address', f.address, 'required maxlength="300" size="52"')}
 ${fld('i_mob', 'Mobile (optional)', 'mobile', f.mobile, 'inputmode="numeric" pattern="[0-9]{10}" maxlength="10"')}
 ${fld('i_gst', 'Customer GSTIN (only if they have one)', 'gstin', f.gstin, 'maxlength="15"')}
-<label for="i_type" style="display:block;font-size:13px;color:var(--mut);margin:14px 0 4px">Solar system type</label>
-<select id="i_type" name="type" style="min-width:260px;font-size:15px;padding:6px">${['On-grid', 'Hybrid', 'Off-grid'].map((t) => `<option${t === type ? ' selected' : ''}>${t}</option>`).join('')}</select>
+${f.sysfree ? `${fld('i_sys', 'Solar system (as printed)', 'sysfree', f.sysfree, 'required maxlength="200" size="52"')}` : `<label for="i_type" style="display:block;font-size:13px;color:var(--mut);margin:14px 0 4px">Solar system type</label>
+<select id="i_type" name="type" style="min-width:260px;font-size:15px;padding:6px">${['On-grid', 'Hybrid', 'Off-grid'].map((t) => `<option${t === type ? ' selected' : ''}>${t}</option>`).join('')}</select>`}
 ${fld('i_kw', 'Capacity (kW)', 'kw', f.kw, 'required type="number" step="0.01" min="0.1" max="1000"')}
-${fld('i_det', 'Make / details (optional)', 'details', f.details, 'maxlength="120"')}
-${fld('i_total', 'Project cost in ₹, GST included', 'total', f.total, 'required type="number" step="1" min="1000"')}
+${f.sysfree ? '' : fld('i_det', 'Make / details (optional)', 'details', f.details, 'maxlength="120"')}
+${fld('i_total', 'Project cost in ₹, GST included (for example 1,99,000)', 'total', f.total, 'required inputmode="numeric" maxlength="14" pattern="[0-9,. ₹]+"')}
 ${fld('i_visit', 'Quotation / visit no. (optional)', 'visitNo', f.visitNo, 'maxlength="40"')}
-<p style="margin:18px 0 0"><button style="${BTN}">Make tax invoice</button></p></form>
-<p class="sub" style="max-width:560px">Check every detail first: the invoice gets the next invoice number and cannot be changed afterwards. The date can be today or an earlier day of this financial year.</p>`;
+<p style="margin:18px 0 0"><button style="${BTN}">Next: check the invoice</button></p></form>
+<p class="sub" style="max-width:560px">The next page shows the invoice with the amount in words before anything is saved.${ed ? '' : ' A new invoice gets the next invoice number. The date can be today or an earlier day of this financial year.'}</p>`;
+}
+
+/** The invoice as it will be printed, before it is made or changed: the fields go back as hidden inputs. */
+function invoiceConfirmPage(d) {
+  const f = d.f || {}, r = d.row, ed = !!d.editing;
+  const keep = ['ref', 'no', 'date', 'name', 'address', 'mobile', 'gstin', 'type', 'kw', 'details', 'sysfree', 'total', 'visitNo']
+    .map((k) => `<input type="hidden" name="${k}" value="${esc(f[k] || '')}">`).join('');
+  return `<h1>Check the invoice</h1><p class="sub">${ed ? 'Invoice ' + esc(f.no) + ' changes only when you press the green button.' : 'Nothing is saved yet. The invoice gets its number when you press the green button.'}</p>
+<div class="note" style="font-size:15px">Project cost <b>${inr(r.total)}</b> · ${esc(rupeesInWords(r.total))}</div>
+<div style="background:#fff;border-radius:14px;padding:16px 22px;max-width:760px;margin-bottom:14px">
+<p style="margin:0 0 8px"><b>${esc(r.name)}</b><br><span class="mut">${esc(r.address)}${r.mobile ? ' · ' + esc(r.mobile) : ''}${r.gstin ? ' · GSTIN ' + esc(r.gstin) : ''}</span><br>Dated ${esc(dmy(f.date))} · ${esc(r.system)}${r.visitNo ? ' · Ref. ' + esc(r.visitNo) : ''}</p>
+<div class="tw"><table><thead><tr><th></th><th class="num">Taxable value</th><th class="num">CGST</th><th class="num">SGST</th><th class="num">Amount</th></tr></thead><tbody>
+<tr><td>Solar power system (goods, 5%)</td><td class="num">${money2(r.goods)}</td><td class="num">${money2(r.goodsGst / 2)}</td><td class="num">${money2(r.goodsGst / 2)}</td><td class="num">${money2(r.goods + r.goodsGst)}</td></tr>
+<tr><td>Installation (service, 18%)</td><td class="num">${money2(r.service)}</td><td class="num">${money2(r.serviceGst / 2)}</td><td class="num">${money2(r.serviceGst / 2)}</td><td class="num">${money2(r.service + r.serviceGst)}</td></tr>
+${Math.abs(r.roundOff) >= 0.005 ? `<tr><td colspan="4">Round off</td><td class="num">${money2(r.roundOff)}</td></tr>` : ''}
+<tr><td><b>Total</b></td><td class="num"><b>${money2(r.goods + r.service)}</b></td><td class="num"><b>${money2((r.goodsGst + r.serviceGst) / 2)}</b></td><td class="num"><b>${money2((r.goodsGst + r.serviceGst) / 2)}</b></td><td class="num"><b>${money2(r.total)}</b></td></tr></tbody></table></div></div>
+<form method="post" action="/sales/invoices/${ed ? 'edit' : 'new'}"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><input type="hidden" name="step" value="confirm">${keep}
+<button style="${BTN};background:#0e6b3a;color:#fff;border:0;border-radius:8px">${ed ? 'Looks right: save the changes' : 'Looks right: make the invoice'}</button> &nbsp; <button name="back" value="1" style="${BTN}">Change something</button></form>`;
 }
 
 function invoiceCancelPage(d) {
@@ -910,11 +928,14 @@ function invoiceCancelPage(d) {
 <p><button style="${BTN};background:#A12626;color:#fff;border:0;border-radius:8px">Cancel this invoice</button> &nbsp; <a href="/sales/invoices">Keep it</a></p></form>`;
 }
 
-function invoicePrintPage(r, co) {
+function invoicePrintPage(r, co, o) {
+  o = o || {};
   const half = (x) => money2(x / 2), pct = (x) => (x / 2) + '%';
   const line = (desc, code, val, gst, rate) => `<tr><td>${desc}</td><td>${code}</td><td class="num">${money2(val)}</td><td class="num">${half(gst)}<br><span class="mut" style="font-size:11px">@ ${pct(rate)}</span></td><td class="num">${half(gst)}<br><span class="mut" style="font-size:11px">@ ${pct(rate)}</span></td><td class="num"><b>${money2(val + gst)}</b></td></tr>`;
   const gst = r.goodsGst + r.serviceGst;
-  return `${head('Tax invoice ' + r.number)}<body style="background:#fff"><main style="max-width:780px;border:1px solid var(--line);border-radius:10px;margin:24px auto;padding:28px 32px;position:relative">
+  const bar = `<style>@media print{.nop{display:none!important}}</style><div class="nop" style="max-width:780px;margin:16px auto 0;display:flex;gap:14px;align-items:center;font-size:14px">
+<a href="/sales/invoices/pdf?no=${encodeURIComponent(r.number)}" style="background:#0e6b3a;color:#fff;padding:8px 16px;border-radius:8px;text-decoration:none">Download PDF</a>${o.canEdit ? `<a href="/sales/invoices/edit?no=${encodeURIComponent(r.number)}">Edit</a>` : ''}<a href="/sales/invoices">Back to tax invoices</a><span class="mut">To print: Ctrl + P</span></div>`;
+  return `${head('Tax invoice ' + r.number)}<body style="background:#fff">${bar}<main style="max-width:780px;border:1px solid var(--line);border-radius:10px;margin:24px auto;padding:28px 32px;position:relative">
 ${r.cancelled ? '<div style="position:absolute;top:40%;left:0;right:0;text-align:center;font-size:96px;font-weight:800;color:rgba(214,69,69,.3);transform:rotate(-28deg);pointer-events:none">CANCELLED</div>' : ''}
 <div style="display:flex;justify-content:space-between;gap:20px;align-items:flex-start;border-bottom:3px solid #f7a21b;padding-bottom:14px">
 <div><b style="font-size:17px">${esc(co.name)}</b><br><span class="mut" style="font-size:12.5px">${esc(co.address)}<br>${esc(co.contact)}<br>GSTIN: ${esc(co.gstin)}</span></div>
@@ -933,4 +954,4 @@ ${Math.abs(r.roundOff) >= 0.005 ? `<tr><td colspan="5">Round off</td><td class="
 </main></body></html>`;
 }
 
-module.exports = { callsPage, teamMapPage, CIRCLE_FIXED, circleMovePage, circleHomePage, circlePartnersPage, circleEstimatesPage, circleInvoicesPage, circleInvoicePage, circleSettingsPage, pricesStockPage, pricesPhotosPage, assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, settingsPage, pricesPage, pricesReviewPage, pricesHistoryPage, pricesHsnPage, pricesOfferPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };
+module.exports = { rupeesInWords, invoiceConfirmPage, callsPage, teamMapPage, CIRCLE_FIXED, circleMovePage, circleHomePage, circlePartnersPage, circleEstimatesPage, circleInvoicesPage, circleInvoicePage, circleSettingsPage, pricesStockPage, pricesPhotosPage, assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, settingsPage, pricesPage, pricesReviewPage, pricesHistoryPage, pricesHsnPage, pricesOfferPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };

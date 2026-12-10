@@ -203,7 +203,7 @@ http.createServer(async (req, res) => {
       return go(res, '/sales/receipts?removed=' + encodeURIComponent(no));
     }
     // the pages below that save something take a POST (each checks its own form token); everything else is read-only
-    const POSTS = ['/settings', '/prices/save', '/prices/import', '/prices/publish', '/prices/discard', '/prices/category', '/prices/hsn', '/circle/move', '/circle/partner', '/circle/invoice', '/circle/settings', '/prices/stock/min', '/prices/photos/set', '/expense/claims/approve', '/expense/claims/paid', '/expense/advances/decide', '/expense/advances/pay', '/sales/leads/new', '/sales/leads/assign', '/sales/leads/delete', '/sales/invoices/new', '/sales/invoices/cancel', '/expense/claims/review'];
+    const POSTS = ['/settings', '/prices/save', '/prices/import', '/prices/publish', '/prices/discard', '/prices/category', '/prices/hsn', '/circle/move', '/circle/partner', '/circle/invoice', '/circle/settings', '/prices/stock/min', '/prices/photos/set', '/expense/claims/approve', '/expense/claims/paid', '/expense/advances/decide', '/expense/advances/pay', '/sales/leads/new', '/sales/leads/assign', '/sales/leads/delete', '/sales/invoices/new', '/sales/invoices/edit', '/sales/invoices/cancel', '/expense/claims/review'];
     if (req.method !== 'GET' && !(req.method === 'POST' && (p.startsWith('/users/') || POSTS.includes(p)))) return send(res, 405, 'This page cannot be saved. Go back and refresh.', 'text/plain');
 
     const limited = user.role === 'Approver'; // managers do not see founders' advances
@@ -635,24 +635,49 @@ http.createServer(async (req, res) => {
       const CO = { name: 'AVIP Business Solutions LLP', address: 'AIIMS - Naubatpur New Nahar Road, Patna - 801109, Bihar', contact: '+91 92881 76289 · contact@avipsolar.in · avipsolar.in', gstin: '10ABNFA7064N1Z7' };
       const isDay = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? x : '');
       const today = ex.today(), fyStart = (today.slice(5, 7) >= '04' ? today.slice(0, 4) : String(Number(today.slice(0, 4)) - 1)) + '-04-01';
+      // the form's fields as the office script wants them (the same for a new invoice and an edit)
+      const invData = (f) => {
+        const kw = Number(f.kw) || 0, type = ['On-grid', 'Hybrid', 'Off-grid'].includes(f.type) ? f.type : 'On-grid';
+        const system = f.sysfree ? clip(f.sysfree, 200) : `${kw} kW ${type} solar power system` + (clip(f.details, 120) ? ` (${clip(f.details, 120)})` : '');
+        return { name: clip(f.name, 100), mobile: clip(f.mobile, 20), address: clip(f.address, 300), gstin: clip(f.gstin, 15), system, kw,
+          total: String(f.total || '').replace(/[^\d.]/g, ''), date: Date.parse(f.date + 'T12:00:00+05:30'), visitNo: clip(f.visitNo, 40) };
+      };
+      const invCheck = (f) => {
+        const kw = Number(f.kw) || 0, total = Math.round(Number(String(f.total || '').replace(/[^\d.]/g, '')) || 0);
+        if (!(kw > 0 && kw <= 1000)) return 'Enter the capacity in kW.';
+        if (!isDay(f.date)) return 'Choose the invoice date.';
+        if (String(f.name || '').trim().length < 2) return 'Enter the customer name.';
+        if (String(f.address || '').trim().length < 5) return 'Enter the address.';
+        if (!(total >= 1000 && total <= 100000000)) return 'Enter the project cost in rupees, for example 1,99,000.';
+        return '';
+      };
       if (req.method === 'POST') {
         const f = await form(req);
         if (!sameSite(req) || !f.csrf || f.csrf !== user.csrf) return ipage('Tax invoices', '<h1>Not saved</h1><div class="note bad">This page was open from an earlier login. Nothing was changed.</div><p><a href="/sales/invoices">Back to tax invoices</a></p>', 403);
-        if (p === '/sales/invoices/new') {
-          if (!mobile) return ipage('New tax invoice', v.invoiceFormPage({ user, f, today, fyStart, error: 'Log out and log in once, then try again.' }), 409);
-          const kw = Number(f.kw) || 0, type = ['On-grid', 'Hybrid', 'Off-grid'].includes(f.type) ? f.type : 'On-grid';
-          let error = '';
-          if (!(kw > 0 && kw <= 1000)) error = 'Enter the capacity in kW.';
-          else if (!isDay(f.date)) error = 'Choose the invoice date.';
+        if (p === '/sales/invoices/new' || p === '/sales/invoices/edit') {
+          const editing = p === '/sales/invoices/edit';
+          if (editing && !user.admin) return ipage('Tax invoices', '<h1>Not saved</h1><div class="note bad">Only a founder can edit a tax invoice.</div>', 403);
+          if (!mobile) return ipage('Tax invoice', v.invoiceFormPage({ user, f, today, fyStart, editing, error: 'Log out and log in once, then try again.' }), 409);
+          let error = invCheck(f);
+          // first a look at the invoice as it will be printed; it is made (or changed) only after "Looks right"
+          if (!error && (f.step !== 'confirm' || f.back)) {
+            if (f.back) return ipage('Tax invoice', v.invoiceFormPage({ user, f, today, fyStart, editing }));
+            const sp = await inv('split', { total: f.total });
+            if (sp && sp.ok) {
+              const d = invData(f);
+              return ipage('Check the invoice', v.invoiceConfirmPage({ user, f, editing, row: Object.assign({}, d, sp.split, { total: sp.total, number: editing ? clip(f.no, 40) : '(next number)',
+                goodsRate: 5, serviceRate: 18, mobile: String(d.mobile).replace(/\D/g, '').slice(-10) }) }));
+            }
+            error = (sp && sp.error) || 'Not available right now.';
+          }
           let r = null;
           if (!error) {
-            r = await inv('make', { data: { ref: clip(f.ref, 60), name: clip(f.name, 100), mobile: clip(f.mobile, 20), address: clip(f.address, 300), gstin: clip(f.gstin, 15),
-              system: `${kw} kW ${type} solar power system` + (clip(f.details, 120) ? ` (${clip(f.details, 120)})` : ''), kw, total: Number(String(f.total || '').replace(/[^\d.]/g, '')) || 0,
-              date: Date.parse(f.date + 'T12:00:00+05:30'), visitNo: clip(f.visitNo, 40), appVersion: 'erp-web' } });
-            if (!r.ok) error = r.error || 'Could not make the invoice.';
+            r = editing ? await inv('edit', { number: clip(f.no, 40), data: invData(f) })
+              : await inv('make', { data: Object.assign({ ref: clip(f.ref, 60), appVersion: 'erp-web' }, invData(f)) });
+            if (!r.ok) error = r.error || 'Could not save the invoice.';
           }
-          if (error) return ipage('New tax invoice', v.invoiceFormPage({ user, f, today, fyStart, error }), 409);
-          return go(res, '/sales/invoices?made=' + encodeURIComponent(r.invoice.number));
+          if (error) return ipage('Tax invoice', v.invoiceFormPage({ user, f, today, fyStart, editing, error }), 409);
+          return go(res, '/sales/invoices?' + (editing ? 'edited=' : 'made=') + encodeURIComponent(r.invoice.number));
         }
         if (p === '/sales/invoices/cancel') {
           const r = await inv('cancel', { number: clip(f.no, 40) });
@@ -665,14 +690,29 @@ http.createServer(async (req, res) => {
       const got = await inv('list');
       if (!got.ok) return ipage('Tax invoices', `<h1>Tax invoices</h1><div class="note bad">${v.esc(got.error || 'Not available right now.')}</div>`, 409);
       const rows = got.list.invoices || [];
-      if (p === '/sales/invoices/view' || p === '/sales/invoices/cancel') {
+      if (['/sales/invoices/view', '/sales/invoices/cancel', '/sales/invoices/edit', '/sales/invoices/pdf'].includes(p)) {
         const row = rows.find((x) => x.number === clip(q.no, 40));
         if (!row) return go(res, '/sales/invoices');
         if (p.endsWith('/cancel')) return user.admin && !row.cancelled ? ipage('Cancel invoice', v.invoiceCancelPage({ row, user })) : go(res, '/sales/invoices');
-        return send(res, 200, v.invoicePrintPage(row, CO));
+        if (p.endsWith('/edit')) {
+          if (!user.admin || row.cancelled) return go(res, '/sales/invoices');
+          const ist = new Date(Number(row.date) + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+          const fy = row.number.split('/')[1] || '', fyFrom = fy ? '20' + fy.slice(0, 2) + '-04-01' : fyStart, fyTo = fy ? '20' + fy.slice(3, 5) + '-03-31' : today;
+          const m = String(row.system).match(/^([\d.]+) kW (On-grid|Hybrid|Off-grid) solar power system(?: \((.*)\))?$/);
+          const f = { no: row.number, date: ist, name: row.name, address: row.address, mobile: row.mobile, gstin: row.gstin, total: String(row.total), visitNo: row.visitNo,
+            kw: m ? m[1] : String(row.kw || ''), type: m ? m[2] : 'On-grid', details: m ? m[3] || '' : '', sysfree: m ? '' : row.system };
+          return ipage('Edit tax invoice', v.invoiceFormPage({ user, f, today: fyTo < today ? fyTo : today, fyStart: fyFrom, editing: true }));
+        }
+        if (p.endsWith('/pdf')) {
+          const pdf = await require('./invoice-pdf').invoicePdf(row, CO, v.rupeesInWords);
+          res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Length': pdf.length, 'Cache-Control': 'no-store',
+            'Content-Disposition': `attachment; filename="Tax-Invoice-${row.number.replace(/[^\w-]+/g, '-')}.pdf"` });
+          return res.end(pdf);
+        }
+        return send(res, 200, v.invoicePrintPage(row, CO, { canEdit: user.admin && !row.cancelled }));
       }
       if (p !== '/sales/invoices') return go(res, '/sales/invoices');
-      return ipage('Tax invoices', v.invoicesPage({ rows, all: !!got.list.all, canCancel: user.admin, made: clip(q.made, 40), cancelled: clip(q.cancelled, 40) }));
+      return ipage('Tax invoices', v.invoicesPage({ rows, all: !!got.list.all, canCancel: user.admin, made: clip(q.made, 40), edited: clip(q.edited, 40), cancelled: clip(q.cancelled, 40) }));
     }
 
     if (p === '/sales' || p.startsWith('/sales/')) {

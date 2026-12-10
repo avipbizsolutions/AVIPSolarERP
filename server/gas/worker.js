@@ -237,6 +237,8 @@ async function handle(m) {
     try {
       if (m.op === 'list') return { ok: true, list: ctx.invoicesFor(book, u) };
       if (m.op === 'make') out = { invoice: ctx.saveInvoice(book, u, m.data || {}) };
+      if (m.op === 'split') return { ok: true, split: ctx.invoiceSplit(ctx.invoiceTotal_(m.total)), total: ctx.invoiceTotal_(m.total) };
+      else if (m.op === 'edit') out = { invoice: ctx.editInvoice(book, u, String(m.number || ''), m.data || {}) };
       else if (m.op === 'cancel') { if (!ctx.isFounder(u)) throw new Error('Only a founder can cancel a tax invoice.'); out = { invoice: ctx.cancelInvoice(book, String(m.number || ''), String(u.name || '')) }; }
       else throw new Error('unknown');
     } catch (e) { journal.length = 0; if (changed()) { try { await loadAll(); } catch (_) { ctx = null; } } return { ok: false, error: String((e && e.message) || e) }; }

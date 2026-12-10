@@ -185,6 +185,22 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
       const page = v.callsPage({ r: cr, from: day, to: day, exec: '', execs: [{ name: '<b>', mobile: '8102915898' }], today: day });
       assert.ok(page.includes('Self Test') && page.includes('2 min 5 s') && page.includes('&lt;b&gt;') && !page.includes('<b>,'), 'calls page');
     }
+    { // tax invoices: the GST parts add up to the cost exactly; a founder can edit one (number kept, old values logged); PDF
+      const F = { name: 'Self Test', mobile: '9000000001', role: 'Founder', roles: { sales: 'Founder' } };
+      const sp = await k2.send({ type: 'invoice', op: 'split', total: '1,99,000', user: F });
+      assert.ok(sp.ok && sp.total === 199000 && sp.split.roundOff === 0, JSON.stringify(sp));
+      const mk = await k2.send({ type: 'invoice', op: 'make', user: F, data: { ref: 'selftest-inv-0001', name: 'Test Customer', address: 'Test address, Patna', system: '3 kW On-grid solar power system', kw: 3, total: '198999', date: Date.now() } });
+      assert.ok(mk.ok && mk.invoice.total === 198999 && mk.invoice.roundOff === 0, JSON.stringify(mk));
+      const M = { name: 'Mgr', mobile: '9000000003', role: 'Manager', roles: { sales: 'Manager' } };
+      assert.ok(!(await k2.send({ type: 'invoice', op: 'edit', user: M, number: mk.invoice.number, data: {} })).ok, 'a manager must not edit an invoice');
+      const ed = await k2.send({ type: 'invoice', op: 'edit', user: F, number: mk.invoice.number, data: { name: 'Test Customer', address: 'Test address, Patna', system: '3 kW On-grid solar power system', kw: 3, total: '1,99,000', date: mk.invoice.date } });
+      assert.ok(ed.ok && ed.invoice.number === mk.invoice.number && ed.invoice.total === 199000 && ed.invoice.editedBy === 'Self Test'
+        && Math.abs(ed.invoice.goods + ed.invoice.goodsGst + ed.invoice.service + ed.invoice.serviceGst - 199000) < 0.001, JSON.stringify(ed));
+      const pdf = await require('./invoice-pdf').invoicePdf(ed.invoice, { name: 'AVIP', address: 'a', contact: 'c', gstin: 'g' }, v.rupeesInWords);
+      assert.ok(pdf.slice(0, 5).toString() === '%PDF-' && pdf.length > 5000, 'invoice pdf');
+      assert.ok((await k2.send({ type: 'invoice', op: 'cancel', user: F, number: mk.invoice.number })).ok);
+      assert.ok(!(await k2.send({ type: 'invoice', op: 'edit', user: F, number: mk.invoice.number, data: { name: 'x' } })).ok, 'a cancelled invoice cannot be edited');
+    }
     a = await askS('visit', { number: 'AVQ-ST-1', visitDate: ex.today(), customer: 'Self Test', mobile: '9000000009', system: '3 kW', kwp: 3, finalPrice: 200000, leadStatus: 'Open', leadId: 'LD-9-AVIP005' }); assert.ok(a.ok, 'visit: ' + a.error);
     a = await askS('file', { number: 'AVQ-ST-1', customer: 'Self Test', name: 'Quotation-AVQ-ST-1.pdf', mime: 'application/pdf', data: Buffer.from('%PDF').toString('base64') }); assert.ok(a.ok, 'file: ' + a.error);
     const x1 = await k2.send({ type: 'export' });

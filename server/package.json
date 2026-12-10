@@ -13,6 +13,7 @@
   "dependencies": {
     "leaflet": "^1.9.4",
     "mysql2": "^3.11.0",
+    "pdfkit": "^0.15.2",
     "pm2": "^5.4.2"
   }
 }
