@@ -200,6 +200,21 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
       assert.ok(pdf.slice(0, 5).toString() === '%PDF-' && pdf.length > 5000, 'invoice pdf');
       assert.ok((await k2.send({ type: 'invoice', op: 'cancel', user: F, number: mk.invoice.number })).ok);
       assert.ok(!(await k2.send({ type: 'invoice', op: 'edit', user: F, number: mk.invoice.number, data: { name: 'x' } })).ok, 'a cancelled invoice cannot be edited');
+      // warranty pack: reading a DCR certificate's text, saving a pack, and the final PDF (cover + invoice + cards)
+      const W = require('./warranty');
+      W.setDir(require('os').tmpdir() + '/erp-selftest-warranty-' + process.pid);
+      const dcr = W.parseDcr('DCR Certificate Number : 4342-8673-6256-0837 (B2C) Revision : 00 Date : 07-Oct-2026\nApplication Number # NP-BRSPD26-14702163\nSolar Module Manufactured By : Mundra Solar PV Limited Address : Mundra\n'
+        + 'ASBT0002-615 (Wp : 615, Efficiency : 25.3, Cell Technology : TopCon) AB-G12R-132-615 5 3.08\nPanel Sr Numbers\nAS2609182B2366 (615 Wp) AS2609182B2426 (615 Wp)');
+      assert.ok(dcr.serials.length === 2 && dcr.model === 'AB-G12R-132-615' && dcr.appNo === 'NP-BRSPD26-14702163' && dcr.manufacturer === 'Mundra Solar PV Limited', JSON.stringify(dcr));
+      assert.ok(W.parseCert('1 1004020731 AS2609182B2366 23-09-2056')[0].validTill === '23-09-2056');
+      assert.ok(W.makerFor(await W.makers(), 'Solar panels', '', 'Mundra Solar PV Limited').name === 'Adani Solar');
+      const wid = await W.save(null, { invoiceNo: ed.invoice.number, customer: { name: 'Test Customer', address: 'Patna' }, modules: { brand: 'Adani Solar', manufacturer: dcr.manufacturer, serials: dcr.serials }, inverter: { brand: 'Test Inverter', serials: [{ sn: 'INV123456' }] }, battery: {} }, 'Self Test');
+      const wp = await W.get(wid);
+      assert.ok(wp && wp.modules.serials.length === 2 && wp.customer.name === 'Test Customer');
+      const whole = await W.build(wp, ed.invoice, (r) => require('./invoice-pdf').invoicePdf(r, { name: 'AVIP', address: 'a', contact: 'c', gstin: 'g' }, v.rupeesInWords));
+      const { PDFDocument } = require('pdf-lib');
+      assert.strictEqual((await PDFDocument.load(whole)).getPageCount(), 4, 'cover, invoice, panel card, inverter card');
+      assert.ok(v.warrantyPackPage({ user: { csrf: 'x' }, pack: wp, makers: await W.makers(), files: [] }).includes('AS2609182B2366'));
     }
     a = await askS('visit', { number: 'AVQ-ST-1', visitDate: ex.today(), customer: 'Self Test', mobile: '9000000009', system: '3 kW', kwp: 3, finalPrice: 200000, leadStatus: 'Open', leadId: 'LD-9-AVIP005' }); assert.ok(a.ok, 'visit: ' + a.error);
     a = await askS('file', { number: 'AVQ-ST-1', customer: 'Self Test', name: 'Quotation-AVQ-ST-1.pdf', mime: 'application/pdf', data: Buffer.from('%PDF').toString('base64') }); assert.ok(a.ok, 'file: ' + a.error);

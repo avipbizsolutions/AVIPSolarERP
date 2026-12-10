@@ -203,7 +203,7 @@ http.createServer(async (req, res) => {
       return go(res, '/sales/receipts?removed=' + encodeURIComponent(no));
     }
     // the pages below that save something take a POST (each checks its own form token); everything else is read-only
-    const POSTS = ['/settings', '/prices/save', '/prices/import', '/prices/publish', '/prices/discard', '/prices/category', '/prices/hsn', '/circle/move', '/circle/partner', '/circle/invoice', '/circle/settings', '/prices/stock/min', '/prices/photos/set', '/expense/claims/approve', '/expense/claims/paid', '/expense/advances/decide', '/expense/advances/pay', '/sales/leads/new', '/sales/leads/assign', '/sales/leads/delete', '/sales/invoices/new', '/sales/invoices/edit', '/sales/invoices/cancel', '/expense/claims/review'];
+    const POSTS = ['/settings', '/prices/save', '/prices/import', '/prices/publish', '/prices/discard', '/prices/category', '/prices/hsn', '/circle/move', '/circle/partner', '/circle/invoice', '/circle/settings', '/prices/stock/min', '/prices/photos/set', '/expense/claims/approve', '/expense/claims/paid', '/expense/advances/decide', '/expense/advances/pay', '/sales/leads/new', '/sales/leads/assign', '/sales/leads/delete', '/sales/invoices/new', '/sales/invoices/edit', '/sales/invoices/cancel', '/sales/invoices/warranty/save', '/sales/invoices/warranty/makers', '/expense/claims/review'];
     if (req.method !== 'GET' && !(req.method === 'POST' && (p.startsWith('/users/') || POSTS.includes(p)))) return send(res, 405, 'This page cannot be saved. Go back and refresh.', 'text/plain');
 
     const limited = user.role === 'Approver'; // managers do not see founders' advances
@@ -635,6 +635,118 @@ http.createServer(async (req, res) => {
       const CO = { name: 'AVIP Business Solutions LLP', address: 'AIIMS - Naubatpur New Nahar Road, Patna - 801109, Bihar', contact: '+91 92881 76289 · contact@avipsolar.in · avipsolar.in', gstin: '10ABNFA7064N1Z7' };
       const isDay = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? x : '');
       const today = ex.today(), fyStart = (today.slice(5, 7) >= '04' ? today.slice(0, 4) : String(Number(today.slice(0, 4)) - 1)) + '-04-01';
+      // warranty packs: the tax invoice, warranty cards and certificates as one PDF (founders, managers, backend team)
+      if (p.startsWith('/sales/invoices/warranty')) {
+        const W = require('./warranty');
+        const wpage = async (title, body, code) => send(res, code || 200, v.layout({ tab: p.startsWith('/sales/invoices/warranty/makers') ? p : '/sales/invoices/warranty', title, body, user, sales: true, connected: true, sync: await sync.lastSync('sales'), live: true }));
+        const invRows = async () => { const g = await inv('list'); return g.ok ? g.list.invoices || [] : []; };
+        if (p === '/sales/invoices/warranty/makers') {
+          if (!user.admin) return send(res, 403, 'Only founders can change the manufacturers.', 'text/plain');
+          if (req.method === 'POST') {
+            const f = await form(req).catch(() => null);
+            if (!f || !sameSite(req) || f.csrf !== user.csrf) return wpage('Manufacturers', '<h1>Not saved</h1><div class="note bad">This page was open from an earlier login, or the form was too long.</div>', 403);
+            const n = Math.min(60, Number(f.n) || 0), list = [];
+            for (let i = 0; i < n; i++) list.push({ name: f['name_' + i], kind: f['kind_' + i], manufacturer: f['manufacturer_' + i], phone: f['phone_' + i], email: f['email_' + i], website: f['website_' + i], product: f['product_' + i], performance: f['performance_' + i] });
+            await W.saveMakers(list);
+            return go(res, '/sales/invoices/warranty/makers?saved=1');
+          }
+          return wpage('Manufacturers', v.warrantyMakersPage({ user, makers: await W.makers(), saved: !!q.saved }));
+        }
+        if (p === '/sales/invoices/warranty/save' && req.method === 'POST') {
+          let mp;
+          try { mp = await W.multipart(req, 26 * 1024 * 1024); } catch (e) { return wpage('Warranty pack', '<h1>Not saved</h1><div class="note bad">The files are too large together (25 MB at most), or the upload broke. Go back and try again.</div>', 413); }
+          const f = mp.fields;
+          if (!sameSite(req) || !f.csrf || f.csrf !== user.csrf) return wpage('Warranty pack', '<h1>Not saved</h1><div class="note bad">This page was open from an earlier login. Nothing was changed.</div>', 403);
+          let pk = f.id ? await W.get(f.id) : null;
+          const rows = await invRows();
+          const invNo = clip(pk ? pk.invoiceNo : f.invoiceNo, 40);
+          if (invNo && !rows.some((r) => r.number === invNo)) return wpage('Warranty pack', '<h1>Not saved</h1><div class="note bad">That tax invoice is not one you can open.</div>', 403);
+          if (f.id && !pk) return go(res, '/sales/invoices/warranty');
+          const lines = (t) => String(t || '').split(/[\n,;]+/).map((l) => l.trim()).filter(Boolean).slice(0, 400).map((l) => {
+            const sn = (l.split(/[\s|]+/)[0] || '').toUpperCase().replace(/[^A-Z0-9/-]/g, '');
+            const wp = (/(\d{2,4})\s*Wp/i.exec(l) || [])[1] || '', pallet = (/pallet\s*:?\s*([A-Z0-9-]+)/i.exec(l) || [])[1] || '', till = (/(\d{1,2}[-./]\d{1,2}[-./]\d{4})/.exec(l) || [])[1] || '';
+            return Object.assign({ sn }, wp ? { wp } : {}, pallet ? { pallet } : {}, till ? { validTill: till.replace(/[./]/g, '-') } : {});
+          }).filter((x) => x.sn.length >= 4);
+          const c = (k, n) => clip(f[k], n || 120);
+          const prod = (k, extra) => Object.assign({ brand: c(k + '_brand', 60), manufacturer: c(k + '_manufacturer', 140), model: c(k + '_model', 80), capacity: c(k + '_capacity', 40),
+            productWarranty: c(k + '_productWarranty', 160), serials: lines(f[k + '_serials']) }, extra || {});
+          const data = {
+            invoiceNo: invNo, invoiceDate: pk ? pk.invoiceDate : null, system: c('system', 200),
+            customer: { name: c('cu_name'), address: c('cu_address', 300), mobile: c('cu_mobile', 15).replace(/\D/g, '').slice(-10), pin: c('cu_pin', 6).replace(/\D/g, '') },
+            scheme: { appNo: c('appNo', 40), dcrNo: c('dcrNo', 40), dcrDate: c('dcrDate', 20) },
+            modules: prod('modules', { wp: c('modules_wp', 6), kw: c('modules_kw', 10), tech: c('modules_tech', 30), efficiency: c('modules_efficiency', 8), performanceWarranty: c('modules_performanceWarranty', 160) }),
+            inverter: prod('inverter'), battery: prod('battery'),
+          };
+          if (invNo && !data.invoiceDate) { const r = rows.find((x) => x.number === invNo); if (r) data.invoiceDate = r.date; }
+          if (!data.customer.name) return wpage('Warranty pack', v.warrantyPackPage({ user, pack: Object.assign({ id: pk && pk.id }, data), makers: await W.makers(), files: pk ? W.SLOTS.filter((x) => W.hasFile(pk.id, x)) : [], error: 'Enter the customer name.' }), 409);
+          const by = user.name;
+          const id = await W.save(pk && pk.id, data, by);
+          const notes = [], bad = [];
+          for (const slot of W.SLOTS) if (f['remove_' + slot]) W.dropFile(id, slot);
+          for (const file of mp.files) {
+            if (!W.SLOTS.includes(file.name)) continue;
+            if (!W.isPdf(file.data)) { bad.push(file.filename); continue; }
+            W.putFile(id, file.name, file.data);
+            let text = '';
+            try { text = await W.pdfText(file.data); } catch (_) { notes.push(`${file.filename}: attached, but its text could not be read (a scanned copy?). Type the details.`); continue; }
+            if (file.name === 'dcr') {
+              const d = W.parseDcr(text);
+              if (d.serials.length) {
+                data.modules.serials = d.serials.map((x) => Object.assign({}, data.modules.serials.find((y) => y.sn === x.sn) || {}, x));
+                notes.push(`DCR certificate: ${d.serials.length} panel serial numbers, ${d.model || 'model'} ${d.wp ? d.wp + ' Wp' : ''}${d.dcrNo ? ', certificate ' + d.dcrNo : ''}.`);
+              } else notes.push('DCR certificate: attached, but no panel serial numbers were found in it. Type them.');
+              Object.assign(data.scheme, { appNo: data.scheme.appNo || d.appNo, dcrNo: d.dcrNo || data.scheme.dcrNo, dcrDate: d.dcrDate || data.scheme.dcrDate });
+              data.customer.pin = data.customer.pin || d.pin;
+              if (!data.customer.name && d.customer) data.customer.name = d.customer;
+              const m = data.modules;
+              Object.assign(m, { manufacturer: d.manufacturer || m.manufacturer, model: d.model || m.model, wp: d.wp || m.wp, kw: d.kw || m.kw, tech: d.tech || m.tech, efficiency: d.efficiency || m.efficiency });
+              if (!m.brand) { const mk = W.makerFor(await W.makers(), 'Solar panels', '', m.manufacturer); if (mk) m.brand = mk.name; }
+            } else if (/^cert/.test(file.name)) {
+              const rowsC = W.parseCert(text);
+              const ms = data.modules.serials;
+              let hit = 0;
+              rowsC.forEach((r) => { const x = ms.find((y) => y.sn === r.sn); if (x) { hit++; Object.assign(x, { pallet: r.pallet, validTill: r.validTill }); } });
+              if (!ms.length && rowsC.length) { rowsC.forEach((r) => ms.push(r)); hit = rowsC.length; }
+              notes.push(rowsC.length ? `${file.filename}: warranty dates for ${hit} of ${rowsC.length} serial numbers${hit < rowsC.length ? ' (the rest are not in the panel list)' : ''}.` : `${file.filename}: attached as issued.`);
+            } else if (file.name === 'invdoc' || file.name === 'batdoc') {
+              const k = file.name === 'invdoc' ? 'inverter' : 'battery', sn = W.parseSerials(text);
+              if (sn.length && !data[k].serials.length) { data[k].serials = sn.map((x) => ({ sn: x })); notes.push(`${file.filename}: ${sn.length} serial number${sn.length === 1 ? '' : 's'} found (${sn.slice(0, 4).join(', ')}${sn.length > 4 ? '…' : ''}). Check them.`); }
+              else notes.push(sn.length ? `${file.filename}: attached; the serial numbers already typed were kept.` : `${file.filename}: attached, but no serial number was found in it. Type it.`);
+            } else notes.push(`${file.filename}: attached.`);
+          }
+          if (bad.length) notes.push('Not a PDF, left out: ' + bad.join(', '));
+          data.lastNotes = notes;
+          await W.save(id, data, by);
+          return go(res, '/sales/invoices/warranty/pack?id=' + id + '&saved=1');
+        }
+        if (p === '/sales/invoices/warranty/pack') {
+          let pk = q.id ? await W.get(q.id) : q.no ? await W.byInvoice(clip(q.no, 40)) : null;
+          const rows = await invRows();
+          if (pk && pk.invoiceNo && !rows.some((r) => r.number === pk.invoiceNo)) return go(res, '/sales/invoices/warranty');
+          if (!pk && q.no) {
+            const r = rows.find((x) => x.number === clip(q.no, 40));
+            if (!r) return go(res, '/sales/invoices');
+            pk = { invoiceNo: r.number, invoiceDate: r.date, system: r.system, customer: { name: r.name, address: r.address, mobile: r.mobile }, scheme: { appNo: r.visitNo && /^NP-/.test(r.visitNo) ? r.visitNo : '' } };
+          }
+          return wpage('Warranty pack', v.warrantyPackPage({ user, pack: pk || {}, makers: await W.makers(), files: pk && pk.id ? W.SLOTS.filter((x) => W.hasFile(pk.id, x)) : [], notes: q.saved && pk ? ['Saved.'].concat(pk.lastNotes || []) : [] }));
+        }
+        if (p === '/sales/invoices/warranty/pdf') {
+          const pk = await W.get(q.id);
+          if (!pk) return go(res, '/sales/invoices/warranty');
+          const rows = await invRows(), row = pk.invoiceNo ? rows.find((r) => r.number === pk.invoiceNo) : null;
+          if (pk.invoiceNo && !row) return go(res, '/sales/invoices/warranty');
+          const pdf = await W.build(pk, row, (r) => require('./invoice-pdf').invoicePdf(r, CO, v.rupeesInWords));
+          const name = ('Solar-Documents-' + String((pk.customer || {}).name || 'customer') + (pk.invoiceNo ? '-' + pk.invoiceNo : '')).replace(/[^\w-]+/g, '-').replace(/-+/g, '-');
+          res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Length': pdf.length, 'Cache-Control': 'no-store', 'Content-Disposition': `attachment; filename="${name}.pdf"` });
+          return res.end(pdf);
+        }
+        if (p === '/sales/invoices/warranty') {
+          const rows = await invRows(), mine = new Set(rows.map((r) => r.number));
+          const packs = (await W.list()).filter((r) => user.admin || !r.invoice_no || mine.has(r.invoice_no));
+          return wpage('Warranty packs', v.warrantyListPage({ packs, saved: !!q.saved }));
+        }
+        return go(res, '/sales/invoices/warranty');
+      }
       // the form's fields as the office script wants them (the same for a new invoice and an edit)
       const invData = (f) => {
         const kw = Number(f.kw) || 0, type = ['On-grid', 'Hybrid', 'Off-grid'].includes(f.type) ? f.type : 'On-grid';

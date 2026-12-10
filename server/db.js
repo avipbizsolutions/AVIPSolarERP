@@ -47,6 +47,10 @@ const TABLES = {
   gas_rows: `sheet VARCHAR(80) NOT NULL, row_no INT NOT NULL, cells JSON NOT NULL, PRIMARY KEY (sheet, row_no)`,
   mirror_outbox: `seq BIGINT AUTO_INCREMENT PRIMARY KEY, ops JSON NOT NULL, sent TINYINT NOT NULL DEFAULT 0, at DATETIME NOT NULL, KEY (sent, seq)`,
   settings: `k VARCHAR(60) PRIMARY KEY, v TEXT`,
+  // warranty packs: a customer's tax invoice, warranty cards (panels, inverter, battery) and the certificates, as one PDF.
+  // data holds the details and serial numbers; the uploaded PDFs are files in erp-data/warranty/<id>/
+  warranty_packs: `id INT AUTO_INCREMENT PRIMARY KEY, invoice_no VARCHAR(40), customer VARCHAR(120), data MEDIUMTEXT NOT NULL,
+    created_by VARCHAR(120), created_at DATETIME NOT NULL, updated_by VARCHAR(120), updated_at DATETIME NOT NULL, KEY (invoice_no)`,
   sales_receipts: `receipt_no VARCHAR(60) PRIMARY KEY, sheet_row INT, received DATETIME NULL, at DATETIME NULL, customer VARCHAR(160), mobile VARCHAR(20), address TEXT, amount DECIMAL(12,2) NOT NULL DEFAULT 0,
     towards VARCHAR(80), visit_no VARCHAR(60), remarks TEXT, received_by VARCHAR(120), receiver_mobile VARCHAR(20), receiver_role VARCHAR(40), KEY (at), KEY (received_by)`,
   sales_rows: `sheet VARCHAR(80) NOT NULL, row_no INT NOT NULL, cells JSON NOT NULL, PRIMARY KEY (sheet, row_no)`,

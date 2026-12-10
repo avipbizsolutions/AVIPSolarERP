@@ -45,9 +45,11 @@ function layout(o) {
   const at = tab === '/' ? 'home' : tab.startsWith('/sales/invoices') ? 'invoices' : tab.startsWith('/sales') ? 'sales' : tab.startsWith('/users') ? 'users' : tab.startsWith('/settings') ? 'settings' : tab.startsWith('/prices') ? 'prices' : tab.startsWith('/circle') ? 'circle' : 'expense';
   const sub = at === 'sales' ? [].concat(u.backend ? [] : [['/sales', 'Overview']], [['/sales/leads', 'Leads'], ['/sales/visits', 'Site visits']], u.admin ? [['/sales/receipts', 'Cash receipts'], ['/sales/calls', 'Calls'], ['/sales/map', 'Team map']] : [])
     : at === 'expense' ? [['/expense', 'Overview'], ['/expense/claims', 'Claims'], ['/expense/advances', 'Advances']]
+      : at === 'invoices' ? [['/sales/invoices', 'Tax invoices'], ['/sales/invoices/warranty', 'Warranty packs']].concat(u.admin ? [['/sales/invoices/warranty/makers', 'Manufacturers']] : [])
       : at === 'circle' ? [['/circle', 'Overview'], ['/circle/partners', 'Partners'], ['/circle/estimates', 'Estimates'], ['/circle/invoices', 'Tax invoices'], ['/circle/settings', 'App settings']]
       : at === 'prices' ? [['/prices', 'B2B Price Offer'], ['/prices/hsn', 'HSN codes'], ['/prices/stock', 'Stock'], ['/prices/photos', 'Product photos'], ['/prices/history', 'Change history'], ['/prices/offer', 'Printable price list']] : [];
-  const subOn = (h) => (h === '/sales' || h === '/expense' || h === '/prices' || h === '/circle' ? tab === h : tab.startsWith(h));
+  const subOn = (h) => (h === '/sales' || h === '/expense' || h === '/prices' || h === '/circle' || h === '/sales/invoices' ? tab === h
+    : h === '/sales/invoices/warranty' ? tab.startsWith(h) && !tab.startsWith(h + '/makers') : tab.startsWith(h));
   const s = o.sync || {}, src = o.sales ? 'visit log sheet' : 'Expense sheet';
   let note = '';
   if (o.quiet) note = '';
@@ -294,6 +296,68 @@ function teamMapPage(d) {
 <div id="terr" class="note bad" hidden></div>
 <div class="tm"><div class="tl" id="tlist" aria-label="Team members"></div><div id="tmap" role="region" aria-label="Map"></div></div>
 <script src="/sales/map/leaflet.js"></script><script src="/sales/map/app.js"></script>`;
+}
+
+// ---- Warranty packs: tax invoice + warranty cards (panels, inverter, battery) + certificates, as one PDF
+const WSTYLE = `<style>.wf fieldset{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 18px 16px;margin:0 0 14px;max-width:860px}.wf legend{font-weight:700;padding:0 6px}
+.wf .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 14px}.wf label{display:block;font-size:13px;color:var(--mut);margin:10px 0 3px}.wf input[type=text],.wf textarea{width:100%;box-sizing:border-box;font:inherit;font-size:14px;padding:6px 8px}
+.wf textarea{min-height:110px;font-family:ui-monospace,Consolas,monospace;font-size:13px}.wf .f{font-size:13px;margin:6px 0}.wf .ok{color:var(--ok);font-weight:600}.wf small{color:var(--mut)}</style>`;
+const wIn = (label, name, value, extra) => `<div><label>${label}<input type="text" name="${name}" value="${esc(value || '')}" ${extra || ''}></label></div>`;
+const serialLines = (list) => (list || []).map((x) => [x.sn, x.wp ? x.wp + ' Wp' : '', x.pallet ? 'pallet ' + x.pallet : '', x.validTill ? 'till ' + x.validTill : ''].filter(Boolean).join(' | ')).join('\n');
+
+function warrantyListPage(d) {
+  const rows = d.packs.map((r) => `<tr><td><a href="/sales/invoices/warranty/pack?id=${r.id}"><b>${esc(r.customer || '(no name)')}</b></a></td><td>${esc(r.invoice_no || '')}</td><td>${esc(r.updated_by || '')}<br><span class="mut">${esc(dmyhm(r.updated_at))}</span></td>
+<td style="white-space:nowrap"><a href="/sales/invoices/warranty/pdf?id=${r.id}">Download PDF</a> · <a href="/sales/invoices/warranty/pack?id=${r.id}">Open</a></td></tr>`).join('');
+  return `<h1>Warranty packs</h1><p class="sub">One PDF for the customer: the tax invoice, a warranty card for the solar panels, the inverter and the battery, and the DCR and manufacturer certificates as issued. Start from a tax invoice (its <b>Warranty</b> link), or <a href="/sales/invoices/warranty/pack">without one</a>.</p>
+${d.saved ? `<div class="note">Saved.</div>` : ''}
+<div class="tw"><table><thead><tr><th>Customer</th><th>Tax invoice</th><th>Last saved</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="mut">No warranty packs yet. Open Tax invoices and press Warranty on an invoice.</td></tr>'}</tbody></table></div>`;
+}
+
+function warrantyPackPage(d) {
+  const pk = d.pack || {}, cu = pk.customer || {}, sc = pk.scheme || {}, m = pk.modules || {}, iv = pk.inverter || {}, bt = pk.battery || {};
+  const brands = (kind) => d.makers.filter((x) => x.kind === kind).map((x) => `<option value="${esc(x.name)}">`).join('');
+  const has = (slot) => d.files.includes(slot);
+  const fileRow = (slot, label, note) => `<div class="f">${has(slot) ? `<span class="ok">✓ ${label} attached</span> <label style="display:inline;margin:0 0 0 10px;font-size:13px"><input type="checkbox" name="remove_${slot}" value="1"> remove</label> · replace:` : label + ':'} <input type="file" name="${slot}" accept="application/pdf">${note ? ` <small>${note}</small>` : ''}</div>`;
+  const part = (k, title, p, kind, docSlot, docNote) => `<fieldset><legend>${title}</legend>
+<div class="g">${wIn('Brand', k + '_brand', p.brand, `list="dl_${k}" placeholder="e.g. ${kind === 'Solar panels' ? 'Adani Solar' : kind === 'Inverter' ? 'the inverter brand' : 'the battery brand'}"`)}${wIn('Manufacturer (company)', k + '_manufacturer', p.manufacturer)}${wIn('Model', k + '_model', p.model)}
+${kind === 'Solar panels' ? wIn('Rating per panel (Wp)', 'modules_wp', p.wp) + wIn('Total capacity (kWp)', 'modules_kw', p.kw) + wIn('Cell technology', 'modules_tech', p.tech) + wIn('Efficiency (%)', 'modules_efficiency', p.efficiency) : wIn('Capacity', k + '_capacity', p.capacity, 'placeholder="e.g. 3 kW"')}</div>
+<datalist id="dl_${k}">${brands(kind)}</datalist>
+${docSlot ? fileRow(docSlot, docNote[0], docNote[1]) : ''}
+<label>Serial numbers, one per line${kind === 'Solar panels' ? ' (filled from the DCR certificate; "| 615 Wp | pallet … | till dd-mm-yyyy" is optional)' : ''}<textarea name="${k}_serials" spellcheck="false">${esc(serialLines(p.serials))}</textarea></label>
+<div class="g">${wIn('Product warranty (optional)', k + '_productWarranty', p.productWarranty, 'placeholder="from Manufacturers if blank"')}${kind === 'Solar panels' ? wIn('Performance warranty (optional)', 'modules_performanceWarranty', p.performanceWarranty, 'placeholder="from Manufacturers if blank"') : ''}</div></fieldset>`;
+  return `${WSTYLE}<h1>Warranty pack${cu.name ? ' · ' + esc(cu.name) : ''}</h1><p class="sub">${pk.invoiceNo ? 'Tax invoice ' + esc(pk.invoiceNo) + ' · ' : ''}<a href="/sales/invoices/warranty">All warranty packs</a></p>
+${d.error ? `<div class="note bad">${esc(d.error)}</div>` : ''}${(d.notes || []).length ? `<div class="note">${d.notes.map(esc).join('<br>')}</div>` : ''}
+${pk.id ? `<p><a href="/sales/invoices/warranty/pdf?id=${pk.id}" style="display:inline-block;background:#0e6b3a;color:#fff;padding:10px 18px;border-radius:9px;text-decoration:none;font-weight:600">Download the final PDF</a> <span class="mut" style="margin-left:8px">cover, tax invoice, warranty cards, certificates: one file</span></p>` : ''}
+<form class="wf" method="post" action="/sales/invoices/warranty/save" enctype="multipart/form-data" autocomplete="off"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><input type="hidden" name="id" value="${esc(pk.id || '')}"><input type="hidden" name="invoiceNo" value="${esc(pk.invoiceNo || '')}">
+<fieldset><legend>Customer and tax invoice</legend>
+${pk.invoiceNo ? `<p class="f">The tax invoice <b>${esc(pk.invoiceNo)}</b> from this ERP goes in the PDF${has('invoice') ? ' — <b>but the uploaded invoice below is used instead</b>' : ''}.</p>` : '<p class="f">No ERP tax invoice: upload the invoice PDF below, or start from <a href="/sales/invoices">Tax invoices</a>.</p>'}
+${fileRow('invoice', 'Tax invoice PDF', pk.invoiceNo ? 'only if the invoice was made outside this ERP' : '')}
+<div class="g">${wIn('Customer name', 'cu_name', cu.name, 'required maxlength="120"')}${wIn('Mobile', 'cu_mobile', cu.mobile, 'maxlength="15"')}${wIn('PIN code', 'cu_pin', cu.pin, 'maxlength="6"')}</div>
+${wIn('Address', 'cu_address', cu.address, 'maxlength="300"')}
+<div class="g">${wIn('Solar power system', 'system', pk.system, 'maxlength="200" placeholder="3 kW On-grid solar power system"')}${wIn('PM Surya Ghar application no.', 'appNo', sc.appNo, 'maxlength="40"')}${wIn('DCR certificate no.', 'dcrNo', sc.dcrNo, 'maxlength="40"')}${wIn('DCR certificate date', 'dcrDate', sc.dcrDate, 'maxlength="20"')}</div></fieldset>
+<fieldset><legend>Certificates (attached to the PDF as issued)</legend>
+${fileRow('dcr', 'DCR certificate PDF', 'panel serials, model and the application no. are read from it')}
+${fileRow('cert1', "Manufacturer's warranty certificate", 'e.g. the Adani Solar certificate; pallet IDs and warranty dates are read from it')}
+${fileRow('cert2', "Second manufacturer's certificate", 'e.g. the inverter maker\'s')}
+${fileRow('cert3', "Third manufacturer's certificate", '')}</fieldset>
+${part('modules', 'Solar panels', m, 'Solar panels')}
+${part('inverter', 'Inverter', iv, 'Inverter', 'invdoc', ['Inverter document PDF', 'its serial numbers are read from it; attached to the PDF'])}
+${part('battery', 'Battery (leave empty if none)', bt, 'Battery', 'batdoc', ['Battery document PDF', 'its serial numbers are read from it; attached to the PDF'])}
+<p><button class="pbtn" style="font:inherit;font-weight:600;padding:9px 20px">Save and read the documents</button> <span class="mut" style="margin-left:8px">PDF files only, up to 25 MB in all.</span></p></form>
+<p class="sub" style="max-width:820px">The warranty cards are issued by AVIP as the supplier and installer. They list what was installed and state that the warranty is the manufacturer's: claims go to the manufacturer under its terms, with its contact details from <a href="/sales/invoices/warranty/makers">Manufacturers</a>.</p>`;
+}
+
+function warrantyMakersPage(d) {
+  const rows = d.makers.concat([{}, {}, {}]).map((x, i) => `<tr><td><input name="name_${i}" value="${esc(x.name || '')}" style="width:120px" placeholder="Brand"></td>
+<td><select name="kind_${i}">${['Solar panels', 'Inverter', 'Battery'].map((k) => `<option${k === x.kind ? ' selected' : ''}>${k}</option>`).join('')}</select></td>
+<td><input name="manufacturer_${i}" value="${esc(x.manufacturer || '')}" style="width:220px"></td><td><input name="phone_${i}" value="${esc(x.phone || '')}" style="width:200px"></td>
+<td><input name="email_${i}" value="${esc(x.email || '')}" style="width:150px"><br><input name="website_${i}" value="${esc(x.website || '')}" style="width:150px;margin-top:3px" placeholder="website"></td>
+<td><input name="product_${i}" value="${esc(x.product || '')}" style="width:200px" placeholder="e.g. 12 years from invoice"><br><input name="performance_${i}" value="${esc(x.performance || '')}" style="width:200px;margin-top:3px" placeholder="panels: performance warranty"></td></tr>`).join('');
+  return `<h1>Manufacturers</h1><p class="sub">Who gives each warranty and how the customer claims it. The warranty cards print these. Write the warranty periods exactly as the manufacturer's warranty document gives them; if left empty the card says "As per the manufacturer's warranty certificate and terms". To remove a row, clear its brand.</p>
+${d.saved ? '<div class="note">Saved.</div>' : ''}
+<form method="post" action="/sales/invoices/warranty/makers"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><input type="hidden" name="n" value="${d.makers.length + 3}">
+<div class="tw"><table><thead><tr><th>Brand</th><th>Product</th><th>Manufacturer (company)</th><th>Phone</th><th>Email / website</th><th>Warranty (product / performance)</th></tr></thead><tbody>${rows}</tbody></table></div>
+<p><button class="pbtn" style="font:inherit;font-weight:600">Save manufacturers</button></p></form>`;
 }
 
 // ---- Calls (founders): the Sales app's calls with the leads' customers, from the phones' call history
@@ -874,7 +938,7 @@ function invoicesPage(d) {
   const live = d.rows.filter((r) => !r.cancelled);
   const rows = d.rows.map((r) => `<tr${r.cancelled ? ' style="color:#888"' : ''}><td style="white-space:nowrap"><a href="/sales/invoices/view?no=${encodeURIComponent(r.number)}" target="_blank" rel="noopener"><b>${esc(r.number)}</b></a>${r.cancelled ? '<br><span style="color:#A12626;font-size:12px;font-weight:600">CANCELLED' + (r.cancelledBy ? ' by ' + esc(r.cancelledBy) : '') + '</span>' : ''}</td>
 <td style="white-space:nowrap">${esc(istDay(r.date))}</td><td><b>${esc(r.name)}</b><br><span class="mut">${esc(r.address)}</span></td><td>${esc(r.system)}</td><td class="num">${money2(r.goods + r.service)}</td><td class="num">${money2(r.goodsGst + r.serviceGst)}</td><td class="num"><b>${inr(r.total)}</b></td>
-<td>${esc(r.by)}<br><span class="mut">${esc(r.byRole)}</span>${r.editedBy ? `<br><span class="mut" style="font-size:12px">edited by ${esc(r.editedBy)}${r.editedOn ? ', ' + esc(istDay(r.editedOn)) : ''}</span>` : ''}</td><td style="white-space:nowrap"><a href="/sales/invoices/view?no=${encodeURIComponent(r.number)}" target="_blank" rel="noopener">Print</a> · <a href="/sales/invoices/pdf?no=${encodeURIComponent(r.number)}">PDF</a>${d.canCancel && !r.cancelled ? ` · <a href="/sales/invoices/edit?no=${encodeURIComponent(r.number)}">Edit</a> · <a href="/sales/invoices/cancel?no=${encodeURIComponent(r.number)}" style="color:#A12626">Cancel</a>` : ''}</td></tr>`).join('');
+<td>${esc(r.by)}<br><span class="mut">${esc(r.byRole)}</span>${r.editedBy ? `<br><span class="mut" style="font-size:12px">edited by ${esc(r.editedBy)}${r.editedOn ? ', ' + esc(istDay(r.editedOn)) : ''}</span>` : ''}</td><td style="white-space:nowrap"><a href="/sales/invoices/view?no=${encodeURIComponent(r.number)}" target="_blank" rel="noopener">Print</a> · <a href="/sales/invoices/pdf?no=${encodeURIComponent(r.number)}">PDF</a>${!r.cancelled ? ` · <a href="/sales/invoices/warranty/pack?no=${encodeURIComponent(r.number)}">Warranty</a>` : ''}${d.canCancel && !r.cancelled ? ` · <a href="/sales/invoices/edit?no=${encodeURIComponent(r.number)}">Edit</a> · <a href="/sales/invoices/cancel?no=${encodeURIComponent(r.number)}" style="color:#A12626">Cancel</a>` : ''}</td></tr>`).join('');
   return `<h1>Tax invoices</h1><p class="sub">${d.all ? 'Every tax invoice' : 'The tax invoices you made'} · ${live.length} invoice${live.length === 1 ? '' : 's'} · ${inr(live.reduce((a, r) => a + r.total, 0))}${d.rows.length > live.length ? ` · ${d.rows.length - live.length} cancelled` : ''}</p>
 ${d.made ? `<div class="note">Invoice <b>${esc(d.made)}</b> is made. <a href="/sales/invoices/view?no=${encodeURIComponent(d.made)}" target="_blank" rel="noopener">Open it to print</a> · <a href="/sales/invoices/pdf?no=${encodeURIComponent(d.made)}">Download PDF</a>.</div>` : ''}${d.edited ? `<div class="note">Invoice <b>${esc(d.edited)}</b> is changed. <a href="/sales/invoices/view?no=${encodeURIComponent(d.edited)}" target="_blank" rel="noopener">Open it</a> · <a href="/sales/invoices/pdf?no=${encodeURIComponent(d.edited)}">Download PDF</a>.</div>` : ''}${d.cancelled ? `<div class="note">Invoice <b>${esc(d.cancelled)}</b> is cancelled. Its number will not be used again.</div>` : ''}
 <p><a href="/sales/invoices/new" style="display:inline-block;background:var(--p);color:#fff;padding:8px 16px;border-radius:9px;text-decoration:none">New tax invoice</a></p>
@@ -954,4 +1018,4 @@ ${Math.abs(r.roundOff) >= 0.005 ? `<tr><td colspan="5">Round off</td><td class="
 </main></body></html>`;
 }
 
-module.exports = { rupeesInWords, invoiceConfirmPage, callsPage, teamMapPage, CIRCLE_FIXED, circleMovePage, circleHomePage, circlePartnersPage, circleEstimatesPage, circleInvoicesPage, circleInvoicePage, circleSettingsPage, pricesStockPage, pricesPhotosPage, assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, settingsPage, pricesPage, pricesReviewPage, pricesHistoryPage, pricesHsnPage, pricesOfferPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };
+module.exports = { warrantyListPage, warrantyPackPage, warrantyMakersPage, rupeesInWords, invoiceConfirmPage, callsPage, teamMapPage, CIRCLE_FIXED, circleMovePage, circleHomePage, circlePartnersPage, circleEstimatesPage, circleInvoicesPage, circleInvoicePage, circleSettingsPage, pricesStockPage, pricesPhotosPage, assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, settingsPage, pricesPage, pricesReviewPage, pricesHistoryPage, pricesHsnPage, pricesOfferPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };
