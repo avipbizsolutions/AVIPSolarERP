@@ -47,6 +47,13 @@
     var b = document.getElementById('onlychanged'); if (b) b.textContent = 'Only changed (' + n + ')';
     var w = document.getElementById('onlynorate'); if (w) w.textContent = 'Only without a rate (' + S.items.filter(function (i) { return String(i.rate || '') === ''; }).length + ')';
   }
+  // the rate is shown with Indian commas (91,905) while not being typed in; typing shows the plain number
+  function shown(f, v) {
+    var t = v == null ? '' : String(v);
+    if (f !== 'rate' || t === '' || isNaN(Number(t))) return t;
+    return Number(t).toLocaleString('en-IN', { maximumFractionDigits: 4 });
+  }
+  function plain(f, v) { return f === 'rate' ? String(v == null ? '' : v).replace(/[,\s]/g, '') : v; }
   function setRow(tr, it, force) {
     var c = changedFields(it);
     tr.className = c === null ? 'new' : c.length ? 'chg' : '';
@@ -54,7 +61,7 @@
     tr.querySelector('.calc').textContent = worksOut(it);
     tr.querySelectorAll('input[data-f]').forEach(function (i) {
       var f = i.getAttribute('data-f');
-      if (force || document.activeElement !== i) i.value = it[f] == null ? '' : it[f];
+      if (force || document.activeElement !== i) i.value = document.activeElement === i ? (it[f] == null ? '' : it[f]) : shown(f, it[f]);
       var o = S.pub[it.pid];
       i.title = o && c && c.indexOf(f) >= 0 ? 'Partners see now: ' + (String(o[f] || '') === '' ? '(empty)' : o[f]) : '';
       i.classList.toggle('cellchg', !!(c && c.indexOf(f) >= 0));
@@ -102,11 +109,12 @@
   function rowEl(it) {
     var tds = [el('td', { class: 'mark' })];
     COLS.forEach(function (c) {
-      var inp = el('input', { 'data-f': c[0], 'aria-label': c[1], value: it[c[0]] == null ? '' : it[c[0]], placeholder: c[0] === 'rate' ? 'Not available' : null, inputmode: c[0] === 'rate' || c[0] === 'min_qty' ? 'decimal' : null, autocomplete: 'off',
+      var inp = el('input', { 'data-f': c[0], 'aria-label': c[1], value: shown(c[0], it[c[0]]), placeholder: c[0] === 'rate' ? 'Not available' : null, inputmode: c[0] === 'rate' || c[0] === 'min_qty' ? 'decimal' : null, autocomplete: 'off',
         class: (c[0] === 'product' ? (it.pack ? 'sub' : 'name') : '') + (c[0] === 'rate' || c[0] === 'min_qty' || c[0] === 'spec' ? ' num' : '') + (c[0] === 'rate' ? ' rate' : '') });
-      inp.addEventListener('change', function () { commit(it.pid, c[0], inp.value); });
+      inp.addEventListener('change', function () { commit(it.pid, c[0], plain(c[0], inp.value)); });
       inp.addEventListener('keydown', onKey); inp.addEventListener('paste', onPaste);
-      inp.addEventListener('focus', function () { inp.select(); });
+      inp.addEventListener('focus', function () { var cur = find(it.pid) || it; if (c[0] === 'rate') inp.value = cur.rate == null ? '' : cur.rate; inp.select(); });
+      if (c[0] === 'rate') inp.addEventListener('blur', function () { var cur = find(it.pid) || it; if (plain('rate', inp.value) === String(cur.rate == null ? '' : cur.rate)) inp.value = shown('rate', cur.rate); });
       tds.push(el('td', {}, [inp]));
     });
     tds.push(el('td', { class: 'calc' }));
