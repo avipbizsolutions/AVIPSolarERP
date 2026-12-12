@@ -146,6 +146,34 @@ http.createServer(async (req, res) => {
       if (!f) return send(res, 404, 'Not found', 'text/plain');
       return send(res, 200, require('fs').readFileSync(f.file), f.type, { 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
     }
+    // the one AVIP Solar app: its public download link, what the app asks about updates, and the build's upload
+    if (p === '/app/avip-solar.apk' || p === '/app') {
+      const d = require('./apps').download();
+      if (!d) return send(res, 404, 'The app is not here yet.', 'text/plain');
+      if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'GET only', 'text/plain');
+      res.writeHead(200, { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Length': d.size,
+        'Content-Disposition': `attachment; filename="${d.name}"`, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
+      if (req.method === 'HEAD') return res.end();
+      return require('fs').createReadStream(d.file).on('error', () => res.destroy()).pipe(res);
+    }
+    if (p === '/api/app/latest') return send(res, 200, JSON.stringify(require('./apps').answer()), 'application/json', { 'Cache-Control': 'no-cache' });
+    if (p === '/api/app/upload') {
+      if (req.method !== 'POST') return send(res, 405, JSON.stringify({ ok: false, error: 'POST only' }), 'application/json');
+      const ap = require('./apps');
+      let buf;
+      try {
+        buf = await new Promise((resolve, reject) => {
+          const parts = []; let n = 0;
+          req.on('data', (c) => { n += c.length; if (n > ap.MAX) { reject(new Error('too large')); req.destroy(); } else parts.push(c); });
+          req.on('end', () => resolve(Buffer.concat(parts)));
+          req.on('error', reject);
+        });
+      } catch (_) { return send(res, 413, JSON.stringify({ ok: false, error: 'Too large' }), 'application/json'); }
+      try {
+        const info = ap.put(buf, Number(req.headers['x-version-code']), req.headers['x-version-name'], req.headers['x-signature']);
+        return send(res, 200, JSON.stringify({ ok: true, versionCode: info.versionCode, versionName: info.versionName }), 'application/json');
+      } catch (e) { return send(res, 400, JSON.stringify({ ok: false, error: String(e.message || e) }), 'application/json'); }
+    }
     if (p === '/api/device') {
       if (req.method !== 'POST') return send(res, 200, JSON.stringify({ ok: true }), 'application/json');
       let body;
