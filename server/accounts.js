@@ -7,7 +7,7 @@ const { pool, T, setting } = require('./db');
 // ---------------------------------------------------------------- settings
 const DEFAULTS = {
   name: 'AVIP Business Solutions LLP', addr1: 'AIIMS - Naubatpur New Nahar Road', addr2: 'Chirora', place: 'Patna', pincode: '801109', state: '10',
-  gstin: '10ABNFA7064N1Z7', phone: '+91 92881 76289', email: 'contact@avipsolar.in', web: 'avipsolar.in',
+  gstin: '10ABNFA7064N1Z7', phone: '+91 92881 76289', email: 'support@avipsolar.in', web: 'avipsolar.in',
   bankName: '', bankAc: '', bankIfsc: '', bankBranch: '',
   invPrefix: 'AVB', quotePrefix: 'AVQ', rcptPrefix: 'RCT', payPrefix: 'PMT', roundOff: '1', quoteDays: '15',
   quoteTerms: 'Prices are valid till the date shown above.\nDelivery: within 7 days of confirmed order and payment.\nPayment: 100% in advance unless agreed in writing.\nWarranty as per the manufacturer\'s terms.',

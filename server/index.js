@@ -669,7 +669,7 @@ http.createServer(async (req, res) => {
       if (!gas.sales.isMaster()) return ipage('Tax invoices', '<h1>Tax invoices</h1><div class="note bad">Not available right now.</div>', 409);
       const me = await salesUser(), mobile = me.mobile;
       const inv = (op, extra) => gas.sales.admin(Object.assign({ type: 'invoice', op, user: me }, extra || {}));
-      const CO = { name: 'AVIP Business Solutions LLP', address: 'AIIMS - Naubatpur New Nahar Road, Patna - 801109, Bihar', contact: '+91 92881 76289 · contact@avipsolar.in · avipsolar.in', gstin: '10ABNFA7064N1Z7' };
+      const CO = { name: 'AVIP Business Solutions LLP', address: 'AIIMS - Naubatpur New Nahar Road, Patna - 801109, Bihar', contact: '+91 92881 76289 · support@avipsolar.in · avipsolar.in', gstin: '10ABNFA7064N1Z7' };
       const isDay = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? x : '');
       const today = ex.today(), fyStart = (today.slice(5, 7) >= '04' ? today.slice(0, 4) : String(Number(today.slice(0, 4)) - 1)) + '-04-01';
       // warranty packs: the tax invoice, warranty cards and certificates as one PDF (founders, managers, backend team)
@@ -890,7 +890,7 @@ http.createServer(async (req, res) => {
           const row = await sl.receipt(clip(q.no, 60));
           if (!row) return go(res, '/sales/receipts');
           if (p.endsWith('/delete')) return gas.sales.isMaster() ? spage('Delete receipt', v.deleteReceiptPage({ row, user })) : send(res, 409, 'Not available while the sheet is the master.', 'text/plain');
-          return send(res, 200, v.receiptPrintPage(row, { name: 'AVIP Business Solutions LLP', address: 'AIIMS - Naubatpur New Nahar Road, Patna - 801109, Bihar', contact: '+91 92881 76289 · contact@avipsolar.in · avipsolar.in', gstin: '10ABNFA7064N1Z7' }));
+          return send(res, 200, v.receiptPrintPage(row, { name: 'AVIP Business Solutions LLP', address: 'AIIMS - Naubatpur New Nahar Road, Patna - 801109, Bihar', contact: '+91 92881 76289 · support@avipsolar.in · avipsolar.in', gstin: '10ABNFA7064N1Z7' }));
         }
         const rf = { from: isDay(q.from), to: isDay(q.to), by: clip(q.by, 120), q: clip(q.q, 80) };
         const data = await sl.receipts(rf);

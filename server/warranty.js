@@ -266,7 +266,7 @@ function card(doc, pk, part, o) {
   const steps = [
     contact ? `Contact ${mk.name || who}: ${contact}.` : `Contact ${who} through its customer care (see the manufacturer's warranty certificate).`,
     'Keep ready: this card, the tax invoice, and photos of the serial number label and of the fault.',
-    'AVIP Solar will help you raise the claim: +91 92881 76289 · contact@avipsolar.in.',
+    'AVIP Solar will help you raise the claim: +91 92881 76289 · support@avipsolar.in.',
   ];
   const tw = W - 32;
   // the lines of the box: [font, size, colour, text, gap after]
@@ -355,7 +355,7 @@ function coverPdf(pk, sections, issued) {
     doc.font('r').fontSize(9).fillColor(C.ink).text(which.charAt(0).toUpperCase() + which.slice(1) + ' carry the warranties of their manufacturers. Claims are made to the manufacturer under its terms; the warranty cards in this file show how. AVIP Solar will help you with any claim.', L + 16, doc.y + 3, { width: W - 32 });
     doc.font('r').fontSize(8).fillColor(C.mut).text('Prepared on ' + day(issued), L, 776, { lineBreak: false });
     doc.rect(0, 800, 595, 42).fill(C.blue);
-    doc.font('r').fontSize(8.5).fillColor('#fff').text('AVIP Business Solutions LLP · AIIMS - Naubatpur New Nahar Road, Patna - 801109 · +91 92881 76289 · contact@avipsolar.in · avipsolar.in', 20, 816, { width: 555, align: 'center', lineBreak: false });
+    doc.font('r').fontSize(8.5).fillColor('#fff').text('AVIP Business Solutions LLP · AIIMS - Naubatpur New Nahar Road, Patna - 801109 · +91 92881 76289 · support@avipsolar.in · avipsolar.in', 20, 816, { width: 555, align: 'center', lineBreak: false });
   }, 'Solar system documents');
 }
 
