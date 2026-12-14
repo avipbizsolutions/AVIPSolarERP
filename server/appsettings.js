@@ -8,7 +8,7 @@ const DEFAULTS = {
   "tagline": "Energy for Future · One stop solution for all your Solar requirement",
   "phone": "+91 92881 76289",
   "whatsapp": "919288176289",
-  "email": "contact@avipsolar.in",
+  "email": "support@avipsolar.in",
   "website": "avipsolar.in",
   "gstin": "10ABNFA7064N1Z7",
   "address": "AIIMS - Naubatpur New Nahar Road, Patna - 801109, Bihar",
