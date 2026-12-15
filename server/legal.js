@@ -11,6 +11,7 @@ const PAGES = {
   '/legal/avip-solar/delete-account': 'avip-solar-delete-account.html',
   '/legal/solar-circle/privacy': 'solar-circle-privacy.html',
   '/legal/solar-circle/delete-account': 'solar-circle-delete-account.html',
+  '/legal/solarsite-pro/privacy': 'solarsite-pro-privacy.html',
 };
 
 /** The page for this path, or null. */
