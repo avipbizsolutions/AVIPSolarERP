@@ -146,6 +146,12 @@ http.createServer(async (req, res) => {
       if (!f) return send(res, 404, 'Not found', 'text/plain');
       return send(res, 200, require('fs').readFileSync(f.file), f.type, { 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
     }
+    // privacy policy and account-deletion pages of the apps on Google Play (public, no login)
+    if (p.startsWith('/legal/')) {
+      const html = require('./legal').page(p);
+      if (!html) return send(res, 404, 'Not found', 'text/plain');
+      return send(res, 200, html, 'text/html; charset=utf-8', { 'Cache-Control': 'public, max-age=300' });
+    }
     // the one AVIP Solar app: its public download link, what the app asks about updates, and the build's upload
     if (p === '/app/avip-solar.apk' || p === '/app') {
       const d = require('./apps').download();
