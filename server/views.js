@@ -142,7 +142,10 @@ ${d.rows.map((r) => `<tr>${act ? `<td>${canApprove(r) || canPay(r) ? `<input typ
 const dmyhm = (x) => { const t = x instanceof Date ? new Date(x.getTime() - x.getTimezoneOffset() * 60000).toISOString() : String(x || ''); return t ? dmy(t.slice(0, 10)) + ' ' + t.slice(11, 16) : ''; };
 const PRICE_CSS = `<style>
 #grid{background:#fff;border:1px solid #e3ddef;border-radius:14px;overflow-x:auto;margin-top:12px}
-#grid table{width:100%;min-width:1060px;border-collapse:collapse;font-size:14.5px}
+main{max-width:1800px}.subnav>div{max-width:1800px}
+#grid table{table-layout:fixed;border-collapse:collapse;font-size:14.5px}
+#grid th{overflow:hidden;text-overflow:ellipsis}#grid td.calc{overflow:hidden;text-overflow:ellipsis}#grid td.acts{overflow:hidden}
+#grid .grip{position:absolute;top:0;right:-1px;bottom:0;width:11px;cursor:col-resize;touch-action:none;user-select:none}#grid .grip::after{content:'';position:absolute;top:7px;bottom:7px;right:4px;width:2px;border-radius:2px;background:#cfc7de}#grid .grip:hover::after,#grid .grip.on::after{background:var(--p);top:0;bottom:0}
 #grid th{padding:9px 10px;text-align:left;font-size:12.5px;font-weight:600;color:#4a4458;background:#efeaf7;border-bottom:1px solid #e3ddef;white-space:nowrap;position:sticky;top:0;z-index:1}
 #grid td{padding:0;border-bottom:1px solid #eee9f5;border-right:1px solid #f1edf7}
 #grid td input{display:block;width:100%;box-sizing:border-box;border:0;background:transparent;font:inherit;color:inherit;padding:9px 10px;min-height:38px;border-radius:0}
@@ -184,11 +187,11 @@ ${d.error ? `<div class="note bad">${esc(d.error)}</div>` : ''}
 <label for="ng" style="position:absolute;left:-9999px">GST %</label><input id="ng" name="gst" maxlength="5" placeholder="GST %" style="width:80px" inputmode="decimal"><button class="pbtn o" style="font:inherit;font-weight:600">+ Add category</button></form></div>
 ${d.error ? `<div class="note bad">${esc(d.error)}</div>` : ''}${d.note ? `<div class="note" style="background:#e1f3e8;border-color:#b5dcc4">${esc(d.note)}</div>` : ''}
 <div class="ptool"><label for="pq" style="position:absolute;left:-9999px">Search products</label><input id="pq" placeholder="Search product or brand" autocomplete="off" style="min-width:260px">
-<button type="button" id="onlynorate" aria-pressed="false">Only without a rate</button><button type="button" id="onlychanged" aria-pressed="false">Only changed</button>
+<button type="button" id="onlynorate" aria-pressed="false">Only without a rate</button><button type="button" id="onlychanged" aria-pressed="false">Only changed</button><button type="button" id="colreset" style="display:none" title="Put every column back to its usual width">Reset column widths</button>
 <span id="pstatus" role="status" class="mut" style="font-size:13.5px"></span></div>
 <div id="jump" aria-label="Jump to a category"></div>
 <div style="background:#efe9f8;border-radius:10px;padding:9px 14px;margin-top:14px;font-size:13.5px;color:#3d3550;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center">
-<b>Works like the sheet:</b><span>click a cell and type</span><span><kbd>Tab</kbd> next cell</span><span><kbd>Enter</kbd> or <kbd>↓</kbd> cell below</span><span><kbd>Esc</kbd> cancel</span><span><kbd>Ctrl</kbd> + <kbd>Z</kbd> undo</span><span>paste a column of rates from Excel</span><span>empty rate = not available</span></div>
+<b>Works like the sheet:</b><span>click a cell and type</span><span><kbd>Tab</kbd> next cell</span><span><kbd>Enter</kbd> or <kbd>↓</kbd> cell below</span><span><kbd>Esc</kbd> cancel</span><span><kbd>Ctrl</kbd> + <kbd>Z</kbd> undo</span><span>paste a column of rates from Excel</span><span>empty rate = not available</span><span>drag the line beside a heading to make a column wider</span></div>
 <div id="grid"><p class="mut" style="padding:18px">Loading the price list…</p></div>
 <noscript><div class="note bad">This page needs JavaScript switched on in the browser.</div></noscript>
 <p class="sub" style="margin-top:12px">"Works out to" is calculated for you. A yellow line is changed and a green line is new: partners keep seeing the published list until you publish.</p>
