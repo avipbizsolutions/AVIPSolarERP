@@ -46,12 +46,33 @@ function noteOf(it) {
   if (/^pallet$/i.test(it.pack || '') && /wp/i.test(it.rate_basis || '') && q > 1 && (n === '' || /^Pallet of \d+ panels$/i.test(n))) return `Pallet of ${q} panels`;
   return n;
 }
-/** One item as the app's row: In Stock is Yes only with a rate and the switch on. */
-function appRow(it) {
-  it = Object.assign({}, it, { notes: noteOf(it) });
-  return FIELDS.map((f) => (f === 'in_stock' ? (it.in_stock && String(it.rate || '') !== '' ? 'Yes' : 'No') : String(it[f] == null ? '' : it[f])));
+/**
+ * What the godown count says about each line of the list: { pid: { qty, at, by, low, on, parent } }.
+ * A counted product is available only while its counted quantity is above zero. A pallet line is not
+ * counted itself: it follows the product above it (same brand and spec) and needs a full pallet in stock.
+ * A line that was never counted is not in the answer and keeps following its In stock switch.
+ */
+function stockView(items, current) {
+  const cur = new Map((current || []).map((r) => [String(r.pid), r])), out = {};
+  const of = (it) => cur.get(it.pid) || (it.spec ? cur.get(it.pid + ' | ' + it.spec) : undefined);
+  let last = null;
+  for (const it of items || []) {
+    const pallet = /^pallet$/i.test(it.pack || '');
+    if (!pallet) last = it;
+    const src = pallet ? (last && last.category === it.category && String(last.brand || '') === String(it.brand || '') && String(last.spec || '') === String(it.spec || '') ? last : null) : it;
+    const r = src ? of(src) : undefined;
+    if (!r || r.qty === null || r.qty === undefined) continue;
+    const qty = Number(r.qty) || 0, need = pallet ? Math.max(Number(it.min_qty) || 1, 1) : 0;
+    out[it.pid] = { qty, at: Number(r.last_counted) || 0, by: r.by_name || '', low: qty > 0 && r.min_level !== null && r.min_level !== undefined && qty < Number(r.min_level), on: pallet ? qty >= need : qty > 0, parent: pallet ? 1 : 0 };
+  }
+  return out;
 }
-function pricesCsv(data) { return toCsv([COLS.map((c) => c[0])].concat((data.items || []).map(appRow))); }
+/** One item as the app's row: In Stock is Yes only with a rate and stock in the godown; a line never counted follows its switch. */
+function appRow(it, st) {
+  it = Object.assign({}, it, { notes: noteOf(it) });
+  return FIELDS.map((f) => (f === 'in_stock' ? ((st ? st.on : it.in_stock) && String(it.rate || '') !== '' ? 'Yes' : 'No') : String(it[f] == null ? '' : it[f])));
+}
+function pricesCsv(data, current) { const sv = current ? stockView(data.items, current) : {}; return toCsv([COLS.map((c) => c[0])].concat((data.items || []).map((it) => appRow(it, sv[it.pid])))); }
 function hsnCsv(data) { return toCsv([['Category (as in App Prices)', 'Product name contains (optional)', 'HSN/SAC', 'Source / note']].concat((data.hsn || []).map((h) => [h.category, h.word || '', h.code, h.note || '']))); }
 
 // ---- the working copy
@@ -292,4 +313,4 @@ async function saveHsn(rows) {
 }
 async function history(n) { const [rows] = await pool.query(`SELECT id, at, by_name, n_changes, changes FROM ${T('price_publish')} ORDER BY id DESC LIMIT ?`, [n || 30]); return rows.map((r) => { let ch = []; try { ch = JSON.parse(r.changes || '[]'); } catch (_) {} return { id: r.id, at: r.at, by: r.by_name, n: r.n_changes, changes: ch }; }); }
 
-module.exports = { COLS, FIELDS, EDITABLE, LABEL, rateOf, parseCsv, toCsv, pricesCsv, hsnCsv, items, cats, hsn, latest, working, pending, diff, publish, discard, importFromSheet, fromSheet, apply, repair, reuseIds, saveHsn, history, appRow };
+module.exports = { COLS, FIELDS, EDITABLE, LABEL, rateOf, parseCsv, toCsv, pricesCsv, stockView, hsnCsv, items, cats, hsn, latest, working, pending, diff, publish, discard, importFromSheet, fromSheet, apply, repair, reuseIds, saveHsn, history, appRow };

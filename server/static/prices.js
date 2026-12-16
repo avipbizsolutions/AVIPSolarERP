@@ -3,12 +3,12 @@
 (function () {
   'use strict';
   var root = document.getElementById('grid'), bar = document.getElementById('pbar'), status = document.getElementById('pstatus');
-  var S = { items: [], cats: [], pub: {}, csrf: '', q: '', only: '', undo: [] };
+  var S = { items: [], cats: [], pub: {}, stock: {}, csrf: '', q: '', only: '', undo: [] };
   var COLS = [['product', 'Product', ''], ['brand', 'Brand', '120px'], ['spec', 'Spec', '96px'], ['unit', 'Unit', '84px'], ['min_qty', 'Min qty', '70px'], ['rate', 'Rate (₹)', '110px']];
   // Column widths: drag the line at the right of a heading. A dragged width is remembered in this browser;
   // Product takes whatever room is left unless it was dragged itself.
-  var WKEY = 'avip_prices_cols', WKEYS = ['mark', 'product', 'brand', 'spec', 'unit', 'min_qty', 'rate', 'calc', 'gst', 'stock', 'acts'];
-  var WDEF = { mark: 44, product: 0, brand: 130, spec: 96, unit: 84, min_qty: 70, rate: 110, calc: 170, gst: 64, stock: 74, acts: 290 };
+  var WKEY = 'avip_prices_cols', WKEYS = ['mark', 'product', 'brand', 'spec', 'unit', 'min_qty', 'rate', 'calc', 'gst', 'qty', 'stock', 'acts'];
+  var WDEF = { mark: 44, product: 0, brand: 130, spec: 96, unit: 84, min_qty: 70, rate: 110, calc: 170, gst: 64, qty: 92, stock: 74, acts: 290 };
   function savedW() { try { var o = JSON.parse(window.localStorage.getItem(WKEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
   function colWidths() {
     var sv = savedW(), w = {}, rest = 0;
@@ -48,6 +48,7 @@
     (kids || []).forEach(function (c) { if (c) e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
     return e;
   }
+  function qtyText(n) { return (Math.round(Number(n) * 1000) / 1000).toLocaleString('en-IN'); }
   function inr(n) { return '₹' + Math.round(n).toLocaleString('en-IN'); }
   function say(msg, bad) { status.textContent = msg; status.style.color = bad ? '#b3261e' : '#6b6578'; }
   function post(ops) {
@@ -102,7 +103,13 @@
       i.title = o && c && c.indexOf(f) >= 0 ? 'Partners see now: ' + (String(o[f] || '') === '' ? '(empty)' : o[f]) : (f === 'product' ? String(it[f] || '') : '');
       i.classList.toggle('cellchg', !!(c && c.indexOf(f) >= 0));
     });
-    var sw = tr.querySelector('.sw'); sw.setAttribute('aria-pressed', it.in_stock ? 'true' : 'false'); sw.setAttribute('aria-label', 'In stock: ' + (it.in_stock ? 'yes' : 'no'));
+    var st = S.stock[it.pid], on = st ? st.on : !!it.in_stock, when = st && st.at ? new Date(st.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    var sw = tr.querySelector('.sw'); sw.setAttribute('aria-pressed', on ? 'true' : 'false'); sw.setAttribute('aria-label', 'In stock: ' + (on ? 'yes' : 'no') + (st ? ' (from the stock count)' : ''));
+    sw.disabled = !!st; sw.classList.toggle('auto', !!st);
+    sw.title = st ? (st.parent ? 'Follows the stock of the product above: ' + qtyText(st.qty) + ' counted' + (on ? '' : ', less than one pallet') : 'Follows the stock count: ' + qtyText(st.qty) + ' in the godown') + (when ? ' on ' + when : '') + '. It changes when the team counts stock in the app.' : 'Not counted in a stock take yet, so you decide here.';
+    var qc = tr.querySelector('.qty'); qc.textContent = st ? qtyText(st.qty) : '\u2014';
+    qc.className = 'qty' + (!st ? ' none' : st.parent ? ' par' : st.qty <= 0 ? ' out' : st.low ? ' low' : '');
+    qc.title = st ? (st.parent ? 'Stock of the product above. ' : '') + 'Counted' + (when ? ' on ' + when : '') + (st.by ? ' by ' + st.by : '') + (st.low ? '. Below the minimum level.' : '') : 'Not counted yet';
   }
   function find(pid) { for (var i = 0; i < S.items.length; i++) if (S.items[i].pid === pid) return S.items[i]; return null; }
   function commit(pid, field, value, noUndo) {
@@ -157,7 +164,8 @@
     var g = el('input', { 'data-f': 'gst', 'aria-label': 'GST %', value: it.gst || '', class: 'num', inputmode: 'decimal', autocomplete: 'off' });
     g.addEventListener('change', function () { commit(it.pid, 'gst', g.value); }); g.addEventListener('keydown', onKey); g.addEventListener('paste', onPaste); g.addEventListener('focus', function () { g.select(); });
     tds.push(el('td', {}, [g]));
-    var sw = el('button', { type: 'button', class: 'sw', on: { click: function () { commit(it.pid, 'in_stock', it.in_stock ? 0 : 1); } } }, [el('span')]);
+    tds.push(el('td', { class: 'qty' }));
+    var sw = el('button', { type: 'button', class: 'sw', on: { click: function () { if (!S.stock[it.pid]) commit(it.pid, 'in_stock', it.in_stock ? 0 : 1); } } }, [el('span')]);
     tds.push(el('td', {}, [sw]));
     var more = el('td', { class: 'acts' }, [
       el('button', { type: 'button', title: 'Move this line up', 'aria-label': 'Move ' + it.product + ' up', on: { click: function () { moveItem(it.pid, -1); } } }, ['\u25B2']),
@@ -194,15 +202,15 @@
       var rows = S.items.filter(function (i) { return i.category === c.name; }), shown = rows.filter(visible);
       if ((S.q || S.only) && !shown.length) return;
       jump.appendChild(el('a', { href: '#cat' + ci, text: c.name }));
-      body.appendChild(el('tr', { class: 'cat', id: 'cat' + ci }, [el('td', { colspan: '11' }, [el('div', {}, [
+      body.appendChild(el('tr', { class: 'cat', id: 'cat' + ci }, [el('td', { colspan: '12' }, [el('div', {}, [
         el('b', { text: c.name }), el('span', { text: rows.length + (rows.length === 1 ? ' product' : ' products') + ' · GST ' + (c.gst || '—') + '% · rate ' + String(c.rate_basis || 'per unit').toLowerCase() }),
         el('button', { type: 'button', on: { click: function () { addItem(c.name, '', false); } } }, ['+ Add product'])])])]));
       shown.forEach(function (it) { body.appendChild(rowEl(it)); });
     });
-    if (!body.children.length) body.appendChild(el('tr', {}, [el('td', { colspan: '11', class: 'none', text: 'No product matches.' })]));
+    if (!body.children.length) body.appendChild(el('tr', {}, [el('td', { colspan: '12', class: 'none', text: 'No product matches.' })]));
     function th(key, text, right) { return el('th', { style: right ? 'text-align:right' : null }, [text || '', key === 'mark' ? null : grip(key, text || 'the buttons')]); }
     var head = el('thead', {}, [el('tr', {}, [th('mark')].concat(COLS.map(function (c) { return th(c[0], c[1], /rate|min_qty|spec/.test(c[0])); }),
-      [th('calc', 'Works out to', true), th('gst', 'GST %', true), th('stock', 'In stock'), th('acts')]))]);
+      [th('calc', 'Works out to', true), th('gst', 'GST %', true), th('qty', 'Stock', true), th('stock', 'In stock'), th('acts')]))]);
     var t = el('table', {}, [el('colgroup', {}, WKEYS.map(function () { return el('col'); })), head, body]);
     applyWidths(t);
     root.textContent = ''; root.appendChild(t); paintBar();
@@ -220,7 +228,7 @@
   }
   say('Loading…');
   fetch('/prices/data', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
-    S.items = d.items; S.cats = d.cats; S.csrf = d.csrf; S.pub = {}; (d.pub || []).forEach(function (x) { S.pub[x.pid] = x; });
+    S.items = d.items; S.cats = d.cats; S.stock = d.stock || {}; S.csrf = d.csrf; S.pub = {}; (d.pub || []).forEach(function (x) { S.pub[x.pid] = x; });
     wire(); render(); say('All changes saved');
   }).catch(function () { say('Could not load the price list. Refresh the page.', true); });
 })();

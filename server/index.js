@@ -111,7 +111,7 @@ http.createServer(async (req, res) => {
       const pr = require('./prices'), pub = await pr.latest();
       if (!pub) return send(res, 404, 'Not published yet', 'text/plain');
       const pubHead = { 'Cache-Control': 'public, max-age=60' };
-      if (p.endsWith('prices.csv')) return send(res, 200, pr.pricesCsv(pub.data), 'text/csv; charset=utf-8', pubHead);
+      if (p.endsWith('prices.csv')) { const ci = require('./circle'); return send(res, 200, pr.pricesCsv(pub.data, (await ci.moved()) ? await ci.current() : null), 'text/csv; charset=utf-8', pubHead); }
       if (p.endsWith('hsn.csv')) return send(res, 200, pr.hsnCsv(pub.data), 'text/csv; charset=utf-8', pubHead);
       return send(res, 200, priceDate(pub), 'text/plain; charset=utf-8', pubHead);
     }
@@ -393,7 +393,8 @@ http.createServer(async (req, res) => {
       if (p === '/prices/app.js') return send(res, 200, require('fs').readFileSync(require('path').join(__dirname, 'static', 'prices.js')), 'text/javascript; charset=utf-8');
       if (p === '/prices/data') {
         const pub = await pr.latest();
-        return send(res, 200, JSON.stringify({ items: await pr.items(), cats: await pr.cats(), pub: pub ? pub.data.items : [], csrf: user.csrf }), 'application/json');
+        const ci = require('./circle'), its = await pr.items();
+        return send(res, 200, JSON.stringify({ items: its, cats: await pr.cats(), pub: pub ? pub.data.items : [], csrf: user.csrf, stock: (await ci.moved()) ? pr.stockView(its, await ci.current()) : {} }), 'application/json');
       }
       if (p === '/prices/save') {
         let b; try { b = JSON.parse(await raw(req, 200000)); } catch (_) { return send(res, 400, JSON.stringify({ ok: false, error: 'Could not read the change.' }), 'application/json'); }
