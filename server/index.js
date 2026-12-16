@@ -111,7 +111,7 @@ http.createServer(async (req, res) => {
       const pr = require('./prices'), pub = await pr.latest();
       if (!pub) return send(res, 404, 'Not published yet', 'text/plain');
       const pubHead = { 'Cache-Control': 'public, max-age=60' };
-      if (p.endsWith('prices.csv')) { const ci = require('./circle'); return send(res, 200, pr.pricesCsv(pub.data, (await ci.moved()) ? await ci.current() : null), 'text/csv; charset=utf-8', pubHead); }
+      if (p.endsWith('prices.csv')) { const ci = require('./circle'); return send(res, 200, pr.pricesCsv(pub.data, (await ci.moved()) ? await ci.current() : null, await pr.manualPids()), 'text/csv; charset=utf-8', pubHead); }
       if (p.endsWith('hsn.csv')) return send(res, 200, pr.hsnCsv(pub.data), 'text/csv; charset=utf-8', pubHead);
       return send(res, 200, priceDate(pub), 'text/plain; charset=utf-8', pubHead);
     }
@@ -246,7 +246,7 @@ http.createServer(async (req, res) => {
       return;
     }
     // the pages below that save something take a POST (each checks its own form token); everything else is read-only
-    const POSTS = ['/settings', '/prices/save', '/prices/import', '/prices/publish', '/prices/discard', '/prices/category', '/prices/hsn', '/circle/move', '/circle/partner', '/circle/invoice', '/circle/settings', '/prices/stock/min', '/prices/photos/set', '/expense/claims/approve', '/expense/claims/paid', '/expense/advances/decide', '/expense/advances/pay', '/sales/leads/new', '/sales/leads/assign', '/sales/leads/delete', '/sales/invoices/new', '/sales/invoices/edit', '/sales/invoices/cancel', '/sales/invoices/warranty/save', '/sales/invoices/warranty/makers', '/expense/claims/review'];
+    const POSTS = ['/settings', '/prices/save', '/prices/import', '/prices/publish', '/prices/discard', '/prices/category', '/prices/hsn', '/circle/move', '/circle/partner', '/circle/invoice', '/circle/settings', '/prices/stock/min', '/prices/stock/rule', '/prices/photos/set', '/expense/claims/approve', '/expense/claims/paid', '/expense/advances/decide', '/expense/advances/pay', '/sales/leads/new', '/sales/leads/assign', '/sales/leads/delete', '/sales/invoices/new', '/sales/invoices/edit', '/sales/invoices/cancel', '/sales/invoices/warranty/save', '/sales/invoices/warranty/makers', '/expense/claims/review'];
     if (req.method !== 'GET' && !(req.method === 'POST' && (p.startsWith('/users/') || POSTS.includes(p)))) return send(res, 405, 'This page cannot be saved. Go back and refresh.', 'text/plain');
 
     const limited = user.role === 'Approver'; // managers do not see founders' advances
@@ -394,7 +394,13 @@ http.createServer(async (req, res) => {
       if (p === '/prices/data') {
         const pub = await pr.latest();
         const ci = require('./circle'), its = await pr.items();
-        return send(res, 200, JSON.stringify({ items: its, cats: await pr.cats(), pub: pub ? pub.data.items : [], csrf: user.csrf, stock: (await ci.moved()) ? pr.stockView(its, await ci.current()) : {} }), 'application/json');
+        return send(res, 200, JSON.stringify({ items: its, cats: await pr.cats(), pub: pub ? pub.data.items : [], csrf: user.csrf, stock: (await ci.moved()) ? pr.stockView(its, await ci.current(), await pr.manualPids()) : {} }), 'application/json');
+      }
+      if (p === '/prices/stock/rule') {
+        let b; try { b = JSON.parse(await raw(req, 2000)); } catch (_) { return send(res, 400, JSON.stringify({ ok: false, error: 'Could not read the change.' }), 'application/json'); }
+        if (req.method !== 'POST' || !sameSite(req) || !b || b.csrf !== user.csrf) return send(res, 403, JSON.stringify({ ok: false, error: 'This page was open from an earlier login. Refresh it.' }), 'application/json');
+        try { await pr.setManual(b.pid, !!b.manual, user.name); return send(res, 200, JSON.stringify({ ok: true }), 'application/json'); }
+        catch (e) { return send(res, 200, JSON.stringify({ ok: false, error: String(e.message || e).slice(0, 200) }), 'application/json'); }
       }
       if (p === '/prices/save') {
         let b; try { b = JSON.parse(await raw(req, 200000)); } catch (_) { return send(res, 400, JSON.stringify({ ok: false, error: 'Could not read the change.' }), 'application/json'); }

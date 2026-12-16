@@ -8,7 +8,7 @@
   // Column widths: drag the line at the right of a heading. A dragged width is remembered in this browser;
   // Product takes whatever room is left unless it was dragged itself.
   var WKEY = 'avip_prices_cols', WKEYS = ['mark', 'product', 'brand', 'spec', 'unit', 'min_qty', 'rate', 'calc', 'gst', 'qty', 'stock', 'acts'];
-  var WDEF = { mark: 44, product: 0, brand: 130, spec: 96, unit: 84, min_qty: 70, rate: 110, calc: 170, gst: 64, qty: 92, stock: 74, acts: 290 };
+  var WDEF = { mark: 44, product: 0, brand: 130, spec: 96, unit: 84, min_qty: 70, rate: 110, calc: 170, gst: 64, qty: 92, stock: 132, acts: 290 };
   function savedW() { try { var o = JSON.parse(window.localStorage.getItem(WKEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
   function colWidths() {
     var sv = savedW(), w = {}, rest = 0;
@@ -103,10 +103,12 @@
       i.title = o && c && c.indexOf(f) >= 0 ? 'Partners see now: ' + (String(o[f] || '') === '' ? '(empty)' : o[f]) : (f === 'product' ? String(it[f] || '') : '');
       i.classList.toggle('cellchg', !!(c && c.indexOf(f) >= 0));
     });
-    var st = S.stock[it.pid], on = st ? st.on : !!it.in_stock, when = st && st.at ? new Date(st.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
-    var sw = tr.querySelector('.sw'); sw.setAttribute('aria-pressed', on ? 'true' : 'false'); sw.setAttribute('aria-label', 'In stock: ' + (on ? 'yes' : 'no') + (st ? ' (from the stock count)' : ''));
-    sw.disabled = !!st; sw.classList.toggle('auto', !!st);
-    sw.title = st ? (st.parent ? 'Follows the stock of the product above: ' + qtyText(st.qty) + ' counted' + (on ? '' : ', less than one pallet') : 'Follows the stock count: ' + qtyText(st.qty) + ' in the godown') + (when ? ' on ' + when : '') + '. It changes when the team counts stock in the app.' : 'Not counted in a stock take yet, so you decide here.';
+    var st = S.stock[it.pid], auto = !!(st && !st.manual), on = auto ? st.on : !!it.in_stock, when = st && st.at ? new Date(st.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    var sw = tr.querySelector('.sw'); sw.setAttribute('aria-pressed', on ? 'true' : 'false'); sw.setAttribute('aria-label', 'In stock: ' + (on ? 'yes' : 'no') + (auto ? ' (from the stock count)' : ''));
+    sw.disabled = auto; sw.classList.toggle('auto', auto);
+    var rb = tr.querySelector('.rule'); rb.style.display = st ? '' : 'none'; rb.textContent = auto ? 'Auto' : 'Manual'; rb.setAttribute('aria-pressed', st && st.manual ? 'true' : 'false');
+    rb.title = auto ? 'In stock follows the stock count. Press to decide yourself, for a product you sell on order.' : 'You decide In stock for this product; the stock count is ignored. Press to follow the stock count again.';
+    sw.title = st && st.manual ? 'You decide here (Manual). The stock count shows ' + qtyText(st.qty) + '.' : st ? (st.parent ? 'Follows the stock of the product above: ' + qtyText(st.qty) + ' counted' + (on ? '' : ', less than one pallet') : 'Follows the stock count: ' + qtyText(st.qty) + ' in the godown') + (when ? ' on ' + when : '') + '. It changes when the team counts stock in the app.' : 'Not counted in a stock take yet, so you decide here.';
     var qc = tr.querySelector('.qty'); qc.textContent = st ? qtyText(st.qty) : '\u2014';
     qc.className = 'qty' + (!st ? ' none' : st.parent ? ' par' : st.qty <= 0 ? ' out' : st.low ? ' low' : '');
     qc.title = st ? (st.parent ? 'Stock of the product above. ' : '') + 'Counted' + (when ? ' on ' + when : '') + (st.by ? ' by ' + st.by : '') + (st.low ? '. Below the minimum level.' : '') : 'Not counted yet';
@@ -165,8 +167,18 @@
     g.addEventListener('change', function () { commit(it.pid, 'gst', g.value); }); g.addEventListener('keydown', onKey); g.addEventListener('paste', onPaste); g.addEventListener('focus', function () { g.select(); });
     tds.push(el('td', {}, [g]));
     tds.push(el('td', { class: 'qty' }));
-    var sw = el('button', { type: 'button', class: 'sw', on: { click: function () { if (!S.stock[it.pid]) commit(it.pid, 'in_stock', it.in_stock ? 0 : 1); } } }, [el('span')]);
-    tds.push(el('td', {}, [sw]));
+    var sw = el('button', { type: 'button', class: 'sw', on: { click: function () { var st = S.stock[it.pid]; if (!st || st.manual) commit(it.pid, 'in_stock', it.in_stock ? 0 : 1); } } }, [el('span')]);
+    var rule = el('button', { type: 'button', class: 'rule', on: { click: function () {
+      var st = S.stock[it.pid]; if (!st) return; var to = st.manual ? 0 : 1;
+      say('Saving…');
+      fetch('/prices/stock/rule', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ csrf: S.csrf, pid: it.pid, manual: to }) })
+        .then(function (r) { return r.json(); }).then(function (j) {
+          if (!j.ok) return say(j.error || 'Could not save.', true);
+          st.manual = to; say(to ? 'Saved. You now decide In stock for this product.' : 'Saved. In stock follows the stock count again.');
+          var row = document.querySelector('tr[data-pid="' + CSS.escape(it.pid) + '"]'); if (row) setRow(row, find(it.pid) || it);
+        }).catch(function () { say('No connection. The change was not saved.', true); });
+    } } });
+    tds.push(el('td', { class: 'stk' }, [sw, rule]));
     var more = el('td', { class: 'acts' }, [
       el('button', { type: 'button', title: 'Move this line up', 'aria-label': 'Move ' + it.product + ' up', on: { click: function () { moveItem(it.pid, -1); } } }, ['\u25B2']),
       el('button', { type: 'button', title: 'Move this line down', 'aria-label': 'Move ' + it.product + ' down', on: { click: function () { moveItem(it.pid, 1); } } }, ['\u25BC']),
