@@ -5,6 +5,42 @@
   var root = document.getElementById('grid'), bar = document.getElementById('pbar'), status = document.getElementById('pstatus');
   var S = { items: [], cats: [], pub: {}, csrf: '', q: '', only: '', undo: [] };
   var COLS = [['product', 'Product', ''], ['brand', 'Brand', '120px'], ['spec', 'Spec', '96px'], ['unit', 'Unit', '84px'], ['min_qty', 'Min qty', '70px'], ['rate', 'Rate (₹)', '110px']];
+  // Column widths: drag the line at the right of a heading. A dragged width is remembered in this browser;
+  // Product takes whatever room is left unless it was dragged itself.
+  var WKEY = 'avip_prices_cols', WKEYS = ['mark', 'product', 'brand', 'spec', 'unit', 'min_qty', 'rate', 'calc', 'gst', 'stock', 'acts'];
+  var WDEF = { mark: 44, product: 0, brand: 130, spec: 96, unit: 84, min_qty: 70, rate: 110, calc: 170, gst: 64, stock: 74, acts: 290 };
+  function savedW() { try { var o = JSON.parse(window.localStorage.getItem(WKEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
+  function colWidths() {
+    var sv = savedW(), w = {}, rest = 0;
+    WKEYS.forEach(function (k) { var n = Number(sv[k]); w[k] = n >= 40 && n <= 1200 ? Math.round(n) : WDEF[k]; if (k !== 'product') rest += w[k]; });
+    if (!w.product) w.product = Math.max(280, root.clientWidth - rest - 2);
+    return w;
+  }
+  function applyWidths(t) {
+    t = t || root.querySelector('table'); if (!t) return;
+    var w = colWidths(), sum = 0, cols = t.querySelectorAll('col');
+    WKEYS.forEach(function (k, i) { cols[i].style.width = w[k] + 'px'; sum += w[k]; });
+    t.style.width = sum + 'px';
+    var rb = document.getElementById('colreset'); if (rb) rb.style.display = Object.keys(savedW()).length ? '' : 'none';
+  }
+  function grip(key, label) {
+    var g = el('span', { class: 'grip', role: 'separator', 'aria-orientation': 'vertical', title: 'Drag to change the width of ' + label + '. Double-click to set it back.' });
+    g.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      var t = root.querySelector('table'), i = WKEYS.indexOf(key), col = t.querySelectorAll('col')[i];
+      var x0 = e.clientX, w0 = parseFloat(col.style.width) || 100, tw0 = parseFloat(t.style.width) || t.offsetWidth, w = w0;
+      g.classList.add('on'); try { g.setPointerCapture(e.pointerId); } catch (er) { /* older browser */ }
+      function mv(ev) { w = Math.max(key === 'product' ? 120 : 48, Math.min(900, Math.round(w0 + ev.clientX - x0))); col.style.width = w + 'px'; t.style.width = (tw0 + w - w0) + 'px'; }
+      function up() {
+        g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up); g.classList.remove('on');
+        if (w !== w0) { var sv = savedW(); sv[key] = w; try { window.localStorage.setItem(WKEY, JSON.stringify(sv)); } catch (er) { /* private window: works until the page is closed */ } }
+        applyWidths();
+      }
+      g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+    });
+    g.addEventListener('dblclick', function () { var sv = savedW(); delete sv[key]; try { window.localStorage.setItem(WKEY, JSON.stringify(sv)); } catch (er) { /* ignore */ } applyWidths(); });
+    return g;
+  }
   var CMP = ['rate', 'product', 'brand', 'spec', 'unit', 'gst', 'min_qty', 'in_stock', 'notes', 'pack', 'category'];
   function el(tag, attrs, kids) {
     var e = document.createElement(tag), k;
@@ -63,7 +99,7 @@
       var f = i.getAttribute('data-f');
       if (force || document.activeElement !== i) i.value = document.activeElement === i ? (it[f] == null ? '' : it[f]) : shown(f, it[f]);
       var o = S.pub[it.pid];
-      i.title = o && c && c.indexOf(f) >= 0 ? 'Partners see now: ' + (String(o[f] || '') === '' ? '(empty)' : o[f]) : '';
+      i.title = o && c && c.indexOf(f) >= 0 ? 'Partners see now: ' + (String(o[f] || '') === '' ? '(empty)' : o[f]) : (f === 'product' ? String(it[f] || '') : '');
       i.classList.toggle('cellchg', !!(c && c.indexOf(f) >= 0));
     });
     var sw = tr.querySelector('.sw'); sw.setAttribute('aria-pressed', it.in_stock ? 'true' : 'false'); sw.setAttribute('aria-label', 'In stock: ' + (it.in_stock ? 'yes' : 'no'));
@@ -164,12 +200,17 @@
       shown.forEach(function (it) { body.appendChild(rowEl(it)); });
     });
     if (!body.children.length) body.appendChild(el('tr', {}, [el('td', { colspan: '11', class: 'none', text: 'No product matches.' })]));
-    var head = el('thead', {}, [el('tr', {}, [el('th', { style: 'width:44px' })].concat(COLS.map(function (c) { return el('th', { text: c[1], style: (c[2] ? 'width:' + c[2] + ';' : '') + (/rate|min_qty|spec/.test(c[0]) ? 'text-align:right' : '') }); }),
-      [el('th', { text: 'Works out to', style: 'width:190px;text-align:right' }), el('th', { text: 'GST %', style: 'width:64px;text-align:right' }), el('th', { text: 'In stock', style: 'width:74px' }), el('th', { style: 'width:150px' })]))]);
-    var t = el('table', {}, [head, body]);
+    function th(key, text, right) { return el('th', { style: right ? 'text-align:right' : null }, [text || '', key === 'mark' ? null : grip(key, text || 'the buttons')]); }
+    var head = el('thead', {}, [el('tr', {}, [th('mark')].concat(COLS.map(function (c) { return th(c[0], c[1], /rate|min_qty|spec/.test(c[0])); }),
+      [th('calc', 'Works out to', true), th('gst', 'GST %', true), th('stock', 'In stock'), th('acts')]))]);
+    var t = el('table', {}, [el('colgroup', {}, WKEYS.map(function () { return el('col'); })), head, body]);
+    applyWidths(t);
     root.textContent = ''; root.appendChild(t); paintBar();
   }
   function wire() {
+    var rb = document.getElementById('colreset');
+    if (rb) rb.addEventListener('click', function () { try { window.localStorage.removeItem(WKEY); } catch (er) { /* ignore */ } applyWidths(); });
+    var rt; window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { applyWidths(); }, 150); });
     var q = document.getElementById('pq'), timer;
     q.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(function () { S.q = q.value.trim().toLowerCase(); render(); }, 180); });
     [['onlychanged', 'changed'], ['onlynorate', 'norate']].forEach(function (p) {
