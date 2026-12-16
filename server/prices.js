@@ -2,7 +2,7 @@
 // The founders edit a working copy; nothing reaches partners until it is published. Every publish is kept, with who and what changed.
 // The Bihar Solar Circle app (and, for older versions of it, the "App Prices" tab of the sheet) reads the published list
 // in the same 16 columns the sheet's tab had, so nothing else has to learn a new shape.
-const { pool, T } = require('./db');
+const { pool, T, setting } = require('./db');
 
 const SHEET = '1TEhXDY6fUY93h63IZzhWFwxA0pXwFkNflybA9hO9DVc';
 // the columns of the "App Prices" tab, in its order, and where each lives here
@@ -46,12 +46,44 @@ function noteOf(it) {
   if (/^pallet$/i.test(it.pack || '') && /wp/i.test(it.rate_basis || '') && q > 1 && (n === '' || /^Pallet of \d+ panels$/i.test(n))) return `Pallet of ${q} panels`;
   return n;
 }
-/** One item as the app's row: In Stock is Yes only with a rate and the switch on. */
-function appRow(it) {
-  it = Object.assign({}, it, { notes: noteOf(it) });
-  return FIELDS.map((f) => (f === 'in_stock' ? (it.in_stock && String(it.rate || '') !== '' ? 'Yes' : 'No') : String(it[f] == null ? '' : it[f])));
+/**
+ * What the godown count says about each line of the list: { pid: { qty, at, by, low, on, parent } }.
+ * A counted product is available only while its counted quantity is above zero. A pallet line is not
+ * counted itself: it follows the product above it (same brand and spec) and needs a full pallet in stock.
+ * A line that was never counted is not in the answer and keeps following its In stock switch, and so
+ * does a counted line a founder set to Manual (an item sold on order): for it only `manual` is 1.
+ */
+function stockView(items, current, manual) {
+  const man = new Set(manual || []);
+  const cur = new Map((current || []).map((r) => [String(r.pid), r])), out = {};
+  const of = (it) => cur.get(it.pid) || (it.spec ? cur.get(it.pid + ' | ' + it.spec) : undefined);
+  let last = null;
+  for (const it of items || []) {
+    const pallet = /^pallet$/i.test(it.pack || '');
+    if (!pallet) last = it;
+    const src = pallet ? (last && last.category === it.category && String(last.brand || '') === String(it.brand || '') && String(last.spec || '') === String(it.spec || '') ? last : null) : it;
+    const r = src ? of(src) : undefined;
+    if (!r || r.qty === null || r.qty === undefined) continue;
+    const qty = Number(r.qty) || 0, need = pallet ? Math.max(Number(it.min_qty) || 1, 1) : 0;
+    out[it.pid] = { qty, at: Number(r.last_counted) || 0, by: r.by_name || '', low: qty > 0 && r.min_level !== null && r.min_level !== undefined && qty < Number(r.min_level), on: pallet ? qty >= need : qty > 0, parent: pallet ? 1 : 0, manual: man.has(it.pid) ? 1 : 0 };
+  }
+  return out;
 }
-function pricesCsv(data) { return toCsv([COLS.map((c) => c[0])].concat((data.items || []).map(appRow))); }
+/** One item as the app's row: In Stock is Yes only with a rate and stock in the godown; a line never counted follows its switch. */
+function appRow(it, st) {
+  it = Object.assign({}, it, { notes: noteOf(it) });
+  return FIELDS.map((f) => (f === 'in_stock' ? ((st && !st.manual ? st.on : it.in_stock) && String(it.rate || '') !== '' ? 'Yes' : 'No') : String(it[f] == null ? '' : it[f])));
+}
+function pricesCsv(data, current, manual) { const sv = current ? stockView(data.items, current, manual) : {}; return toCsv([COLS.map((c) => c[0])].concat((data.items || []).map((it) => appRow(it, sv[it.pid])))); }
+/** Counted products whose In stock switch a founder keeps in own hands (pids). */
+async function manualPids() { try { const a = JSON.parse((await setting('price_stock_manual')) || '[]'); return Array.isArray(a) ? a.map(String) : []; } catch (_) { return []; } }
+async function setManual(pid, on, by) {
+  pid = String(pid || '').slice(0, 190); if (!pid) throw new Error('Which product?');
+  const a = (await manualPids()).filter((x) => x !== pid); if (on) a.push(pid);
+  await setting('price_stock_manual', JSON.stringify(a.slice(-300)));
+  console.log(new Date().toISOString(), 'stock rule', on ? 'manual' : 'auto', pid, 'by', by || '');
+  return a;
+}
 function hsnCsv(data) { return toCsv([['Category (as in App Prices)', 'Product name contains (optional)', 'HSN/SAC', 'Source / note']].concat((data.hsn || []).map((h) => [h.category, h.word || '', h.code, h.note || '']))); }
 
 // ---- the working copy
@@ -292,4 +324,4 @@ async function saveHsn(rows) {
 }
 async function history(n) { const [rows] = await pool.query(`SELECT id, at, by_name, n_changes, changes FROM ${T('price_publish')} ORDER BY id DESC LIMIT ?`, [n || 30]); return rows.map((r) => { let ch = []; try { ch = JSON.parse(r.changes || '[]'); } catch (_) {} return { id: r.id, at: r.at, by: r.by_name, n: r.n_changes, changes: ch }; }); }
 
-module.exports = { COLS, FIELDS, EDITABLE, LABEL, rateOf, parseCsv, toCsv, pricesCsv, hsnCsv, items, cats, hsn, latest, working, pending, diff, publish, discard, importFromSheet, fromSheet, apply, repair, reuseIds, saveHsn, history, appRow };
+module.exports = { COLS, FIELDS, EDITABLE, LABEL, rateOf, parseCsv, toCsv, pricesCsv, stockView, manualPids, setManual, hsnCsv, items, cats, hsn, latest, working, pending, diff, publish, discard, importFromSheet, fromSheet, apply, repair, reuseIds, saveHsn, history, appRow };
