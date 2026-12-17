@@ -380,6 +380,33 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
     assert.strictEqual(pr.appRow({ pack: 'Pallet', rate_basis: 'Per Wp', min_qty: '31', notes: 'Pallet of 27 panels', rate: '1', in_stock: 1 })[13], 'Pallet of 31 panels');
     assert.ok(v.pricesOfferPage({ data: (await pr.latest()).data, at: (await pr.latest()).at }).includes('B2B Price Offer') && v.pricesPage({ user, pub: await pr.latest(), count: 7, cats: 2 }).includes('/prices/app.js') && v.pricesPage({ user, pub: null }).includes('/prices/import'));
   }
+  { // Sales systems: the sheet tab's shape in, edits, review, publish; the app's feed keeps the sheet tab's shape
+    const sy = require('./systems');
+    const sheet = '"Ongrid Residential Solar Project",,,\n"Category Name","2 kw Saathi","3 kw Smart",""\n"Panel Brand","Adani","Microtek",""\n"DCR Panel Wattage","540","600",""\n"No. of Panels","4","5",""\n"Non-DCR Panel Wattage","","",""\n"No. of Panels","","",""\n"Total No. of Panels","4","5",""\n"Total Panel Wattage","2,160","3,000",""\n"Best Price (GST Incl.)","₹110,265","₹185,470",""\n"Maximum Discount","0","5,000",""\n';
+    const t0 = sy.fromCsv(sheet);
+    assert.ok(t0.cols.length === 2 && t0.rows.length === 9 && t0.rows[7].cells[1] === '185470' && t0.rows[6].calc === 1 && t0.rows[6].cells[0] === '2,160', 'sheet tab read');
+    assert.ok(sy.csvOf(t0).includes('"Category Name","2 kw Saathi","3 kw Smart"') && sy.csvOf(t0).includes('"Best Price (GST Incl.)","110265","185470"'));
+    assert.strictEqual(await sy.latest(), null);
+    const fsOrig = global.fetch; global.fetch = async () => ({ ok: true, status: 200, text: async () => sheet });
+    let r; try { r = await sy.importFromSheet('Self Test'); } finally { global.fetch = fsOrig; }
+    assert.ok(r.ok && r.ongrid === 2 && r.hybrid === 2 && !(await sy.importFromSheet('x')).ok && (await sy.pending()).length === 0);
+    r = await sy.apply({ tab: 'ONGRID', op: 'cell', r: 7, c: 1, value: '₹1,90,000' }, 'Self Test'); assert.strictEqual(r.tab.rows[7].cells[1], '190000');
+    r = await sy.apply({ tab: 'ONGRID', op: 'cell', r: 2, c: 0, value: '5' }, 'Self Test'); assert.ok(r.tab.rows[5].cells[0] === '5' && r.tab.rows[6].cells[0] === '2,700', 'totals follow');
+    await assert.rejects(sy.apply({ tab: 'ONGRID', op: 'cell', r: 6, c: 0, value: '1' }, 'x')); await assert.rejects(sy.apply({ tab: 'ONGRID', op: 'cell', r: 7, c: 0, value: 'abc' }, 'x'));
+    await assert.rejects(sy.apply({ tab: 'ONGRID', op: 'colname', c: 0, value: '3 KW smart' }, 'x')); await assert.rejects(sy.apply({ tab: 'ONGRID', op: 'delrow', r: 7 }, 'x'));
+    r = await sy.apply({ tab: 'ONGRID', op: 'addcol', c: 1 }, 'Self Test'); assert.ok(r.tab.cols.length === 3 && r.tab.cols[2].name === '3 kw Smart (copy)' && r.tab.cols[2].hidden === 1 && r.tab.rows[7].cells[2] === '190000');
+    await sy.apply({ tab: 'ONGRID', op: 'colname', c: 2, value: '5 kw Smart' }, 'Self Test'); await sy.apply({ tab: 'HYBRID', op: 'hide', c: 0, on: 1 }, 'Self Test');
+    assert.ok(!sy.csvOf((await sy.latest()).data.tabs.ONGRID).includes('190000'), 'the team sees nothing before a publish');
+    const pend = await sy.pending(); assert.ok(pend.length === 6 && pend.some((c) => c.kind === 'new system' && c.system === '5 kw Smart') && pend.some((c) => c.row === 'Shown to the team'), JSON.stringify(pend));
+    const user = { csrf: 'x', name: 'Self Test' };
+    assert.ok(v.salesSystemsReviewPage({ user, pub: await sy.latest(), changes: pend }).includes('Publish 6 changes') && v.salesSystemsPage({ user, pub: null }).includes('/prices/systems/import'));
+    r = await sy.publish('Self Test'); assert.ok(r.ok && r.changes === 6 && (await sy.pending()).length === 0 && !(await sy.publish('x')).ok);
+    const feed = sy.csvOf((await sy.latest()).data.tabs.ONGRID); assert.ok(feed.includes('"190000"') && !feed.includes('5 kw Smart'), 'a hidden system is not in the feed');
+    assert.ok(!sy.csvOf((await sy.latest()).data.tabs.HYBRID).includes('2 kw Saathi'));
+    await sy.apply({ tab: 'ONGRID', op: 'delcol', c: 0 }, 'Self Test'); assert.strictEqual((await sy.pending())[0].kind, 'removed system'); await sy.discard(); assert.strictEqual((await sy.working()).tabs.ONGRID.cols.length, 3);
+    const hist = await sy.history(5); assert.ok(hist.length === 2 && hist[0].n === 6 && v.salesSystemsHistoryPage({ rows: hist }).includes('Copied from the Google Sheet'));
+    assert.ok(v.salesSystemsPage({ user, pub: await sy.latest(), counts: [{ key: 'ONGRID', label: 'On-grid', n: 3 }, { key: 'HYBRID', label: 'Hybrid', n: 2 }] }).includes('/prices/systems/app.js'));
+  }
   { // Bihar Solar Circle: stock and product photos, asked for by the app's Google script with its key; the sheet's tabs are copied once
     const ci = require('./circle');
     const g = (cols, rows) => '/*O_o*/\ngoogle.visualization.Query.setResponse(' + JSON.stringify({ table: { cols: cols.map((l) => ({ label: l })), rows: rows.map((r) => ({ c: r.map((x) => (x === null ? null : { v: x })) })) } }) + ');';
