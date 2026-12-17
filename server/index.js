@@ -105,6 +105,13 @@ http.createServer(async (req, res) => {
     // the login service: asked by the office scripts on this server, and by the ones still on Google (through the Team Directory script)
     // phones of the apps whose office script is not on this server (Installation, Bihar Solar Circle) say here what they run
     // the published B2B price list, in the shape of the sheet's tabs: for the Bihar Solar Circle app and for the sheet's own copy.
+    // The Sales app's systems (On-grid, Hybrid): public like the sheet's tabs were; only what a founder published. 404 until then, and the app keeps reading the sheet.
+    if (p === '/api/sales/systems/ongrid.csv' || p === '/api/sales/systems/hybrid.csv') {
+      if (req.method !== 'GET') return send(res, 405, 'GET only', 'text/plain');
+      const sy = require('./systems'), pub = await sy.latest();
+      if (!pub) return send(res, 404, 'Not published yet', 'text/plain');
+      return send(res, 200, sy.csvOf(pub.data.tabs[p.includes('hybrid') ? 'HYBRID' : 'ONGRID']), 'text/csv; charset=utf-8', { 'Cache-Control': 'public, max-age=60' });
+    }
     // Public like the sheet's tabs were ("anyone with the link"); only what a founder published, never the working copy.
     if (p === '/api/circle/prices.csv' || p === '/api/circle/hsn.csv' || p === '/api/circle/price-date.txt') {
       if (req.method !== 'GET') return send(res, 405, 'GET only', 'text/plain');
@@ -246,7 +253,7 @@ http.createServer(async (req, res) => {
       return;
     }
     // the pages below that save something take a POST (each checks its own form token); everything else is read-only
-    const POSTS = ['/settings', '/prices/save', '/prices/import', '/prices/publish', '/prices/discard', '/prices/category', '/prices/hsn', '/circle/move', '/circle/partner', '/circle/invoice', '/circle/settings', '/prices/stock/min', '/prices/stock/rule', '/prices/photos/set', '/expense/claims/approve', '/expense/claims/paid', '/expense/advances/decide', '/expense/advances/pay', '/sales/leads/new', '/sales/leads/assign', '/sales/leads/delete', '/sales/invoices/new', '/sales/invoices/edit', '/sales/invoices/cancel', '/sales/invoices/warranty/save', '/sales/invoices/warranty/makers', '/expense/claims/review'];
+    const POSTS = ['/settings', '/prices/save', '/prices/import', '/prices/publish', '/prices/discard', '/prices/category', '/prices/hsn', '/circle/move', '/circle/partner', '/circle/invoice', '/circle/settings', '/prices/stock/min', '/prices/stock/rule', '/prices/systems/save', '/prices/systems/import', '/prices/systems/publish', '/prices/systems/discard', '/prices/photos/set', '/expense/claims/approve', '/expense/claims/paid', '/expense/advances/decide', '/expense/advances/pay', '/sales/leads/new', '/sales/leads/assign', '/sales/leads/delete', '/sales/invoices/new', '/sales/invoices/edit', '/sales/invoices/cancel', '/sales/invoices/warranty/save', '/sales/invoices/warranty/makers', '/expense/claims/review'];
     if (req.method !== 'GET' && !(req.method === 'POST' && (p.startsWith('/users/') || POSTS.includes(p)))) return send(res, 405, 'This page cannot be saved. Go back and refresh.', 'text/plain');
 
     const limited = user.role === 'Approver'; // managers do not see founders' advances
@@ -389,6 +396,38 @@ http.createServer(async (req, res) => {
         if (p === '/prices/stock') return ppage(p, 'Stock', v.pricesStockPage(Object.assign(base, was ? { godown: ci.GODOWN, current: await ci.current(), history: await ci.history(30), count: q.count ? await ci.countDetail(q.count) : null } : {})));
         if (p === '/prices/photos') { const pub = await pr.latest(); return ppage(p, 'Product photos', v.pricesPhotosPage(Object.assign(base, { rows: was ? await ci.photoRows(pub ? pub.data.items : []) : [] })), 200, jsCsp); }
         return send(res, 404, 'Not found', 'text/plain');
+      }
+      if (p === '/prices/systems' || p.startsWith('/prices/systems/')) {
+        const sy = require('./systems');
+        const json = (o, code) => send(res, code || 200, JSON.stringify(o), 'application/json');
+        if (p === '/prices/systems/app.js') return send(res, 200, require('fs').readFileSync(require('path').join(__dirname, 'static', 'systems.js')), 'text/javascript; charset=utf-8');
+        if (p === '/prices/systems/data') {
+          const w = await sy.working(), pub = await sy.latest();
+          return json({ tabs: w ? w.tabs : {}, pub: pub ? pub.data.tabs : {}, csrf: user.csrf, labels: Object.fromEntries(sy.TABS.map((t) => [t.key, t.label])) });
+        }
+        if (p === '/prices/systems/save') {
+          let b; try { b = JSON.parse(await raw(req, 20000)); } catch (_) { return json({ ok: false, error: 'Could not read the change.' }, 400); }
+          if (req.method !== 'POST' || !sameSite(req) || !b || b.csrf !== user.csrf) return json({ ok: false, error: 'This page was open from an earlier login. Refresh it.' }, 403);
+          try { return json(Object.assign({ ok: true }, await sy.apply(b.op || {}, user.name))); }
+          catch (e) { const w = await sy.working().catch(() => null), t = sy.tabOf((b.op || {}).tab); return json({ ok: false, error: String(e.message || e).slice(0, 200), tab: w && t ? w.tabs[t.key] : undefined }); }
+        }
+        if (req.method === 'POST') {
+          const f = await form(req);
+          if (!okForm(f)) return go(res, '/prices/systems?bad=' + encodeURIComponent('This page was open from an earlier login. Nothing was changed. Try again.'));
+          try {
+            if (p === '/prices/systems/import') { const r = await sy.importFromSheet(user.name); if (r.ok) console.log(new Date().toISOString(), 'sales systems imported by', user.name); return go(res, '/prices/systems?' + (r.ok ? 'note=' + encodeURIComponent(`${r.ongrid} on-grid and ${r.hybrid} hybrid systems copied from the Google Sheet. Check them against the sheet.`) : 'bad=' + encodeURIComponent(r.error))); }
+            if (p === '/prices/systems/publish') { const r = await sy.publish(user.name); if (r.ok) console.log(new Date().toISOString(), 'sales systems published', r.changes, 'changes by', user.name); return go(res, r.ok ? '/prices/systems?note=' + encodeURIComponent(`Published: ${r.changes} change${r.changes === 1 ? '' : 's'}. The Sales team gets them when the app next opens.`) : '/prices/systems/review?bad=' + encodeURIComponent(r.error)); }
+            if (p === '/prices/systems/discard') { await sy.discard(); return go(res, '/prices/systems?note=' + encodeURIComponent('Changes discarded. The systems are as the team sees them.')); }
+          } catch (e) { return go(res, '/prices/systems?bad=' + encodeURIComponent(String(e.message || e).slice(0, 300))); }
+          return go(res, '/prices/systems');
+        }
+        const pub = await sy.latest(), note = clip(q.note, 400), error = clip(q.bad, 400);
+        if (p === '/prices/systems/review') { if (!pub) return go(res, '/prices/systems'); return ppage('/prices/systems', 'Review and publish', v.salesSystemsReviewPage({ user, pub, changes: await sy.pending(), error })); }
+        if (p === '/prices/systems/history') return ppage('/prices/systems', 'Sales systems history', v.salesSystemsHistoryPage({ rows: await sy.history(40) }));
+        if (p !== '/prices/systems') return send(res, 404, 'Not found', 'text/plain');
+        const w = pub ? await sy.working() : null;
+        return ppage(p, 'Sales systems', v.salesSystemsPage({ user, pub, note, error, counts: sy.TABS.map((t) => ({ key: t.key, label: t.label, n: w ? w.tabs[t.key].cols.length : 0 })) }), 200,
+          { 'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" });
       }
       if (p === '/prices/app.js') return send(res, 200, require('fs').readFileSync(require('path').join(__dirname, 'static', 'prices.js')), 'text/javascript; charset=utf-8');
       if (p === '/prices/data') {

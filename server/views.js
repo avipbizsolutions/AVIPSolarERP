@@ -48,7 +48,7 @@ function layout(o) {
       : at === 'invoices' ? [['/sales/invoices', 'Tax invoices'], ['/sales/invoices/warranty', 'Warranty packs']].concat(u.admin ? [['/sales/invoices/warranty/makers', 'Manufacturers']] : [])
       : at === 'accounts' ? [['/accounts', 'Overview'], ['/accounts/quotes', 'Quotations'], ['/accounts/invoices', 'Tax invoices'], ['/accounts/payments', 'Payments'], ['/accounts/parties', 'Parties'], ['/accounts/ewaybills', 'E-way bills'], ['/accounts/tally', 'Tally export'], ['/accounts/settings', 'Settings']]
       : at === 'circle' ? [['/circle', 'Overview'], ['/circle/partners', 'Partners'], ['/circle/estimates', 'Estimates'], ['/circle/invoices', 'Tax invoices'], ['/circle/settings', 'App settings']]
-      : at === 'prices' ? [['/prices', 'B2B Price Offer'], ['/prices/hsn', 'HSN codes'], ['/prices/stock', 'Stock'], ['/prices/photos', 'Product photos'], ['/prices/history', 'Change history'], ['/prices/offer', 'Printable price list']] : [];
+      : at === 'prices' ? [['/prices', 'B2B Price Offer'], ['/prices/systems', 'Sales systems'], ['/prices/hsn', 'HSN codes'], ['/prices/stock', 'Stock'], ['/prices/photos', 'Product photos'], ['/prices/history', 'Change history'], ['/prices/offer', 'Printable price list']] : [];
   const subOn = (h) => (h === '/sales' || h === '/expense' || h === '/prices' || h === '/circle' || h === '/sales/invoices' || h === '/accounts' ? tab === h
     : h === '/sales/invoices/warranty' ? tab.startsWith(h) && !tab.startsWith(h + '/makers') : tab.startsWith(h));
   const s = o.sync || {}, src = o.sales ? 'visit log sheet' : 'Expense sheet';
@@ -215,6 +215,77 @@ ${ch.length ? `<div class="box" style="margin-top:18px;display:flex;flex-wrap:wr
 <form method="post" action="/prices/publish"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><button class="pbtn" style="font:inherit;font-weight:700;background:#1b7f4b;border-color:#1b7f4b;padding:11px 22px">Publish ${ch.length} change${ch.length === 1 ? '' : 's'}</button></form>
 <span class="mut" style="flex:1 1 260px">Partners see the new list from now on, with today's date as "last updated". It is saved in Change history with your name.</span>
 <form method="post" action="/prices/discard"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><button class="pbtn o" style="font:inherit;font-weight:600;color:var(--bad);border-color:#f3c3bf">Discard all these changes</button></form></div>` : ''}`;
+}
+
+const SYS_CSS = `<style>
+main{max-width:1800px}.subnav>div{max-width:1800px}
+#sgrid{background:#fff;border:1px solid #e3ddef;border-radius:14px;overflow:auto;margin-top:12px;max-height:78vh}
+#sgrid table{border-collapse:separate;border-spacing:0;font-size:14.5px}
+#sgrid thead th{position:sticky;top:0;z-index:2;background:#efeaf7;border-bottom:1px solid #e3ddef;border-right:1px solid #e3ddef;padding:8px;text-align:left;vertical-align:top;min-width:150px}
+#sgrid th.lab{position:sticky;left:0;z-index:1;background:#faf8fd;border-right:1px solid #e3ddef;border-bottom:1px solid #eee9f5;padding:0 6px 0 0;min-width:300px;font-size:14px}
+#sgrid thead th.lab{z-index:3;background:#efeaf7;padding:9px 10px;font-size:12.5px;color:#4a4458}
+#sgrid th.lab div{display:flex;align-items:center;gap:4px}#sgrid th.lab i{font-style:normal;font-weight:400;font-size:11px;color:#8a84a0;white-space:nowrap}
+#sgrid td{padding:0;border-bottom:1px solid #eee9f5;border-right:1px solid #f1edf7}
+#sgrid input{display:block;width:100%;box-sizing:border-box;border:0;background:transparent;font:inherit;color:inherit;padding:9px 10px;min-height:38px;border-radius:0}
+#sgrid input:focus{outline:2px solid var(--p);outline-offset:-2px;background:#fff}
+#sgrid input.rlab{font-weight:600;flex:1;min-width:0}#sgrid input.cname{font-weight:700;padding:6px 8px;border:1px solid transparent;border-radius:8px;background:#fff}
+#sgrid input.num{text-align:right;font-variant-numeric:tabular-nums}#sgrid tr.price input{font-weight:700}#sgrid tr.price th.lab,#sgrid tr.price td{background:#f3fbf6}
+#sgrid input.cellchg{background:#fff7dc;box-shadow:inset 0 -2px 0 #d98a00}
+#sgrid td.ro{padding:9px 10px;color:#8a84a0;background:#fbfafd}#sgrid td.off,#sgrid td.off input{color:#a59fb3;background:#f7f6f9}
+#sgrid th.sys.off{background:#e9e6ee}#sgrid th.sys.new{box-shadow:inset 0 3px 0 #2fa866}
+#sgrid .tools{display:flex;align-items:center;gap:4px;margin-top:6px;flex-wrap:wrap}#sgrid .st{font-size:11.5px;font-weight:400;color:#6b6578}
+#sgrid .mini{font:inherit;font-size:12px;font-weight:500;color:var(--p);background:#fff;border:1px solid #cfc7de;border-radius:7px;padding:3px 7px;cursor:pointer}#sgrid .mini.del{color:var(--bad)}
+#sgrid .mini.x{visibility:hidden;padding:1px 7px}#sgrid tr:hover .mini.x,#sgrid .mini.x:focus{visibility:visible}
+#sgrid .sw{border:0;cursor:pointer;width:34px;height:20px;border-radius:99px;background:#c9c3d6;position:relative;padding:0;flex:none}
+#sgrid .sw span{position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .12s}
+#sgrid .sw[aria-pressed=true]{background:#1b7f4b}#sgrid .sw[aria-pressed=true] span{left:17px}
+#stabs{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:16px}#stabs button{font:inherit;padding:9px 16px;border-radius:10px;border:1px solid #cfc7de;background:#fff;color:var(--ink);cursor:pointer;font-weight:500}
+#stabs button[aria-pressed=true]{background:var(--p);border-color:var(--p);color:#fff;font-weight:600}#stabs button.add{color:var(--p);font-weight:600}
+#pbar{position:sticky;bottom:0;background:#1d1a26;color:#fff;padding:14px 24px;display:none;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:24px -24px -24px;z-index:4}
+#pbar a.go{font-weight:700;padding:10px 20px;border-radius:10px;background:#2fa866;color:#fff;text-decoration:none}
+kbd{font-family:ui-monospace,monospace;font-size:12px;background:#fff;border:1px solid #cfc7de;border-radius:5px;padding:1px 6px}
+</style>`;
+function salesSystemsPage(d) {
+  const msgs = `${d.error ? `<div class="note bad">${esc(d.error)}</div>` : ''}${d.note ? `<div class="note" style="background:#e1f3e8;border-color:#b5dcc4">${esc(d.note)}</div>` : ''}`;
+  if (!d.pub) return `<h1>Sales systems</h1><p class="sub">The On-grid and Hybrid systems and prices the Sales team quotes from.</p>${msgs}
+<div class="box" style="max-width:720px"><h2 style="margin-top:0">Bring the systems here</h2>
+<p>The systems are still kept in the Google Sheet "AVIP Customer Prices (App)". Press the button to copy every system, detail and price from its "Ongrid Project" and "Hybrid Project" tabs into this page.</p>
+<p class="mut">Nothing changes in the sheet. The Sales team gets these same systems from this page once their app is updated; until then the app keeps reading the sheet.</p>
+<form method="post" action="/prices/systems/import"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><button class="pbtn" style="font:inherit;font-weight:600">Copy the systems from the Google Sheet</button></form></div>`;
+  return `${SYS_CSS}<h1 style="margin:0">Sales systems</h1>
+<p class="sub" style="margin-top:6px">The On-grid and Hybrid systems and prices the Sales team quotes from. ${d.counts.map((c) => `${c.n} ${esc(c.label.toLowerCase())}`).join(' and ')} systems · last published ${esc(dmyhm(d.pub.at))} by ${esc(d.pub.by || '—')}. <a href="/prices/systems/history">Change history</a></p>
+${msgs}
+<div id="stabs">${d.counts.map((c, i) => `<button type="button" data-tab="${esc(c.key)}" aria-pressed="${i === 0}">${esc(c.label)} (${c.n})</button>`).join('')}
+<span id="pstatus" role="status" class="mut" style="font-size:13.5px;flex:1"></span>
+<button type="button" class="add" id="addsys">+ Add system</button><button type="button" class="add" id="addrow">+ Add detail row</button></div>
+<div style="background:#efe9f8;border-radius:10px;padding:9px 14px;margin-top:14px;font-size:13.5px;color:#3d3550;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center">
+<b>Works like the sheet:</b><span>click a cell and type</span><span><kbd>Tab</kbd> next cell</span><span><kbd>Enter</kbd> or <kbd>↓</kbd> cell below</span><span><kbd>Esc</kbd> cancel</span><span>a new system stays hidden until you switch it on</span><span>an empty or zero price = not offered</span></div>
+<div id="sgrid"><p class="mut" style="padding:18px">Loading the systems…</p></div>
+<noscript><div class="note bad">This page needs JavaScript switched on in the browser.</div></noscript>
+<p class="sub" style="margin-top:12px">A yellow cell is changed. The Sales team keeps seeing the published systems until you publish. The totals are calculated from the wattage and panel rows.</p>
+<div id="pbar"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#f0b429"></span><b id="pcount" style="flex:1 1 240px"></b>
+<a class="go" href="/prices/systems/review">Review and publish</a></div>
+<script src="/prices/systems/app.js"></script>`;
+}
+function salesSystemsReviewPage(d) {
+  const ch = d.changes, val = (x) => (String(x == null ? '' : x) === '' ? '<span class="mut">(empty)</span>' : esc(x));
+  const changed = ch.filter((c) => c.kind === 'change'), other = ch.filter((c) => c.kind !== 'change');
+  const what = (c) => (c.kind === 'new system' ? `New system <b>${esc(c.system)}</b>${c.to ? ' at ' + esc(c.to) : ''}` : c.kind === 'removed system' ? `System <b>${esc(c.system)}</b> removed` : c.kind === 'new row' ? `New row <b>${esc(c.row)}</b>` : c.kind === 'removed row' ? `Row <b>${esc(c.row)}</b> removed` : esc(c.row || c.kind));
+  return `<h1>Review and publish</h1><p class="sub">${ch.length ? `${ch.length} change${ch.length === 1 ? '' : 's'} since the systems published ${esc(dmyhm(d.pub.at))} by ${esc(d.pub.by || '—')}.` : 'Nothing has changed since the last publish.'} <a href="/prices/systems">Back to Sales systems</a></p>
+${d.error ? `<div class="note bad">${esc(d.error)}</div>` : ''}
+${changed.length ? `<h2>Changed</h2><div class="tw"><table><thead><tr><th>List</th><th>System</th><th>What</th><th class="n">Team sees now</th><th class="n">After publishing</th></tr></thead><tbody>${changed.map((c) => `<tr><td>${esc(c.tab)}</td><td><b>${esc(c.system)}</b></td><td>${esc(c.row)}</td><td class="n">${val(c.from)}</td><td class="n"><b>${val(c.to)}</b></td></tr>`).join('')}</tbody></table></div>` : ''}
+${other.length ? `<h2>Added and removed</h2><div class="tw"><table><thead><tr><th>List</th><th>What</th></tr></thead><tbody>${other.map((c) => `<tr><td>${esc(c.tab)}</td><td>${what(c)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+${ch.length ? `<div class="box" style="margin-top:18px;display:flex;flex-wrap:wrap;gap:14px;align-items:center">
+<form method="post" action="/prices/systems/publish"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><button class="pbtn" style="font:inherit;font-weight:700;background:#1b7f4b;border-color:#1b7f4b;padding:11px 22px">Publish ${ch.length} change${ch.length === 1 ? '' : 's'}</button></form>
+<span class="mut" style="flex:1 1 260px">The Sales team gets the new systems and prices the next time their app opens. Quotations already made keep their price.</span>
+<form method="post" action="/prices/systems/discard"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><button class="pbtn o" style="font:inherit;font-weight:600;color:var(--bad);border-color:#f3c3bf">Discard all these changes</button></form></div>` : ''}`;
+}
+function salesSystemsHistoryPage(d) {
+  const line = (c) => (c.kind === 'change' ? `${esc(c.tab)} · ${esc(c.system)}: ${esc(c.row)} ${esc(String(c.from) === '' ? '(empty)' : c.from)} → <b>${esc(String(c.to) === '' ? '(empty)' : c.to)}</b>` : c.kind === 'import' ? esc(c.row) : `${esc(c.tab || '')} · ${esc(c.kind)}: ${esc(c.system || c.row || '')}`);
+  return `<h1>Sales systems: change history</h1><p class="sub">Every time the systems were published, with who did it and what changed. <a href="/prices/systems">Back to Sales systems</a></p>
+<div class="tw"><table><thead><tr><th>Published</th><th>By</th><th class="n">Changes</th><th>What changed</th></tr></thead><tbody>
+${d.rows.map((r) => `<tr><td style="white-space:nowrap">${esc(dmyhm(r.at))}</td><td>${esc(r.by)}</td><td class="n">${r.n}</td><td style="font-size:13.5px">${r.changes.slice(0, 40).map(line).join('<br>')}${r.changes.length > 40 ? `<br><span class="mut">and ${r.changes.length - 40} more</span>` : ''}</td></tr>`).join('')}
+</tbody></table></div>`;
 }
 
 function pricesHistoryPage(d) {
@@ -1023,4 +1094,4 @@ ${Math.abs(r.roundOff) >= 0.005 ? `<tr><td colspan="5">Round off</td><td class="
 </main></body></html>`;
 }
 
-module.exports = { warrantyListPage, warrantyPackPage, warrantyMakersPage, rupeesInWords, invoiceConfirmPage, callsPage, teamMapPage, CIRCLE_FIXED, circleMovePage, circleHomePage, circlePartnersPage, circleEstimatesPage, circleInvoicesPage, circleInvoicePage, circleSettingsPage, pricesStockPage, pricesPhotosPage, assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, settingsPage, pricesPage, pricesReviewPage, pricesHistoryPage, pricesHsnPage, pricesOfferPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };
+module.exports = { salesSystemsPage, salesSystemsReviewPage, salesSystemsHistoryPage, warrantyListPage, warrantyPackPage, warrantyMakersPage, rupeesInWords, invoiceConfirmPage, callsPage, teamMapPage, CIRCLE_FIXED, circleMovePage, circleHomePage, circlePartnersPage, circleEstimatesPage, circleInvoicesPage, circleInvoicePage, circleSettingsPage, pricesStockPage, pricesPhotosPage, assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, settingsPage, pricesPage, pricesReviewPage, pricesHistoryPage, pricesHsnPage, pricesOfferPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };
