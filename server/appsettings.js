@@ -36,6 +36,7 @@ const DEFAULTS = {
   "loan_round_to": "1000",
   "units_per_kw_per_day": "4",
   "savings_years": "30",
+  "sqft_per_kw": "100",
   "tariff_per_unit": "7",
   "installs_count": "300+",
   "q_terms_1": "Price includes GST, transport, standard structure, wiring, earthing, lightning arrester and installation.",
@@ -71,6 +72,10 @@ const GROUPS = [
   ['Quotation', '', [
     ['quote_validity_days', 'Quotation valid for (days)', 'int', '', 1, 90], ['installs_count', 'Installations done (as printed, e.g. 300+)', 'text'],
     ['name_transfer_fee', 'Name correction / transfer fee (₹)', 'int', '', 0, 100000],
+    ['sqft_per_kw', 'Shadow-free roof area needed per kW (sq ft)', 'int', 'Used by the app to say how big a system fits the roof.', 20, 500],
+  ]],
+  ['GST billing', 'How the quotation price is split for GST (a solar system is billed part goods, part services).', [
+    ['gst_goods_share', 'Share of the price billed as goods (%)', 'num', '', 0, 100], ['gst_goods_rate', 'GST on the goods share (%)', 'num', '', 0, 28], ['gst_service_rate', 'GST on the services share (%)', 'num', '', 0, 28],
   ]],
   ['Subsidy', 'PM Surya Ghar central subsidy and the state subsidy used in quotations.', [
     ['subsidy_per_kw_first_2', 'Central subsidy per kW, first 2 kW (₹)', 'int', '', 0, 200000], ['subsidy_per_kw_3rd', 'Central subsidy for the 3rd kW (₹)', 'int', '', 0, 200000],
@@ -126,6 +131,16 @@ async function priceSheet() {
   return map;
 }
 
+/**
+ * For "Bring every setting here": the fields that still come from the price sheet, with the sheet's value,
+ * so that the sheet's App Settings tab is no longer needed. The retired email is not carried over.
+ */
+function fromSheet(cur) {
+  const values = {};
+  for (const [k] of FIELDS) if (cur[k] && cur[k].from === 'sheet') values[k] = k === 'email' && /^contact@avipsolar\.in$/i.test(cur[k].v) ? DEFAULTS.email : String(cur[k].v).replace(/\s+/g, ' ').trim().slice(0, 600);
+  return values;
+}
+
 /** The value in force for each field, and where it comes from: 'web' | 'sheet' | 'app'. */
 function current(web, sheet) {
   const out = {};
@@ -158,4 +173,4 @@ function changes(post, cur) {
   return { values, errors, typed };
 }
 
-module.exports = { GROUPS, FIELDS, DEFAULTS, priceSheet, current, changes, sheetMap, parseCsv };
+module.exports = { GROUPS, FIELDS, DEFAULTS, fromSheet, priceSheet, current, changes, sheetMap, parseCsv };

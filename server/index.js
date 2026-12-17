@@ -105,6 +105,11 @@ http.createServer(async (req, res) => {
     // the login service: asked by the office scripts on this server, and by the ones still on Google (through the Team Directory script)
     // phones of the apps whose office script is not on this server (Installation, Bihar Solar Circle) say here what they run
     // the published B2B price list, in the shape of the sheet's tabs: for the Bihar Solar Circle app and for the sheet's own copy.
+    if (p === '/api/sales/documents.csv') {
+      if (req.method !== 'GET') return send(res, 405, 'GET only', 'text/plain');
+      const sd = require('./salesdocs');
+      return send(res, 200, sd.csvOf(await sd.list()), 'text/csv; charset=utf-8', { 'Cache-Control': 'public, max-age=60' });
+    }
     // The Sales app's systems (On-grid, Hybrid): public like the sheet's tabs were; only what a founder published. 404 until then, and the app keeps reading the sheet.
     if (p === '/api/sales/systems/ongrid.csv' || p === '/api/sales/systems/hybrid.csv') {
       if (req.method !== 'GET') return send(res, 405, 'GET only', 'text/plain');
@@ -253,7 +258,7 @@ http.createServer(async (req, res) => {
       return;
     }
     // the pages below that save something take a POST (each checks its own form token); everything else is read-only
-    const POSTS = ['/settings', '/prices/save', '/prices/import', '/prices/publish', '/prices/discard', '/prices/category', '/prices/hsn', '/circle/move', '/circle/partner', '/circle/invoice', '/circle/settings', '/prices/stock/min', '/prices/stock/rule', '/prices/systems/save', '/prices/systems/import', '/prices/systems/publish', '/prices/systems/discard', '/prices/photos/set', '/expense/claims/approve', '/expense/claims/paid', '/expense/advances/decide', '/expense/advances/pay', '/sales/leads/new', '/sales/leads/assign', '/sales/leads/delete', '/sales/invoices/new', '/sales/invoices/edit', '/sales/invoices/cancel', '/sales/invoices/warranty/save', '/sales/invoices/warranty/makers', '/expense/claims/review'];
+    const POSTS = ['/settings', '/prices/save', '/prices/import', '/prices/publish', '/prices/discard', '/prices/category', '/prices/hsn', '/circle/move', '/circle/partner', '/circle/invoice', '/circle/settings', '/prices/stock/min', '/prices/stock/rule', '/settings/documents', '/prices/systems/save', '/prices/systems/import', '/prices/systems/publish', '/prices/systems/discard', '/prices/photos/set', '/expense/claims/approve', '/expense/claims/paid', '/expense/advances/decide', '/expense/advances/pay', '/sales/leads/new', '/sales/leads/assign', '/sales/leads/delete', '/sales/invoices/new', '/sales/invoices/edit', '/sales/invoices/cancel', '/sales/invoices/warranty/save', '/sales/invoices/warranty/makers', '/expense/claims/review'];
     if (req.method !== 'GET' && !(req.method === 'POST' && (p.startsWith('/users/') || POSTS.includes(p)))) return send(res, 405, 'This page cannot be saved. Go back and refresh.', 'text/plain');
 
     const limited = user.role === 'Approver'; // managers do not see founders' advances
@@ -476,6 +481,18 @@ http.createServer(async (req, res) => {
     }
 
     // the office settings of the apps, for founders: one page, a form for each app
+    if (p === '/settings/documents') {
+      if (!user.admin) return send(res, 403, 'Only founders can open the settings.', 'text/plain');
+      const sd = require('./salesdocs');
+      const dpage = async (o, code) => send(res, code || 200, v.layout({ tab: '/settings/documents', title: 'Sales documents', user, connected: true, sync: { good: null }, quiet: true, live: true, body: v.salesDocsPage(Object.assign({ user }, o)) }));
+      if (req.method !== 'POST') return dpage({ rows: await sd.list(), saved: clip(q.saved, 200) });
+      let f; try { f = Object.fromEntries(new URLSearchParams(await raw(req, 200000))); } catch (_) { return send(res, 413, 'Too much text. Go back and shorten it.', 'text/plain'); }
+      const n = Math.min(Number(f.n) || 0, 100), rows = [];
+      for (let i = 0; i < n; i++) if (!f['del_' + i]) rows.push({ title: f['title_' + i], category: f['category_' + i], link: f['link_' + i], note: f['note_' + i], active: f['active_' + i] === '1' });
+      if (!sameSite(req) || !f.csrf || f.csrf !== user.csrf) return dpage({ rows, error: 'This page was open from an earlier login. Nothing was changed. Try again.' }, 403);
+      try { const k = await sd.save(rows, user.name); console.log(new Date().toISOString(), 'sales documents saved', k, 'by', user.name); return go(res, '/settings/documents?saved=' + encodeURIComponent(`${k} document${k === 1 ? '' : 's'} saved.`)); }
+      catch (e) { return dpage({ rows, error: String(e.message || e).slice(0, 300) }, 409); }
+    }
     if (p === '/settings') {
       if (!user.admin) return send(res, 403, 'Only founders can open the settings.', 'text/plain');
       const as = require('./appsettings');
@@ -503,6 +520,15 @@ http.createServer(async (req, res) => {
         return go(res, '/settings?saved=' + encodeURIComponent(ch.length ? 'Expense app: ' + ch.join('; ') : 'Nothing was changed.'));
       }
       if (!o.cur) return spage(Object.assign(o, { error: 'The Sales settings cannot be changed right now.' }), 409);
+      if (fp.which === 'bring') { // every setting that still comes from the price sheet is saved here with the sheet's value
+        if (!o.sheetOk) return spage(Object.assign(o, { error: 'The price sheet could not be read just now. Try again in a minute.' }), 409);
+        const values = as.fromSheet(o.cur), ks = Object.keys(values);
+        if (!ks.length) return go(res, '/settings?saved=' + encodeURIComponent('Every Sales setting is already kept here.'));
+        const r = await gas.sales.admin({ type: 'settings', op: 'set', user: await salesUser(), values });
+        if (!r.ok) return spage(Object.assign(o, { error: r.error || 'Could not save.' }), 409);
+        console.log(new Date().toISOString(), 'sales settings brought from the sheet', ks.join(','), 'by', user.name);
+        return go(res, '/settings?saved=' + encodeURIComponent(`${ks.length} settings copied from the price sheet. All Sales settings are now kept here.`));
+      }
       const c = as.changes(fp, o.cur);
       if (c.errors.length) return spage(Object.assign(o, { error: c.errors.join(' '), typed: c.typed }), 409);
       const keys = Object.keys(c.values);
