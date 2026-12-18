@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Sales systems: the On-grid and Hybrid systems and prices the Sales team quotes from. They used to
+ * Sales systems: the On-grid, Hybrid and Aatta Chakki systems and prices the Sales team quotes from. On-grid and Hybrid used to
  * live in the Google Sheet "AVIP Customer Prices (App)" (tabs "Ongrid Project" and "Hybrid Project":
  * one column per system, one row per detail). Founders edit a working copy here; the app only ever
  * gets what was published, in the sheet tab's exact CSV shape, so the app reads it as it read the sheet.
@@ -12,7 +12,14 @@ const SHEET = '1g4CSk_r3YaaBZ9RO4vGIO8n14GrVrKaejB35HNPCjXc';
 const TABS = [
   { key: 'ONGRID', label: 'On-grid', tab: 'Ongrid Project', gid: '0' },
   { key: 'HYBRID', label: 'Hybrid', tab: 'Hybrid Project', gid: '1' },
+  // Solar atta chakki (flour mill run by a solar VFD): never was in the sheet, so it starts here with the usual rows and no systems
+  { key: 'CHAKKI', label: 'Aatta Chakki', feed: 'chakki', title: 'Solar Aatta Chakki Project',
+    rows: ['Panel Brand', 'Panel Warranty', 'Panel Wattage', 'No. of Panels', 'Total Panel Wattage', 'Solar VFD', 'VFD Warranty', 'Motor', 'Aatta Chakki', 'Structure', 'DC Wire', 'AC Wire', 'Earthing Rod', 'Avg. Daily Running', 'Best Price (GST Incl.)', 'Maximum Discount'] },
 ];
+TABS[0].feed = 'ongrid'; TABS[1].feed = 'hybrid';
+const byFeed = (name) => TABS.find((t) => t.feed === String(name || '').toLowerCase());
+/** A list that was never filled: its usual rows, no systems. */
+const starter = (t) => clean({ title: t.title || t.tab || t.label, head: 'Particulars', cols: [], rows: (t.rows || []).map((label) => ({ label, cells: [] })) });
 const tabOf = (k) => TABS.find((t) => t.key === String(k || '').toUpperCase());
 const MAX_COLS = 40, MAX_ROWS = 80;
 const s = (x, n) => String(x == null ? '' : x).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n || 200);
@@ -48,7 +55,8 @@ function clean(t) {
  */
 function calc(t) {
   const find = (re) => t.rows.findIndex((r) => re.test(r.label));
-  const w1 = find(/^dcr panel wattage/i), w2 = find(/^non[\s-]*dcr panel wattage/i);
+  // a list without the DCR split (Aatta Chakki: no subsidy, so no DCR panels) has one "Panel Wattage" row
+  const w1 = find(/^dcr panel wattage/i) >= 0 ? find(/^dcr panel wattage/i) : find(/^panel wattage/i), w2 = find(/^non[\s-]*dcr panel wattage/i);
   const under = (i) => (i >= 0 && t.rows[i + 1] && /^no\.? of panels/i.test(t.rows[i + 1].label) ? i + 1 : -1);
   const n1 = under(w1), n2 = under(w2), tn = find(/^total no\.? of panels/i), tw = find(/^total panel wattage/i);
   t.rows.forEach((r) => { delete r.calc; });
@@ -70,7 +78,8 @@ function csvOf(t) {
 }
 
 // ---- storage: one working copy, and every publish
-const parse = (x) => { try { const o = JSON.parse(x); return o && o.tabs ? o : null; } catch (_) { return null; } };
+/** A copy saved before a list was added (Aatta Chakki came later) gets that list with its usual rows, so both sides of a compare have it. */
+const parse = (x) => { try { const o = JSON.parse(x); if (!o || !o.tabs) return null; for (const t of TABS) if (!o.tabs[t.key]) o.tabs[t.key] = starter(t); return o; } catch (_) { return null; } };
 async function latest() {
   const [[r]] = await pool.query(`SELECT id, at, by_name, data FROM ${T('sales_systems')} WHERE kind = 'pub' ORDER BY id DESC LIMIT 1`);
   const data = r ? parse(r.data) : null;
@@ -170,7 +179,7 @@ async function fetchTab(t) {
 async function importFromSheet(by) {
   if (await latest()) return { ok: false, error: 'The systems are already here. They are not copied twice.' };
   const data = { tabs: {} };
-  for (const t of TABS) data.tabs[t.key] = await fetchTab(t).catch((e) => { if (t.key === 'ONGRID') throw e; return clean({ title: 'Hybrid Project Costing', head: 'Particulars', cols: [], rows: [] }); });
+  for (const t of TABS) data.tabs[t.key] = !t.gid ? starter(t) : await fetchTab(t).catch((e) => { if (t.key === 'ONGRID') throw e; return clean({ title: 'Hybrid Project Costing', head: 'Particulars', cols: [], rows: [] }); });
   await pool.query(`INSERT INTO ${T('sales_systems')} (kind, at, by_name, n_changes, changes, data) VALUES ('pub', CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+05:30'), ?, 0, ?, ?)`,
     [s(by, 120), JSON.stringify([{ kind: 'import', row: 'Copied from the Google Sheet' }]), JSON.stringify(data)]);
   return { ok: true, ongrid: data.tabs.ONGRID.cols.length, hybrid: data.tabs.HYBRID.cols.length };
@@ -225,4 +234,4 @@ async function apply(op, by) {
   return { tab: data.tabs[t.key] };
 }
 
-module.exports = { SHEET, TABS, tabOf, fromCsv, clean, calc, csvOf, isMoney, latest, working, history, diff, pending, publish, discard, importFromSheet, apply };
+module.exports = { SHEET, TABS, tabOf, byFeed, starter, fromCsv, clean, calc, csvOf, isMoney, latest, working, history, diff, pending, publish, discard, importFromSheet, apply };

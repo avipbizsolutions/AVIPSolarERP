@@ -110,12 +110,12 @@ http.createServer(async (req, res) => {
       const sd = require('./salesdocs');
       return send(res, 200, sd.csvOf(await sd.list()), 'text/csv; charset=utf-8', { 'Cache-Control': 'public, max-age=60' });
     }
-    // The Sales app's systems (On-grid, Hybrid): public like the sheet's tabs were; only what a founder published. 404 until then, and the app keeps reading the sheet.
-    if (p === '/api/sales/systems/ongrid.csv' || p === '/api/sales/systems/hybrid.csv') {
+    // The Sales app's systems (On-grid, Hybrid, Aatta Chakki): public like the sheet's tabs were; only what a founder published. 404 until then, and the app keeps reading the sheet.
+    if (/^\/api\/sales\/systems\/[a-z]+\.csv$/.test(p) && require('./systems').byFeed(p.slice(19, -4))) {
       if (req.method !== 'GET') return send(res, 405, 'GET only', 'text/plain');
       const sy = require('./systems'), pub = await sy.latest();
       if (!pub) return send(res, 404, 'Not published yet', 'text/plain');
-      return send(res, 200, sy.csvOf(pub.data.tabs[p.includes('hybrid') ? 'HYBRID' : 'ONGRID']), 'text/csv; charset=utf-8', { 'Cache-Control': 'public, max-age=60' });
+      return send(res, 200, sy.csvOf(pub.data.tabs[sy.byFeed(p.slice(19, -4)).key]), 'text/csv; charset=utf-8', { 'Cache-Control': 'public, max-age=60' });
     }
     // Public like the sheet's tabs were ("anyone with the link"); only what a founder published, never the working copy.
     if (p === '/api/circle/prices.csv' || p === '/api/circle/hsn.csv' || p === '/api/circle/price-date.txt') {
