@@ -48,8 +48,9 @@ function layout(o) {
       : at === 'invoices' ? [['/sales/invoices', 'Tax invoices'], ['/sales/invoices/warranty', 'Warranty packs']].concat(u.admin ? [['/sales/invoices/warranty/makers', 'Manufacturers']] : [])
       : at === 'accounts' ? [['/accounts', 'Overview'], ['/accounts/quotes', 'Quotations'], ['/accounts/invoices', 'Tax invoices'], ['/accounts/payments', 'Payments'], ['/accounts/parties', 'Parties'], ['/accounts/ewaybills', 'E-way bills'], ['/accounts/tally', 'Tally export'], ['/accounts/settings', 'Settings']]
       : at === 'circle' ? [['/circle', 'Overview'], ['/circle/partners', 'Partners'], ['/circle/estimates', 'Estimates'], ['/circle/invoices', 'Tax invoices'], ['/circle/settings', 'App settings']]
+      : at === 'settings' ? [['/settings', 'App settings'], ['/settings/documents', 'Sales documents']]
       : at === 'prices' ? [['/prices', 'B2B Price Offer'], ['/prices/systems', 'Sales systems'], ['/prices/hsn', 'HSN codes'], ['/prices/stock', 'Stock'], ['/prices/photos', 'Product photos'], ['/prices/history', 'Change history'], ['/prices/offer', 'Printable price list']] : [];
-  const subOn = (h) => (h === '/sales' || h === '/expense' || h === '/prices' || h === '/circle' || h === '/sales/invoices' || h === '/accounts' ? tab === h
+  const subOn = (h) => (h === '/sales' || h === '/expense' || h === '/prices' || h === '/settings' || h === '/circle' || h === '/sales/invoices' || h === '/accounts' ? tab === h
     : h === '/sales/invoices/warranty' ? tab.startsWith(h) && !tab.startsWith(h + '/makers') : tab.startsWith(h));
   const s = o.sync || {}, src = o.sales ? 'visit log sheet' : 'Expense sheet';
   let note = '';
@@ -286,6 +287,25 @@ function salesSystemsHistoryPage(d) {
 <div class="tw"><table><thead><tr><th>Published</th><th>By</th><th class="n">Changes</th><th>What changed</th></tr></thead><tbody>
 ${d.rows.map((r) => `<tr><td style="white-space:nowrap">${esc(dmyhm(r.at))}</td><td>${esc(r.by)}</td><td class="n">${r.n}</td><td style="font-size:13.5px">${r.changes.slice(0, 40).map(line).join('<br>')}${r.changes.length > 40 ? `<br><span class="mut">and ${r.changes.length - 40} more</span>` : ''}</td></tr>`).join('')}
 </tbody></table></div>`;
+}
+
+function salesDocsPage(d) {
+  const inp = 'style="width:100%;box-sizing:border-box;font:inherit;padding:7px 9px;border:1px solid #cfc7de;border-radius:8px"';
+  const rows = (d.rows || []).concat([{}, {}, {}]).map((r) => ({ title: r.title || '', category: r.category || '', link: r.link || '', note: r.note || '', active: r.title === undefined ? 1 : (r.active ? 1 : 0), blank: r.title === undefined }));
+  const cats = ['Brochure', 'Rate Card', 'Forms', 'Datasheet', 'General'];
+  return `<h1>Sales documents</h1><p class="sub">Brochures, rate cards and forms the Sales team opens from Documents in the app. Paste a link that anyone can open (for a Google Drive file: Share, "Anyone with the link"). The team sees only the lines marked Show.</p>
+${d.error ? `<div class="note bad">${esc(d.error)}</div>` : ''}${d.saved ? `<div class="note" style="background:#e1f3e8;border-color:#b5dcc4"><b>Saved.</b> ${esc(d.saved)} Phones pick them up when the app next opens.</div>` : ''}
+<form method="post" action="/settings/documents"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><input type="hidden" name="n" value="${rows.length}">
+<datalist id="dcats">${cats.map((c) => `<option value="${c}">`).join('')}</datalist>
+<div class="tw"><table><thead><tr><th style="width:22%">Title</th><th style="width:13%">Category</th><th>Link</th><th style="width:20%">Note for the team</th><th style="width:110px">Show</th><th style="width:70px">Remove</th></tr></thead><tbody>
+${rows.map((r, i) => `<tr${r.blank ? ' style="background:#faf8fd"' : ''}><td><input name="title_${i}" value="${esc(r.title)}" maxlength="120" aria-label="Title ${i + 1}" placeholder="${r.blank ? 'New document' : ''}" ${inp}></td>
+<td><input name="category_${i}" value="${esc(r.category)}" maxlength="60" list="dcats" aria-label="Category ${i + 1}" ${inp}></td>
+<td><input name="link_${i}" value="${esc(r.link)}" maxlength="600" inputmode="url" aria-label="Link ${i + 1}" placeholder="https://" ${inp}></td>
+<td><input name="note_${i}" value="${esc(r.note)}" maxlength="200" aria-label="Note ${i + 1}" ${inp}></td>
+<td><select name="active_${i}" aria-label="Show ${i + 1}" ${inp}><option value="1"${r.active ? ' selected' : ''}>Show</option><option value="0"${r.active ? '' : ' selected'}>Hide</option></select></td>
+<td style="text-align:center">${r.blank ? '' : `<input type="checkbox" name="del_${i}" value="1" aria-label="Remove ${esc(r.title)}">`}</td></tr>`).join('')}
+</tbody></table></div>
+<p style="margin-top:14px"><button class="pbtn" style="font:inherit;font-weight:600">Save documents</button> <span class="mut" style="font-size:13px">The three empty lines at the end are for new documents; save to get more.</span></p></form>`;
 }
 
 function pricesHistoryPage(d) {
@@ -581,7 +601,7 @@ function settingsPage(d) {
     return `<div style="margin:0 0 14px"><label for="${id}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-weight:600;margin-bottom:4px">${esc(label)}<span style="font-weight:500;font-size:12px;padding:1px 8px;border-radius:99px;background:${s[1]};color:${s[2]}">${s[0]}</span></label>${box}${hint ? `<div class="mut" style="font-size:13px;margin-top:3px">${esc(hint)}</div>` : ''}</div>`;
   };
   const sales = !d.salesOn ? '<div class="note">The Sales settings cannot be changed here right now.</div>' : !d.cur ? `<div class="note bad">${esc(d.salesError || 'Could not read the settings.')}</div>`
-    : `${d.sheetOk ? '' : '<div class="note bad"><b>The price sheet could not be read just now.</b> A setting that was changed only in the price sheet may show its standard value below. Change only the fields you mean to change; the others are left as they are.</div>'}
+    : `${(() => { const n = Object.values(d.cur).filter((c) => c.from === 'sheet').length; return n ? `<div class="box" style="margin:0 0 12px;display:flex;flex-wrap:wrap;gap:12px;align-items:center"><div style="flex:1 1 320px"><b>${n} setting${n === 1 ? ' still comes' : 's still come'} from the Google price sheet</b> (marked "From the price sheet" below).<div class="mut" style="font-size:13.5px">Copy them here once, and the sheet's App Settings tab is no longer needed. Nothing changes for the team: the same values are saved here.</div></div><form method="post" action="/settings">${csrf}<input type="hidden" name="which" value="bring"><button class="pbtn" style="font:inherit;font-weight:600">Bring every setting here</button></form></div>` : (d.sheetOk ? '<div class="note" style="background:#e1f3e8;border-color:#b5dcc4">All Sales settings are kept here. The Google price sheet is not used for them.</div>' : ''); })()}${d.sheetOk ? '' : '<div class="note bad"><b>The price sheet could not be read just now.</b> A setting that was changed only in the price sheet may show its standard value below. Change only the fields you mean to change; the others are left as they are.</div>'}
 <form method="post" action="/settings">${csrf}<input type="hidden" name="which" value="sales">
 ${d.groups.map(([title, sub, fields]) => `<details class="box" style="margin:0 0 12px"${title === 'Team' ? ' open' : ''}><summary style="cursor:pointer;font-weight:700;font-size:17px">${esc(title)}${sub ? ` <span class="mut" style="font-weight:400;font-size:14px">· ${esc(sub)}</span>` : ''}</summary><div style="padding-top:14px">${fields.map(field).join('')}</div></details>`).join('')}
 <p><button class="pbtn" style="font:inherit;font-weight:600">Save Sales app settings</button> <span class="mut" style="font-size:13px">Only the fields you changed are saved. Phones pick them up within a few minutes of opening the app.</span></p></form>`;
@@ -1094,4 +1114,4 @@ ${Math.abs(r.roundOff) >= 0.005 ? `<tr><td colspan="5">Round off</td><td class="
 </main></body></html>`;
 }
 
-module.exports = { salesSystemsPage, salesSystemsReviewPage, salesSystemsHistoryPage, warrantyListPage, warrantyPackPage, warrantyMakersPage, rupeesInWords, invoiceConfirmPage, callsPage, teamMapPage, CIRCLE_FIXED, circleMovePage, circleHomePage, circlePartnersPage, circleEstimatesPage, circleInvoicesPage, circleInvoicePage, circleSettingsPage, pricesStockPage, pricesPhotosPage, assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, settingsPage, pricesPage, pricesReviewPage, pricesHistoryPage, pricesHsnPage, pricesOfferPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };
+module.exports = { salesDocsPage, salesSystemsPage, salesSystemsReviewPage, salesSystemsHistoryPage, warrantyListPage, warrantyPackPage, warrantyMakersPage, rupeesInWords, invoiceConfirmPage, callsPage, teamMapPage, CIRCLE_FIXED, circleMovePage, circleHomePage, circlePartnersPage, circleEstimatesPage, circleInvoicesPage, circleInvoicePage, circleSettingsPage, pricesStockPage, pricesPhotosPage, assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, settingsPage, pricesPage, pricesReviewPage, pricesHistoryPage, pricesHsnPage, pricesOfferPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };

@@ -407,6 +407,18 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
     const hist = await sy.history(5); assert.ok(hist.length === 2 && hist[0].n === 6 && v.salesSystemsHistoryPage({ rows: hist }).includes('Copied from the Google Sheet'));
     assert.ok(v.salesSystemsPage({ user, pub: await sy.latest(), counts: [{ key: 'ONGRID', label: 'On-grid', n: 3 }, { key: 'HYBRID', label: 'Hybrid', n: 2 }] }).includes('/prices/systems/app.js'));
   }
+  { // Sales documents and "Bring every setting here": the sheet's tabs are no longer needed
+    const sd = require('./salesdocs'), as = require('./appsettings');
+    assert.strictEqual(sd.csvOf(await sd.list()), '"Title","Category","Link","Note","Active"\n');
+    await assert.rejects(sd.save([{ title: 'X', link: 'paste link here' }], 'Self Test'));
+    assert.strictEqual(await sd.save([{ title: 'Company Profile', category: 'Brochure', link: 'https://drive.google.com/file/d/abc/view', note: 'Show customers', active: true }, { title: '', link: '' }, { title: 'Old card', link: 'https://x.in/a.pdf', active: false }], 'Self Test'), 2);
+    const l = await sd.list(); assert.ok(l.length === 2 && l[1].category === 'General' && l[1].active === 0 && sd.csvOf(l).includes('"Company Profile","Brochure","https://drive.google.com/file/d/abc/view","Show customers","Yes"'));
+    assert.ok(v.salesDocsPage({ user: { csrf: 'x' }, rows: l }).includes('name="title_4"'));
+    const sheet = { email: 'contact@avipsolar.in', gst_goods_share: '70', sqft_per_kw: '100', q_terms_1: 'Price includes GST', phone: '+91 1' }, cur = as.current({ phone: '+91 92881 76289' }, sheet);
+    const vals = as.fromSheet(cur); assert.deepStrictEqual(vals, { email: 'support@avipsolar.in', gst_goods_share: '70', sqft_per_kw: '100', q_terms_1: 'Price includes GST' });
+    const pg = (c) => v.settingsPage({ user: { csrf: 'x' }, groups: as.GROUPS, salesOn: true, expenseOn: false, cur: c, sheetOk: true });
+    assert.ok(pg(cur).includes('4 settings still come') && pg(cur).includes('value="bring"') && !pg(as.current(Object.assign({ phone: 'x' }, vals), sheet)).includes('value="bring"'));
+  }
   { // Bihar Solar Circle: stock and product photos, asked for by the app's Google script with its key; the sheet's tabs are copied once
     const ci = require('./circle');
     const g = (cols, rows) => '/*O_o*/\ngoogle.visualization.Query.setResponse(' + JSON.stringify({ table: { cols: cols.map((l) => ({ label: l })), rows: rows.map((r) => ({ c: r.map((x) => (x === null ? null : { v: x })) })) } }) + ');';

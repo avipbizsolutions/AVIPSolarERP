@@ -37,6 +37,7 @@ const TABLES = {
   price_cats: `name VARCHAR(120) PRIMARY KEY, pos INT NOT NULL DEFAULT 0, icon VARCHAR(30), gst VARCHAR(8), rate_basis VARCHAR(20), unit VARCHAR(40)`,
   price_hsn: `id INT AUTO_INCREMENT PRIMARY KEY, pos INT NOT NULL DEFAULT 0, category VARCHAR(120) NOT NULL, word VARCHAR(80), code VARCHAR(20) NOT NULL, note VARCHAR(200)`,
   sales_systems: `id INT AUTO_INCREMENT PRIMARY KEY, kind VARCHAR(8) NOT NULL, at DATETIME NOT NULL, by_name VARCHAR(120), n_changes INT NOT NULL DEFAULT 0, changes MEDIUMTEXT, data MEDIUMTEXT NOT NULL, KEY (kind, id)`,
+  sales_docs: `id INT AUTO_INCREMENT PRIMARY KEY, pos INT NOT NULL DEFAULT 0, title VARCHAR(120) NOT NULL, category VARCHAR(60), link VARCHAR(600) NOT NULL, note VARCHAR(200), active TINYINT NOT NULL DEFAULT 1, updated_by VARCHAR(120), updated_at DATETIME`,
   price_publish: `id INT AUTO_INCREMENT PRIMARY KEY, at DATETIME NOT NULL, by_name VARCHAR(120), n_changes INT NOT NULL DEFAULT 0, changes MEDIUMTEXT, data MEDIUMTEXT NOT NULL, KEY (at)`,
   // Bihar Solar Circle: godown stock (every count, and the latest quantity per product) and product photos. Times are epoch milliseconds.
   stock_counts: `id INT AUTO_INCREMENT PRIMARY KEY, count_id VARCHAR(40) NOT NULL, at_ms BIGINT NOT NULL DEFAULT 0, by_name VARCHAR(120), godown VARCHAR(80), pid VARCHAR(190) NOT NULL, category VARCHAR(120),
