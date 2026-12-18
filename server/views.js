@@ -248,13 +248,13 @@ kbd{font-family:ui-monospace,monospace;font-size:12px;background:#fff;border:1px
 </style>`;
 function salesSystemsPage(d) {
   const msgs = `${d.error ? `<div class="note bad">${esc(d.error)}</div>` : ''}${d.note ? `<div class="note" style="background:#e1f3e8;border-color:#b5dcc4">${esc(d.note)}</div>` : ''}`;
-  if (!d.pub) return `<h1>Sales systems</h1><p class="sub">The On-grid and Hybrid systems and prices the Sales team quotes from.</p>${msgs}
+  if (!d.pub) return `<h1>Sales systems</h1><p class="sub">The On-grid, Hybrid and Aatta Chakki systems and prices the Sales team quotes from.</p>${msgs}
 <div class="box" style="max-width:720px"><h2 style="margin-top:0">Bring the systems here</h2>
 <p>The systems are still kept in the Google Sheet "AVIP Customer Prices (App)". Press the button to copy every system, detail and price from its "Ongrid Project" and "Hybrid Project" tabs into this page.</p>
 <p class="mut">Nothing changes in the sheet. The Sales team gets these same systems from this page once their app is updated; until then the app keeps reading the sheet.</p>
 <form method="post" action="/prices/systems/import"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><button class="pbtn" style="font:inherit;font-weight:600">Copy the systems from the Google Sheet</button></form></div>`;
   return `${SYS_CSS}<h1 style="margin:0">Sales systems</h1>
-<p class="sub" style="margin-top:6px">The On-grid and Hybrid systems and prices the Sales team quotes from. ${d.counts.map((c) => `${c.n} ${esc(c.label.toLowerCase())}`).join(' and ')} systems · last published ${esc(dmyhm(d.pub.at))} by ${esc(d.pub.by || '—')}. <a href="/prices/systems/history">Change history</a></p>
+<p class="sub" style="margin-top:6px">The On-grid, Hybrid and Aatta Chakki systems and prices the Sales team quotes from. ${d.counts.map((c) => `${c.n} ${esc(c.label.toLowerCase())}`).join(', ')} systems · last published ${esc(dmyhm(d.pub.at))} by ${esc(d.pub.by || '—')}. <a href="/prices/systems/history">Change history</a></p>
 ${msgs}
 <div id="stabs">${d.counts.map((c, i) => `<button type="button" data-tab="${esc(c.key)}" aria-pressed="${i === 0}">${esc(c.label)} (${c.n})</button>`).join('')}
 <span id="pstatus" role="status" class="mut" style="font-size:13.5px;flex:1"></span>

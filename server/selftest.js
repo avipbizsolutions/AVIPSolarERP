@@ -404,7 +404,20 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
     const feed = sy.csvOf((await sy.latest()).data.tabs.ONGRID); assert.ok(feed.includes('"190000"') && !feed.includes('5 kw Smart'), 'a hidden system is not in the feed');
     assert.ok(!sy.csvOf((await sy.latest()).data.tabs.HYBRID).includes('2 kw Saathi'));
     await sy.apply({ tab: 'ONGRID', op: 'delcol', c: 0 }, 'Self Test'); assert.strictEqual((await sy.pending())[0].kind, 'removed system'); await sy.discard(); assert.strictEqual((await sy.working()).tabs.ONGRID.cols.length, 3);
-    const hist = await sy.history(5); assert.ok(hist.length === 2 && hist[0].n === 6 && v.salesSystemsHistoryPage({ rows: hist }).includes('Copied from the Google Sheet'));
+    { // Aatta Chakki: the third list. A copy published before it existed gets it empty; it has no DCR split and its own feed
+      assert.ok(sy.byFeed('chakki').key === 'CHAKKI' && sy.byFeed('hybrid').key === 'HYBRID' && !sy.byFeed('x'));
+      await db.pool.query(`UPDATE ${db.T('sales_systems')} SET data = JSON_REMOVE(data, '$.tabs.CHAKKI')`);
+      const old = await sy.latest(); assert.ok(old.data.tabs.CHAKKI.cols.length === 0 && old.data.tabs.CHAKKI.rows.length === 16 && (await sy.pending()).length === 0, 'an older copy gets the empty list, with nothing to publish');
+      assert.ok(!sy.csvOf(old.data.tabs.CHAKKI).includes('kw'));
+      let c = await sy.apply({ tab: 'CHAKKI', op: 'addcol' }, 'Self Test'); await sy.apply({ tab: 'CHAKKI', op: 'colname', c: 0, value: '10 kw Chakki 7.5 HP' }, 'Self Test');
+      await sy.apply({ tab: 'CHAKKI', op: 'cell', r: 2, c: 0, value: '670' }, 'Self Test'); c = await sy.apply({ tab: 'CHAKKI', op: 'cell', r: 3, c: 0, value: '15' }, 'Self Test');
+      assert.ok(c.tab.rows[4].calc === 1 && c.tab.rows[4].cells[0] === '10,050', 'panel wattage total without the DCR split');
+      await sy.apply({ tab: 'CHAKKI', op: 'cell', r: 14, c: 0, value: '6,50,000' }, 'Self Test'); await sy.apply({ tab: 'CHAKKI', op: 'hide', c: 0, on: 0 }, 'Self Test');
+      const pc = await sy.pending(); assert.ok(pc.length === 1 && pc[0].tab === 'Aatta Chakki' && pc[0].kind === 'new system' && pc[0].to === '650000', JSON.stringify(pc));
+      assert.ok((await sy.publish('Self Test')).ok); const cf = sy.csvOf((await sy.latest()).data.tabs.CHAKKI);
+      assert.ok(cf.includes('"Particulars","10 kw Chakki 7.5 HP"') && cf.includes('"Best Price (GST Incl.)","650000"') && cf.includes('"Total Panel Wattage","10,050"'), cf);
+    }
+    const hist = await sy.history(5); assert.ok(hist.length === 3 && hist[1].n === 6 && v.salesSystemsHistoryPage({ rows: hist }).includes('Copied from the Google Sheet'));
     assert.ok(v.salesSystemsPage({ user, pub: await sy.latest(), counts: [{ key: 'ONGRID', label: 'On-grid', n: 3 }, { key: 'HYBRID', label: 'Hybrid', n: 2 }] }).includes('/prices/systems/app.js'));
   }
   { // Sales documents and "Bring every setting here": the sheet's tabs are no longer needed
