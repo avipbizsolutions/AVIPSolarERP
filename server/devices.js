@@ -19,10 +19,12 @@ async function report(app, body, g) {
   if (m.length !== 10) return { ok: true };
   const perms = {};
   for (const k of PERMS) if (d.perms && typeof d.perms[k] === 'boolean') perms[k] = d.perms[k];
-  await pool.query(`INSERT INTO ${T('app_devices')} (app, mobile, install_id, name, app_version, model, android, perms, first_seen, seen_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())
-    ON DUPLICATE KEY UPDATE name = VALUES(name), app_version = VALUES(app_version), model = VALUES(model), android = VALUES(android), perms = VALUES(perms), seen_at = VALUES(seen_at)`,
-  [app, m, s(d.installId, 80) || 'phone', s(who.user.name, 120), s(d.appVersion, 30), s(d.model, 120), s(d.android, 30), JSON.stringify(perms)]);
+  // the sections of the one AVIP Solar app say so ("shell": "solar"); the old separate apps say nothing
+  const shell = d.shell === 'solar' ? 'solar' : '';
+  await pool.query(`INSERT INTO ${T('app_devices')} (app, mobile, install_id, name, app_version, model, android, perms, shell, first_seen, seen_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())
+    ON DUPLICATE KEY UPDATE name = VALUES(name), app_version = VALUES(app_version), model = VALUES(model), android = VALUES(android), perms = VALUES(perms), shell = VALUES(shell), seen_at = VALUES(seen_at)`,
+  [app, m, s(d.installId, 80) || 'phone', s(who.user.name, 120), s(d.appVersion, 30), s(d.model, 120), s(d.android, 30), JSON.stringify(perms), shell]);
   // where Firebase reaches this phone; one phone, one person: the same phone under an earlier login is forgotten
   const push = typeof d.push === 'string' && /^[A-Za-z0-9_:\-]{50,500}$/.test(d.push) ? d.push : '';
   if (push) {
@@ -56,6 +58,8 @@ function newer(a, b) {
 }
 
 const APPS = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'Installation'], ['circle', 'Bihar Solar Circle']];
+/** The same four as sections of the one AVIP Solar app: what the founders see on the Users page. */
+const SECTIONS = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'Installation'], ['circle', 'B2B']];
 let rosterCache = { at: 0, v: null };
 async function rosters(gas) {
   if (rosterCache.v && Date.now() - rosterCache.at < 5 * 60000) return rosterCache.v;
@@ -75,7 +79,7 @@ async function rosters(gas) {
 async function table(gas, dir) {
   // with the full Team Directory (dir): everyone, also disabled people and people without any app; otherwise the active people of each app
   const { out, errors } = dir ? { out: Object.fromEntries(APPS.map(([a]) => [a, []])), errors: [] } : await rosters(gas);
-  const [rows] = await pool.query(`SELECT app, mobile, install_id, name, app_version, model, android, perms, DATE_FORMAT(CONVERT_TZ(seen_at, '+00:00', '+05:30'), '%Y-%m-%d %H:%i') seen FROM ${T('app_devices')} ORDER BY seen_at DESC`);
+  const [rows] = await pool.query(`SELECT app, mobile, install_id, name, app_version, model, android, perms, shell, DATE_FORMAT(CONVERT_TZ(seen_at, '+00:00', '+05:30'), '%Y-%m-%d %H:%i') seen FROM ${T('app_devices')} ORDER BY seen_at DESC`);
   const people = new Map();
   const person = (m, name) => { if (!people.has(m)) people.set(m, { mobile: m, name: name || '', apps: {} }); const p = people.get(m); if (!p.name && name) p.name = name; return p; };
   for (const [app] of APPS) for (const u of out[app] || []) { const m = mob(u.mobile); if (m.length === 10) person(m, u.name).apps[app] = { role: u.role || '—', team: u.team || '', phones: [] }; }
@@ -89,31 +93,54 @@ async function table(gas, dir) {
     const p = person(r.mobile, r.name);
     if (!p.apps[r.app]) p.apps[r.app] = { role: '', gone: out[r.app] !== null, phones: [] }; // reported once, no longer in the Team Directory for this app
     let perms = r.perms; if (typeof perms === 'string') { try { perms = JSON.parse(perms); } catch (_) { perms = {}; } }
-    p.apps[r.app].phones.push({ version: r.app_version, model: r.model, android: r.android, perms: perms || {}, seen: r.seen });
+    p.apps[r.app].phones.push({ version: r.app_version, model: r.model, android: r.android, perms: perms || {}, seen: r.seen, one: r.shell === 'solar' });
     if (!latest[r.app] || newer(r.app_version, latest[r.app])) latest[r.app] = r.app_version;
   }
   const list = [...people.values()].sort((a, b) => a.name.localeCompare(b.name));
-  return { people: list, latest, errors, apps: APPS, reporting: ['sales', 'expense', 'installation', 'circle'], editable: !!dir };
+  // the one app's version to compare with: the build last published here, or the newest any phone has reported from it
+  let oneLatest = '';
+  try { const o = require('./apps').latest(); oneLatest = (o && o.versionName) || ''; } catch (_) { /* no build here */ }
+  if (!oneLatest) for (const r of rows) if (r.shell === 'solar' && (!oneLatest || newer(r.app_version, oneLatest))) oneLatest = r.app_version;
+  return { people: list, latest, oneLatest, errors, apps: APPS, sections: SECTIONS, reporting: ['sales', 'expense', 'installation', 'circle'], editable: !!dir };
 }
 
 
-/** What each person's phones say, in one word: old (an app version behind the newest seen), off (a permission switched off), none (never reported). */
+/**
+ * What a person's phone says, now that the team works in one app with sections:
+ *   app: 'latest' | 'pending' (has not taken the published version yet) | 'notone' (only the old separate apps have reported)
+ *        | 'none' (has access, nothing has reported) | '' (no access to any section)
+ *   perms: the permissions the person's own sections need, each from the newest report that names it; offs: those switched off.
+ * Each section reports only the permissions it needs, so an installer is not judged on the microphone.
+ */
 function status(p, t) {
-  let old = false, off = false, any = false, seen = '';
-  for (const [app] of t.apps) {
-    const x = p.apps[app], ph = x && x.phones[0];
-    if (!ph) continue;
-    any = true;
-    if (t.latest[app] && ph.version && ph.version !== t.latest[app]) old = true;
-    if (Object.keys(ph.perms || {}).some((k) => ph.perms[k] === false)) off = true;
-    if (String(ph.seen) > seen) seen = String(ph.seen);
+  const rows = [], last = {};
+  let legacy = null;
+  for (const [app, label] of t.apps) {
+    const x = p.apps[app]; if (!x) continue;
+    for (const ph of x.phones) {
+      if (ph.one) { rows.push({ app, has: !x.gone && !!x.role, ph }); if (!last[app] || String(ph.seen) > last[app]) last[app] = String(ph.seen); }
+      else if (!legacy || String(ph.seen) > String(legacy.seen)) legacy = { app, label, version: ph.version, seen: ph.seen };
+    }
   }
-  const expects = t.reporting.some((a) => p.apps[a]);
-  return { old, off, none: !any && expects, attention: old || off, seen, apps: t.apps.filter(([a]) => p.apps[a]).length };
+  rows.sort((a, b) => String(b.ph.seen).localeCompare(String(a.ph.seen)));
+  const sections = (t.sections || t.apps).filter(([a]) => p.apps[a] && !p.apps[a].gone && p.apps[a].role);
+  const phone = rows.length ? rows[0].ph : null, perms = {};
+  for (const r of rows) if (r.has) for (const k of PERMS) if (typeof (r.ph.perms || {})[k] === 'boolean' && !(k in perms)) perms[k] = r.ph.perms[k];
+  const offs = PERMS.filter((k) => perms[k] === false);
+  const active = p.active !== false;
+  const app = !sections.length ? '' : phone ? (t.oneLatest && phone.version && newer(t.oneLatest, phone.version) ? 'pending' : 'latest') : legacy ? 'notone' : 'none';
+  const seen = phone ? String(phone.seen) : legacy ? String(legacy.seen) : '';
+  const old = app === 'pending', off = offs.length > 0;
+  return { app, phone, perms, offs, legacy, last, sections, seen, old, off, none: app === 'none', attention: active && (old || off), apps: sections.length, active };
 }
 function summary(t) {
-  const s = { people: t.people.length, disabled: 0, attention: 0, old: 0, off: 0, noAccess: 0 };
-  for (const p of t.people) { const x = status(p, t); if (p.active === false) s.disabled++; if (x.attention) s.attention++; if (x.old) s.old++; if (x.off) s.off++; if (!x.apps) s.noAccess++; }
+  const s = { people: t.people.length, disabled: 0, attention: 0, old: 0, off: 0, noAccess: 0, latest: 0, notOpened: 0, expected: 0 };
+  for (const p of t.people) {
+    const x = status(p, t);
+    if (p.active === false) { s.disabled++; continue; }
+    if (!x.apps) { s.noAccess++; continue; }
+    s.expected++; if (x.attention) s.attention++; if (x.old) s.old++; if (x.off) s.off++; if (x.app === 'latest') s.latest++; if (x.app === 'notone' || x.app === 'none') s.notOpened++;
+  }
   return s;
 }
 
@@ -131,4 +158,4 @@ async function access(gas, user, kind, body) {
   return r;
 }
 
-module.exports = { reportDirect, isReport, report, table, newer, PERMS, access, APPS, status, summary };
+module.exports = { reportDirect, isReport, report, table, newer, PERMS, access, APPS, SECTIONS, status, summary };

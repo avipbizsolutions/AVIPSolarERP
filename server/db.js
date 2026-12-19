@@ -98,6 +98,7 @@ const ADDED = [
   ['sales_visits', 'franchise', 'TINYINT NOT NULL DEFAULT 0'], // the executive is a franchisee (reports to the founders)
   ['sales_leads', 'franchise', 'TINYINT NOT NULL DEFAULT 0'],
   ['app_devices', 'push_token', 'VARCHAR(500) NULL'], // where Firebase reaches this phone (push notifications)
+  ['app_devices', 'shell', "VARCHAR(20) NOT NULL DEFAULT ''"], // 'solar' when the report came from a section of the one AVIP Solar app
 ];
 async function migrate() {
   for (const [name, cols] of Object.entries(TABLES)) {

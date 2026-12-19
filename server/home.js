@@ -51,7 +51,7 @@ async function data(user, gas, inv) {
     let dir = null;
     try { dir = await devices.access(gas, user, 'directory'); } catch (_) {}
     const t = await devices.table(gas, dir), st = devices.summary(t);
-    if (st.attention) out.needs.push({ n: st.attention, what: `${st.attention === 1 ? 'Person has' : 'People have'} a phone to check`, sub: [st.old ? `${st.old} on an old app version` : '', st.off ? `${st.off} with a permission switched off` : ''].filter(Boolean).join(' · '), act: 'See phones', href: '/users?f=attention' });
+    if (st.attention) out.needs.push({ n: st.attention, what: `${st.attention === 1 ? 'Person has' : 'People have'} a phone to check`, sub: [st.old ? `${st.old} waiting for the app update` : '', st.off ? `${st.off} with a permission switched off` : ''].filter(Boolean).join(' · '), act: 'See phones', href: '/users?f=attention' });
     out.boxes.push({ title: 'Team and apps', period: 'Now', stats: [[String(st.people), 'People'], [String(st.disabled), 'Disabled'], [String(st.attention), 'Phones to check']],
       links: [['/users', 'Users']].concat(gas.auth.isMaster() ? [['/users/new', 'Add a person']] : []) });
   }

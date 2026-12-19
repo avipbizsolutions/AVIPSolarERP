@@ -543,7 +543,10 @@ http.createServer(async (req, res) => {
     if (p === '/users' || p.startsWith('/users/')) {
       if (!user.admin) return send(res, 403, 'This page is for the founders.', 'text/plain');
       const moved = gas.auth.isMaster();
-      const upage = (body, code) => send(res, code || 200, v.layout({ tab: '/users', title: 'Users', user, connected: true, sync: { good: null }, quiet: true, body }));
+      // the Change and Add pages load one small script of ours (the app preview), so they allow scripts from this server only
+      const upage = (body, code) => send(res, code || 200, v.layout({ tab: '/users', title: 'Users', user, connected: true, sync: { good: null }, quiet: true, body }), undefined,
+        body.includes('/users/app.js') ? { 'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" } : undefined);
+      if (p === '/users/app.js') return send(res, 200, require('fs').readFileSync(require('path').join(__dirname, 'static', 'users.js')), 'text/javascript; charset=utf-8');
       const back = (id, msg) => go(res, '/users' + (id ? '/edit?id=' + encodeURIComponent(id) + '&' : '?') + 'saved=' + encodeURIComponent(String(msg).slice(0, 300)));
       const access = (kind, body) => devices.access(gas, user, kind, body);
       const teamIn = (f) => clip(f.team_new, 40).trim() || clip(f.team, 40).trim();
@@ -607,7 +610,7 @@ http.createServer(async (req, res) => {
       t.dirError = dirError; t.saved = clip(q.saved, 300); t.moved = moved;
       t.t = clip(q.t, 40).trim(); t.csrf = user.csrf; t.s = clip(q.s, 20); t.o = q.o === 'desc' ? 'desc' : '';
       t.teams = dir ? teamsOf(dir) : [...new Set(t.people.map((x) => String(x.team || '').trim()).filter(Boolean))].sort();
-      t.q = clip(q.q, 80); t.f = ['attention', 'noaccess', 'disabled'].includes(q.f) ? q.f : ''; t.status = (person) => devices.status(person, t);
+      t.q = clip(q.q, 80); t.f = ['attention', 'noaccess', 'disabled', 'latest', 'pending', 'permoff', 'notopened'].includes(q.f) ? q.f : ''; t.sec = clip(q.sec, 20); t.status = (person) => devices.status(person, t);
       return upage(v.usersPage(t));
     }
     const per = ex.period(q);
