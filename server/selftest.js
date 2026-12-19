@@ -298,6 +298,7 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
     const [[pr]] = await db.pool.query(`SELECT cells FROM ${db.T('auth_rows')} WHERE sheet = 'Users' AND row_no = 2`);
     const cellsA = typeof pr.cells === 'string' ? JSON.parse(pr.cells) : pr.cells; assert.ok(String(cellsA[9]).startsWith('#') && cellsA[11] === false, 'own PIN kept as a code');
     assert.ok(v.userEditPage({ person: ad.result.people[1], choices: ad.result.choices, user: { id: 'AVIP001', csrf: 'c' }, apps: dvApps, moved: true }).includes('Temporary PIN') && v.userAddPage({ choices: ad.result.choices, user: { csrf: 'c' }, apps: dvApps, f: {} }).includes('/users/add'));
+    assert.ok(v.userEditPage({ person: ad.result.people[1], choices: ad.result.choices, user: { id: 'AVIP001', csrf: 'c' }, apps: dvApps, moved: true }).includes('data-prev="sales"') && v.userAddPage({ choices: ad.result.choices, user: { csrf: 'c' }, apps: dvApps, f: {} }).includes('/users/app.js'));
   }
   { // phones report themselves; the founders' Users page lists them beside each person's roles
     const dv = require('./devices');
@@ -314,8 +315,23 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
     assert.ok(me && me.apps.sales.phones[0].version === '1.0.169' && me.apps.sales.phones[0].perms.camera === false && me.apps.sales.phones[0].perms.junk === undefined && me.apps.installation.phones.length === 0);
     assert.ok(dv.newer('1.0.168', '1.0.99') && !dv.newer('1.0.9', '1.0.10'));
     tb.status = (person) => dv.status(person, tb); assert.strictEqual(dv.summary(tb).people, tb.people.length);
-    const page = v.usersPage(tb);
-    assert.ok(page.includes('Redmi &lt;b&gt;') && page.includes('No Phone') && page.includes('Has not opened the updated app yet'));
+    let page = v.usersPage(tb);
+    assert.ok(page.includes('No Phone') && page.includes('Not on the one app yet') && page.includes('last used the old Sales app') && page.includes('Not opened yet'), 'only the old apps have reported');
+    { // the one AVIP Solar app: its sections say "shell": "solar"; one status per person, permissions judged per section
+      assert.ok((await dv.report('expense', msg({ shell: 'solar', appVersion: '1.0.121', installId: 'e1', perms: { location: true, camera: true, notifications: true } }), g)).ok);
+      await db.pool.query(`UPDATE ${db.T('app_devices')} SET seen_at = seen_at - INTERVAL 1 DAY WHERE install_id = 'e1'`);
+      assert.ok((await dv.report('sales', msg({ shell: 'solar', appVersion: '1.0.129', installId: 's1', model: 'Redmi <b>', perms: { location: true, locationAlways: false, camera: true, mic: true } }), g)).ok);
+      const t2 = await dv.table({ sales: g, expense: g }); t2.oneLatest = '1.0.131'; t2.status = (person) => dv.status(person, t2);
+      const m2 = t2.people.find((p) => p.mobile === '9800000098'); let st = dv.status(m2, t2);
+      assert.ok(st.app === 'pending' && st.phone.version === '1.0.129' && st.offs.join() === 'locationAlways' && st.perms.notifications === true && st.attention && st.sections.length === 4 && st.last.expense < st.last.sales, JSON.stringify(st));
+      t2.oneLatest = '1.0.129'; st = dv.status(m2, t2); assert.strictEqual(st.app, 'latest');
+      delete m2.apps.sales; st = dv.status(m2, t2); assert.ok(!st.off && st.perms.mic === undefined, 'a section the person no longer has does not count');
+      const t3 = await dv.table({ sales: g, expense: g }); t3.oneLatest = '1.0.129'; t3.status = (person) => dv.status(person, t3);
+      const sm = dv.summary(t3); assert.ok(sm.latest === 1 && sm.off === 1 && sm.attention === 1 && sm.notOpened === 1 && sm.expected === 2, JSON.stringify(sm));
+      page = v.usersPage(Object.assign(t3, { f: '', sec: '' }));
+      assert.ok(page.includes('Redmi &lt;b&gt;') && page.includes('1 permission off') && page.includes('Allow all the time') && page.includes('latest version 1.0.129') && page.includes('1 <span style="font-size:14px">of 2</span>'));
+      assert.ok(!v.usersPage(Object.assign(t3, { f: 'permoff' })).includes('No Phone') && !v.usersPage(Object.assign(t3, { f: '', sec: 'installation' })).includes('No Phone'));
+    }
   }
   { // the home page: every query runs, for a manager and for a founder
     const hm = require('./home'), noInv = async () => ({ ok: true, list: { invoices: [{ number: 'X', date: Date.now(), total: 1000, cancelled: false }] } });

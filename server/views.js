@@ -10,8 +10,8 @@ const CSS = `:root{--p:#4a2a85;--pl:#efe9f9;--ink:#1f1a2b;--mut:#6b6478;--line:#
 .pbtn{display:inline-flex;align-items:center;min-height:42px;padding:0 18px;border-radius:10px;font-weight:600;text-decoration:none;background:var(--p);color:#fff;border:1px solid var(--p)}.pbtn.o{background:#fff;color:var(--p)}
 .box{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px}.chip{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:600;white-space:nowrap;margin:1px 4px 1px 0}
 .need{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}.need>b{width:44px;font-size:22px;color:var(--p)}.need>div{flex:1;min-width:220px}
-.urow{border-top:1px solid var(--line)}.urow>summary{display:grid;grid-template-columns:minmax(200px,2.2fr) minmax(110px,1fr) repeat(3,minmax(105px,1fr)) minmax(150px,1.3fr) minmax(110px,.9fr) 70px;gap:10px;align-items:center;padding:12px 16px;cursor:pointer;list-style:none}.urow>summary::-webkit-details-marker{display:none}.urow[open]>summary{background:var(--bg)}
-.uhead{display:grid;grid-template-columns:minmax(200px,2.2fr) minmax(110px,1fr) repeat(3,minmax(105px,1fr)) minmax(150px,1.3fr) minmax(110px,.9fr) 70px;gap:10px;padding:10px 16px;font-size:13px;color:var(--mut);font-weight:600}
+.urow{border-top:1px solid var(--line)}.urow>summary{display:grid;grid-template-columns:minmax(200px,1.7fr) minmax(110px,.9fr) minmax(300px,2.6fr) minmax(150px,1.2fr) minmax(150px,1.2fr) minmax(120px,.9fr) 64px;gap:10px;align-items:center;padding:12px 16px;cursor:pointer;list-style:none}.urow>summary::-webkit-details-marker{display:none}.urow[open]>summary{background:var(--bg)}
+.uhead{display:grid;grid-template-columns:minmax(200px,1.7fr) minmax(110px,.9fr) minmax(300px,2.6fr) minmax(150px,1.2fr) minmax(150px,1.2fr) minmax(120px,.9fr) 64px;gap:10px;padding:10px 16px;font-size:13px;color:var(--mut);font-weight:600}
 .fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}.fgrid label,.lbl{display:block;font-size:14px;font-weight:600;margin-bottom:6px}.fin{width:100%;min-height:44px;padding:0 12px;border:1px solid #b9b1c9;border-radius:10px;font:inherit;background:#fff}
 .opt{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:999px;border:1px solid #b9b1c9;background:#fff;margin:0 8px 8px 0;cursor:pointer}.opt:has(input:checked){border-color:var(--p);background:var(--pl);font-weight:600}
 .num{text-align:right;white-space:nowrap}th.num{text-align:right}a{color:var(--p)}header{background:var(--p);color:#fff;padding:10px 20px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
@@ -877,65 +877,95 @@ function csv(rows) {
 
 // ---- founders: people, their apps and their phones
 const PERM_NAMES = { location: 'Location', locationAlways: 'Location all the time', camera: 'Camera', mic: 'Microphone', notifications: 'Notifications', battery: 'Runs in background', updates: 'Can install updates' };
+// The four sections of the one AVIP Solar app, in the app's own colours
+const SEC_STYLE = { sales: ['#e6f4ea', '#14602b', '#1b7f4c'], expense: ['#efe9f9', '#4a2a85', '#6b4aa8'], installation: ['#e3eefc', '#0d4a9a', '#1565c0'], circle: ['#fdeede', '#8a3a08', '#a8470a'] };
+const secChip = (app, label, text) => { const c = SEC_STYLE[app] || ['#f0eef4', '#6b6478', '#6b6478'];
+  return `<span class="usec" style="background:${c[0]};color:${c[1]}"><i style="background:${c[2]}">${esc(label)}</i>${esc(text)}</span>`; };
+const USERS_CSS = `<style>.usec{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 4px;border-radius:999px;font-size:13px;font-weight:600;margin:2px 4px 2px 0;white-space:nowrap}.usec i{font-style:normal;color:#fff;border-radius:999px;padding:1px 8px;font-size:11.5px}
+.utiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:18px 0 4px}.utile{display:block;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;text-decoration:none;color:var(--ink)}.utile b{font-size:26px;display:block;line-height:1.1}.utile span{font-size:13px;color:var(--mut)}
+.utile.on{border-color:var(--p);box-shadow:0 0 0 2px var(--pl)}.utile .bar{height:6px;border-radius:9px;background:#eee;margin-top:10px;overflow:hidden}.utile .bar u{display:block;height:100%;background:#1b7f4c}
+.usmall{font-size:12.5px;color:var(--mut);display:block;margin-top:2px}.udbox{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px 18px;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:22px}.udbox h4{margin:0 0 8px;font-size:14px}.udbox .kv{font-size:13.5px;color:#4a4458;line-height:1.7}
+.utip{background:#fff8e6;border:1px solid #f0dca8;border-radius:10px;padding:8px 12px;font-size:13px;margin-top:8px;color:#6a4a00}</style>`;
+// what to tell the person when a permission is off
+const PERM_FIX = { location: 'Settings → Apps → AVIP Solar → Permissions → Location → "Allow only while using the app"', locationAlways: 'Settings → Apps → AVIP Solar → Permissions → Location → "Allow all the time" (Sales uses it for the day\'s route)',
+  camera: 'Settings → Apps → AVIP Solar → Permissions → Camera → Allow', mic: 'Settings → Apps → AVIP Solar → Permissions → Microphone → Allow', notifications: 'Settings → Apps → AVIP Solar → Notifications → switch on',
+  battery: 'Settings → Apps → AVIP Solar → Battery → "Unrestricted" (so the app keeps working in the background)', updates: 'Settings → Apps → AVIP Solar → "Install unknown apps" → Allow (so the app can update itself)' };
 function usersPage(d) {
   const chip = (t, fg, bg) => `<span class="chip" style="color:${fg};background:${bg}">${t}</span>`;
-  const perm = (ok, t) => chip((ok ? '✓ ' : '✗ ') + t, ok ? '#14602B' : '#A12626', ok ? '#E6F4EA' : '#FDECEC');
-  const role = (x) => (x && !x.gone && x.role ? chip(esc(x.role), 'var(--p)', 'var(--pl)') : '<span class="mut">No access</span>');
-  const q = String(d.q || '').toLowerCase().trim(), f = d.f || '', t = d.t || '';
+  const OK = ['#14602B', '#E6F4EA'], WARN = ['#8A4F00', '#FFF3DC'], BAD = ['#A12626', '#FDECEC'], GREY = ['#6b6478', '#f0eef4'];
+  const perm = (ok, t) => chip((ok ? '✓ ' : '✗ ') + t, ...(ok ? OK : BAD));
+  const when = (x) => (x ? esc(dmy(x)) + ' ' + esc(String(x).slice(11, 16)) : '');
+  const sections = d.sections || d.apps;
+  const q = String(d.q || '').toLowerCase().trim(), f = d.f || '', t = d.t || '', sec = sections.some(([a]) => a === d.sec) ? d.sec : '';
   const teamOf = (p) => String(p.team || (Object.values(p.apps || {}).find((x) => x && x.team) || {}).team || '').trim();
   const teams = d.teams || [], noTeam = d.people.filter((p) => !teamOf(p)).length;
-  const inTeam = d.people.filter((p) => (t === '-' ? !teamOf(p) : t ? teamOf(p).toLowerCase() === t.toLowerCase() : true));
-  const count = { all: inTeam.length, attention: 0, noaccess: 0, disabled: 0 };
-  const list = inTeam.map((p) => { const st = d.status(p); if (st.attention) count.attention++; if (!st.apps) count.noaccess++; if (p.active === false) count.disabled++; return { p, st }; });
-  const shown = list.filter(({ p, st }) => (f === 'attention' ? st.attention : f === 'noaccess' ? !st.apps : f === 'disabled' ? p.active === false : true)
-    && (!q || String(p.name).toLowerCase().includes(q) || String(p.mobile).includes(q)));
+  const inTeam = d.people.filter((p) => (t === '-' ? !teamOf(p) : t ? teamOf(p).toLowerCase() === t.toLowerCase() : true))
+    .map((p) => ({ p, st: d.status(p) })).filter(({ st }) => !sec || st.sections.some(([a]) => a === sec));
+  const TESTS = { attention: ({ st }) => st.attention, noaccess: ({ st }) => !st.apps, disabled: ({ p }) => p.active === false, latest: ({ st }) => st.active && st.app === 'latest',
+    pending: ({ st }) => st.active && st.app === 'pending', permoff: ({ st }) => st.active && st.off, notopened: ({ st }) => st.active && (st.app === 'notone' || st.app === 'none') };
+  const count = { all: inTeam.length }; for (const k of Object.keys(TESTS)) count[k] = inTeam.filter(TESTS[k]).length;
+  const expected = inTeam.filter(({ st }) => st.active && st.apps).length;
+  const shown = inTeam.filter((x) => (TESTS[f] ? TESTS[f](x) : true) && (!q || String(x.p.name).toLowerCase().includes(q) || String(x.p.mobile).includes(q)));
   // sorting: click a column heading; click it again for the opposite order
-  const SORTS = { person: 'Person', team: 'Team', sales: 'Sales', expense: 'Expense', installation: 'Installation', phone: 'Phone', seen: 'Last opened' };
+  const SORTS = { person: 'Person', team: 'Team', sections: 'Sections in the app', app: 'App', phone: 'Phone', seen: 'Last opened' };
   const sk = SORTS[d.s] ? d.s : 'person', desc = d.o === 'desc';
-  const roleOf = (p, a) => { const x = p.apps[a]; return x && !x.gone && x.role ? String(x.role) : ''; };
-  const sortVal = { person: ({ p }) => String(p.name || ''), team: ({ p }) => teamOf(p), sales: ({ p }) => roleOf(p, 'sales'), expense: ({ p }) => roleOf(p, 'expense'), installation: ({ p }) => roleOf(p, 'installation'),
-    phone: ({ st }) => (st.off ? '1' : st.old ? '2' : st.none ? '4' : '3'), seen: ({ st }) => String(st.seen || '') }[sk];
+  const sortVal = { person: ({ p }) => String(p.name || ''), team: ({ p }) => teamOf(p), sections: ({ st }) => (st.active ? st.sections.map(([, l]) => l).join(' ') : ''),
+    app: ({ st }) => (!st.active ? '' : { pending: '1', notone: '2', none: '3', latest: '4' }[st.app] || ''), phone: ({ st }) => (!st.active || !st.phone ? '' : st.off ? '1' : '2'), seen: ({ st }) => String(st.seen || '') }[sk];
   shown.sort((a, b) => { const x = sortVal(a), y = sortVal(b);
     if (!x !== !y) return x ? -1 : 1; // blanks ("No access", "No team", "Never") stay at the bottom either way
     return (desc ? -1 : 1) * x.localeCompare(y, 'en', { sensitivity: 'base', numeric: true }) || String(a.p.name || '').localeCompare(String(b.p.name || '')); });
   const sq = sk === 'person' && !desc ? {} : { s: sk, o: desc ? 'desc' : '' };
-  const th = (k) => `<div><a href="/users?${qs({ f, q: d.q, t: d.t, s: k, o: sk === k && !desc ? 'desc' : '' })}" title="Sort by ${SORTS[k]}${sk === k ? (desc ? ', A to Z' : ', Z to A') : ''}" style="color:${sk === k ? 'var(--p)' : 'inherit'};text-decoration:none;white-space:nowrap">${SORTS[k]} ${sk === k ? (desc ? '▼' : '▲') : '<span style="opacity:.35">↕</span>'}</a></div>`;
-  const fl = (k, t, c) => `<a href="/users?${qs(Object.assign({ f: k, q: d.q, t: d.t }, sq))}" style="display:inline-flex;align-items:center;min-height:42px;padding:0 16px;border-radius:999px;text-decoration:none;font-size:14px;border:1px solid ${f === k ? 'var(--p)' : 'var(--line)'};background:${f === k ? 'var(--p)' : '#fff'};color:${f === k ? '#fff' : 'var(--ink)'};font-weight:${f === k ? 600 : 500}">${t} ${c}</a>`;
+  const th = (k) => `<div><a href="/users?${qs({ f, q: d.q, t: d.t, sec, s: k, o: sk === k && !desc ? 'desc' : '' })}" title="Sort by ${SORTS[k]}" style="color:${sk === k ? 'var(--p)' : 'inherit'};text-decoration:none;white-space:nowrap">${SORTS[k]} ${sk === k ? (desc ? '▼' : '▲') : '<span style="opacity:.35">↕</span>'}</a></div>`;
+  const href = (k) => `/users?${qs(Object.assign({ f: k, q: d.q, t: d.t, sec }, sq))}`;
+  const fl = (k, label, c) => `<a href="${href(k)}" style="display:inline-flex;align-items:center;min-height:42px;padding:0 16px;border-radius:999px;text-decoration:none;font-size:14px;border:1px solid ${f === k ? 'var(--p)' : 'var(--line)'};background:${f === k ? 'var(--p)' : '#fff'};color:${f === k ? '#fff' : 'var(--ink)'};font-weight:${f === k ? 600 : 500}">${label} ${c}</a>`;
+  const tile = (k, n, label, color, extra) => `<a class="utile${f === k ? ' on' : ''}" href="${href(f === k ? '' : k)}"><b${color ? ` style="color:${color}"` : ''}>${n}</b><span>${label}</span>${extra || ''}</a>`;
   const rows = shown.map(({ p, st }) => {
-    const phone = [st.off ? chip('Permission off', '#A12626', '#FDECEC') : '', st.old ? chip('Old app version', '#8A4F00', '#FFF3DC') : '', st.none ? chip('Not opened yet', '#6b6478', '#f0eef4') : '',
-      !st.off && !st.old && !st.none && st.seen ? chip('All fine', '#14602B', '#E6F4EA') : ''].join('') || '<span class="mut">—</span>';
-    const detail = d.apps.filter(([a]) => p.apps[a]).map(([a, label]) => {
-      const x = p.apps[a], ph = x.phones[0];
-      if (!ph) return `<div style="flex:1;min-width:260px"><b>${label} app</b><div class="mut" style="font-size:13px;padding-top:2px">${d.reporting.includes(a) ? 'Has not opened the updated app yet' : 'This app does not report phone details yet'}</div></div>`;
-      const behind = d.latest[a] && ph.version && ph.version !== d.latest[a];
-      const keys = Object.keys(PERM_NAMES).filter((k) => typeof ph.perms[k] === 'boolean');
-      return `<div style="flex:1;min-width:260px"><b>${label} app</b><div class="mut" style="font-size:13px;padding:2px 0 8px">Version ${esc(ph.version || '—')}${behind ? ` <b style="color:#A12626">(latest ${esc(d.latest[a])})</b>` : ' (latest)'} · ${esc(ph.model || 'phone')}${ph.android ? ' · Android ' + esc(ph.android) : ''}${x.phones.length > 1 ? ` · +${x.phones.length - 1} other phone${x.phones.length > 2 ? 's' : ''}` : ''}<br>Last opened ${esc(dmy(ph.seen))} ${esc(String(ph.seen).slice(11, 16))}</div>${keys.map((k) => perm(ph.perms[k], PERM_NAMES[k])).join('')}</div>`;
-    }).join('') || '<div class="mut">No app access.</div>';
-    return `<details class="urow"><summary><div><b>${esc(p.name || '—')}</b>${p.active === false ? ' ' + chip('Disabled', '#A12626', '#FDECEC') : ''}<br><span class="mut" style="font-size:13px">${esc(p.mobile)}${p.designation ? ' · ' + esc(p.designation) : ''}</span></div>
-<div>${teamOf(p) ? `<a href="/users?${qs({ t: teamOf(p) })}" style="color:var(--ink)">${esc(teamOf(p))}</a>` : '<span class="mut">No team</span>'}</div><div>${role(p.apps.sales)}</div><div>${role(p.apps.expense)}</div><div>${role(p.apps.installation)}</div><div>${phone}</div><div class="mut" style="font-size:13.5px">${st.seen ? esc(dmy(st.seen)) + ' ' + esc(String(st.seen).slice(11, 16)) : 'Never'}</div>
+    const off = p.active === false, ph = st.phone;
+    const secs = off ? '<span class="mut">Blocked from the app</span>' : st.sections.map(([a, l]) => secChip(a, l, p.apps[a].role)).join('') || '<span class="mut">No access</span>';
+    const app = off || !st.app ? '<span class="mut">—</span>'
+      : st.app === 'latest' ? `${chip('Latest', ...OK)}<span class="usmall">${esc(ph.version || '')}</span>`
+        : st.app === 'pending' ? `${chip('Update pending', ...WARN)}<span class="usmall">has ${esc(ph.version || '—')}</span>`
+          : st.app === 'notone' ? `${chip('Not on the one app yet', ...GREY)}<span class="usmall">last used the old ${esc(st.legacy.label)} app</span>`
+            : chip('Not opened yet', ...GREY);
+    const names = st.offs.map((k) => PERM_NAMES[k]);
+    const phone = off || !ph ? '<span class="mut">—</span>' : st.off ? `${chip(names.length === 1 ? '1 permission off' : names.length + ' permissions off', ...BAD)}<span class="usmall">${esc(names.join(', '))}</span>` : chip('All fine', ...OK);
+    const keys = Object.keys(PERM_NAMES).filter((k) => typeof st.perms[k] === 'boolean');
+    const detail = ph ? `<div><h4>Phone</h4><div class="kv">${esc(ph.model || 'Phone')}${ph.android ? ' · Android ' + esc(ph.android) : ''}<br>AVIP Solar ${esc(ph.version || '—')} ${st.app === 'pending' ? `<b style="color:#8A4F00">(latest is ${esc(d.oneLatest)})</b>` : '<b style="color:#14602B">(latest)</b>'}<br>Last opened ${when(ph.seen)}</div>
+${st.app === 'pending' ? '<div class="utip">The app updates by itself the next time it is opened with internet on.</div>' : ''}</div>
+<div><h4>Permissions needed for ${esc(String(p.name || 'this person').split(' ')[0])}'s sections</h4>${keys.map((k) => perm(st.perms[k], PERM_NAMES[k])).join('') || '<span class="mut" style="font-size:13.5px">These sections need no phone permissions.</span>'}
+${st.offs.map((k) => `<div class="utip"><b>${PERM_NAMES[k]}:</b> ask ${esc(String(p.name || 'the person').split(' ')[0])} to open ${esc(PERM_FIX[k])}.</div>`).join('')}</div>
+<div><h4>Sections last used</h4><div class="kv">${sections.filter(([a]) => st.last[a]).map(([a, l]) => `${l} · ${when(st.last[a])}`).join('<br>') || '—'}</div></div>`
+      : st.legacy ? `<div><h4>Phone</h4><div class="kv">Nothing has come from the one AVIP Solar app yet.<br>Last report: the old ${esc(st.legacy.label)} app, version ${esc(st.legacy.version || '—')}, ${when(st.legacy.seen)}.</div>
+<div class="utip">Ask them to install AVIP Solar from erp.avipsolar.in/app/avip-solar.apk and log in. A phone that has the one app shows here after it takes the next update.</div></div>`
+        : `<div class="mut">${st.apps ? 'Has not opened the app yet.' : 'No access to any section.'}</div>`;
+    return `<details class="urow"><summary><div><b>${esc(p.name || '—')}</b>${off ? ' ' + chip('Disabled', ...BAD) : ''}<br><span class="mut" style="font-size:13px">${esc(p.mobile)}${p.designation ? ' · ' + esc(p.designation) : ''}</span></div>
+<div>${teamOf(p) ? `<a href="/users?${qs({ t: teamOf(p) })}" style="color:var(--ink)">${esc(teamOf(p))}</a>` : '<span class="mut">No team</span>'}</div><div>${secs}</div><div>${app}</div><div>${phone}</div><div class="mut" style="font-size:13.5px">${st.seen ? when(st.seen) : 'Never'}</div>
 <div>${d.editable && p.id ? `<a href="/users/edit?id=${encodeURIComponent(p.id)}" style="font-weight:600">Change</a>` : ''}</div></summary>
-<div style="padding:4px 16px 16px"><div style="background:var(--bg);border-radius:12px;padding:16px;display:flex;flex-wrap:wrap;gap:20px">${detail}</div>
+<div style="padding:4px 16px 16px"><div class="udbox">${detail}</div>
 ${d.editable && d.moved && p.id ? `<form method="post" action="/users/team" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 4px 0"><input type="hidden" name="csrf" value="${esc(d.csrf)}"><input type="hidden" name="id" value="${esc(p.id)}"><input type="hidden" name="back_t" value="${esc(t)}">
 <label for="tm_${esc(p.id)}" style="font-weight:600">Team</label><select id="tm_${esc(p.id)}" name="team" style="min-width:200px"><option value="">No team</option>${teams.map((x) => `<option${x.toLowerCase() === teamOf(p).toLowerCase() ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>
 <button>Save team</button><span class="mut" style="font-size:13px">A new team name is added under Change.</span></form>` : ''}</div></details>`;
   }).join('');
-  return `<div style="display:flex;flex-wrap:wrap;gap:12px 20px;justify-content:space-between;align-items:center"><div><h1 style="font-size:26px;margin:0">Users</h1><div class="mut">${t ? esc(t === '-' ? 'No team' : t) + ' · ' : ''}${count.all} ${count.all === 1 ? 'person' : 'people'} · ${count.attention} need attention${t ? ' · <a href="/users">Show all teams</a>' : ''}</div></div>
+  return `${USERS_CSS}<div style="display:flex;flex-wrap:wrap;gap:12px 20px;justify-content:space-between;align-items:center"><div><h1 style="font-size:26px;margin:0">Users</h1><div class="mut">${t ? esc(t === '-' ? 'No team' : t) + ' · ' : ''}${count.all} ${count.all === 1 ? 'person' : 'people'} · AVIP Solar app${d.oneLatest ? ', latest version ' + esc(d.oneLatest) : ''}${t ? ' · <a href="/users">Show all teams</a>' : ''}</div></div>
 ${d.editable && d.moved ? '<a class="pbtn" href="/users/new">Add a person</a>' : ''}</div>
 ${d.saved ? `<div class="note" style="margin-top:14px">${esc(d.saved)}.</div>` : ''}
 ${d.dirError ? `<div class="note bad" style="margin-top:14px"><b>Roles cannot be changed here right now.</b> ${esc(d.dirError)} Showing only active people.</div>` : ''}
 ${d.errors.length ? `<div class="note bad" style="margin-top:14px">Could not read the people list for ${esc(d.errors.join('; '))}. Refresh in a minute.</div>` : ''}
-<form method="get" action="/users" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:18px 0 14px"><input type="hidden" name="f" value="${esc(f)}">${sq.s ? `<input type="hidden" name="s" value="${esc(sq.s)}"><input type="hidden" name="o" value="${esc(sq.o)}">` : ''}
-<label for="u_q" style="position:absolute;left:-9999px">Search people</label><input class="fin" id="u_q" name="q" type="search" value="${esc(d.q || '')}" placeholder="Search name or mobile" style="flex:1;min-width:220px;max-width:340px">
-<label for="u_t" style="position:absolute;left:-9999px">Team</label><select class="fin" id="u_t" name="t" style="width:auto;min-width:170px"><option value="">All teams (${d.people.length})</option>${teams.map((x) => `<option value="${esc(x)}"${x.toLowerCase() === t.toLowerCase() ? ' selected' : ''}>${esc(x)} (${d.people.filter((p) => teamOf(p).toLowerCase() === x.toLowerCase()).length})</option>`).join('')}${noTeam ? `<option value="-"${t === '-' ? ' selected' : ''}>No team (${noTeam})</option>` : ''}</select>
+<div class="utiles">${tile('latest', `${count.latest} <span style="font-size:14px">of ${expected}</span>`, 'on the latest app version', '', `<div class="bar"><u style="width:${expected ? Math.round(count.latest * 100 / expected) : 0}%"></u></div>`)}
+${tile('pending', count.pending, 'update pending', count.pending ? '#8A4F00' : '')}${tile('permoff', count.permoff, 'a needed permission is off', count.permoff ? '#A12626' : '')}${tile('notopened', count.notopened, 'have not opened the one app yet', '')}${tile('disabled', count.disabled, 'disabled', '')}</div>
+<form method="get" action="/users" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0 14px"><input type="hidden" name="f" value="${esc(f)}">${sq.s ? `<input type="hidden" name="s" value="${esc(sq.s)}"><input type="hidden" name="o" value="${esc(sq.o)}">` : ''}
+<label for="u_q" style="position:absolute;left:-9999px">Search people</label><input class="fin" id="u_q" name="q" type="search" value="${esc(d.q || '')}" placeholder="Search name or mobile" style="flex:1;min-width:200px;max-width:300px">
+<label for="u_t" style="position:absolute;left:-9999px">Team</label><select class="fin" id="u_t" name="t" style="width:auto;min-width:160px"><option value="">All teams (${d.people.length})</option>${teams.map((x) => `<option value="${esc(x)}"${x.toLowerCase() === t.toLowerCase() ? ' selected' : ''}>${esc(x)} (${d.people.filter((p) => teamOf(p).toLowerCase() === x.toLowerCase()).length})</option>`).join('')}${noTeam ? `<option value="-"${t === '-' ? ' selected' : ''}>No team (${noTeam})</option>` : ''}</select>
+<label for="u_s" style="position:absolute;left:-9999px">Section</label><select class="fin" id="u_s" name="sec" style="width:auto;min-width:150px"><option value="">All sections</option>${sections.map(([a, l]) => `<option value="${a}"${a === sec ? ' selected' : ''}>${l}</option>`).join('')}</select>
 <button class="pbtn o" style="font:inherit;font-weight:600">Show</button>
-${fl('', 'All', count.all)}${fl('attention', 'Needs attention', count.attention)}${fl('noaccess', 'No app access', count.noaccess)}${fl('disabled', 'Disabled', count.disabled)}</form>
-<div style="background:#fff;border:1px solid var(--line);border-radius:14px;overflow-x:auto"><div style="min-width:1040px">
+${fl('', 'All', count.all)}${fl('attention', 'Needs attention', count.attention)}${fl('noaccess', 'No access', count.noaccess)}</form>
+<div style="background:#fff;border:1px solid var(--line);border-radius:14px;overflow-x:auto"><div style="min-width:1080px">
 <div class="uhead">${Object.keys(SORTS).map(th).join('')}<div></div></div>
 ${rows || '<div class="mut" style="padding:16px;border-top:1px solid var(--line)">Nobody matches.</div>'}</div></div>
 ${d.editable && d.moved && t && t !== '-' && count.all && teams.length > 1 ? `<form method="post" action="/users/team-move" class="box" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0"><input type="hidden" name="csrf" value="${esc(d.csrf)}"><input type="hidden" name="from" value="${esc(t)}">
 <label for="tm_all" style="font-weight:600">Merge this team: move all ${inTeam.length} of ${esc(t)} to</label><select id="tm_all" name="to" style="min-width:200px"><option value="">Choose a team</option>${teams.filter((x) => x.toLowerCase() !== t.toLowerCase()).map((x) => `<option>${esc(x)}</option>`).join('')}</select>
-<button class="pbtn o" style="font:inherit;font-weight:600">Move everyone</button><span class="mut" style="font-size:13px">The team ${esc(t)} then no longer exists. App roles are not changed.</span></form>` : ''}
-<p class="sub">Click a column heading to sort by it; click again for the opposite order. Click a line to see the phone details for each app. "Old app version" compares with the newest version any phone has reported. ${d.moved ? 'People, roles and PINs are kept on this server; the Team Directory sheet is only a copy.' : ''}</p>`;
+<button class="pbtn o" style="font:inherit;font-weight:600">Move everyone</button><span class="mut" style="font-size:13px">The team ${esc(t)} then no longer exists. Section roles are not changed.</span></form>` : ''}
+<p class="sub">Click a line for the phone details; click a column heading to sort. "Update pending" means the phone has not yet taken the version last published; it updates by itself the next time the app is opened. Permissions are judged only for the sections a person has. ${d.moved ? 'People, roles and PINs are kept on this server; the Team Directory sheet is only a copy.' : ''}</p>`;
 }
 
 
@@ -983,8 +1013,21 @@ ${d.today.length ? d.today.map((r) => `<div style="padding:10px 0;border-top:1px
 ${d.team ? '' : '<p class="sub">A manager or founder gives your leads to the sales team. A lead shows in your own list only when it is assigned to you.</p>'}`;
 }
 const fld = (id, label, name, value, extra) => `<label for="${id}" style="display:block;font-size:13px;color:var(--mut);margin:14px 0 4px">${label}</label><input id="${id}" name="${name}" value="${esc(value || '')}" style="min-width:260px;font-size:15px;padding:6px" ${extra || ''}>`;
-const roleSel = (d, pick) => ([app, label]) => `<label for="r_${app}" style="display:block;font-size:13px;color:var(--mut);margin:14px 0 4px">${/^Bihar/.test(label) ? label : 'AVIP Solar ' + label}</label>
-<select id="r_${app}" name="${app}" style="min-width:260px;font-size:15px;padding:6px"><option value=""${pick(app) === '' ? ' selected' : ''}>No access</option>${((d.choices || {})[app] || []).map((r) => `<option value="${esc(r)}"${pick(app) === r ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select>`;
+// one line per section of the AVIP Solar app: a role shows the section, "Not shown" hides it
+const SEC_LABEL = { sales: 'Sales', expense: 'Expense', installation: 'Installation', circle: 'B2B' };
+const roleSel = (d, pick) => ([app]) => `<div style="display:grid;grid-template-columns:minmax(120px,150px) 1fr;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--line)">
+<label for="r_${app}" style="margin:0">${secChip(app, SEC_LABEL[app] || app, 'section')}</label>
+<select id="r_${app}" name="${app}" data-sec="${app}" style="width:100%;font-size:15px;padding:8px"><option value=""${pick(app) === '' ? ' selected' : ''}>Not shown</option>${((d.choices || {})[app] || []).map((r) => `<option value="${esc(r)}"${pick(app) === r ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select></div>`;
+/** A small phone showing the person's Home in the app: the sections they get. /users/app.js keeps it in step with the form. */
+const appPreview = (d, pick, name, sub) => `<div class="box" style="flex:1 1 260px;max-width:340px"><h2 style="margin:0;font-size:17px">Preview</h2><div class="mut" style="font-size:13.5px">Home in the AVIP Solar app after login</div>
+<div id="uprev" style="width:230px;margin:12px auto 0;border:8px solid #1f1a2b;border-radius:28px;background:#fff;overflow:hidden">
+<div style="padding:14px 14px 6px"><span style="font-size:11.5px;color:var(--mut)">Namaste</span><b id="uprev_name" style="display:block;font-size:15px">${esc(name || 'New person')}</b><span id="uprev_sub" style="font-size:11.5px;color:var(--mut)">${esc(sub || '')}</span></div>
+${d.apps.map(([app]) => { const c = SEC_STYLE[app]; return `<div data-prev="${app}" style="margin:8px 12px;border-radius:12px;padding:10px 12px;font-size:12.5px;font-weight:600;background:${c[0]};color:${c[1]}"${pick(app) ? '' : ' hidden'}>${SEC_LABEL[app]}<span data-prev-role="${app}" style="display:block;font-weight:400;font-size:11px;opacity:.85">${esc(pick(app))}</span></div>`; }).join('')}
+<div id="uprev_none" class="mut" style="margin:14px 12px;font-size:12.5px"${d.apps.some(([a]) => pick(a)) ? ' hidden' : ''}>No section: the person cannot use the app.</div>
+<div style="display:flex;border-top:1px solid var(--line);margin-top:12px"><span style="flex:1;text-align:center;font-size:10.5px;padding:8px 0 10px;color:var(--mut)"><b style="display:block;width:18px;height:18px;border-radius:6px;margin:0 auto 3px;background:#1f1a2b"></b>Home</span>
+${d.apps.map(([app]) => `<span data-prev-tab="${app}" style="flex:1;text-align:center;font-size:10.5px;padding:8px 0 10px;color:var(--mut)"${pick(app) ? '' : ' hidden'}><b style="display:block;width:18px;height:18px;border-radius:6px;margin:0 auto 3px;background:${SEC_STYLE[app][2]}"></b>${app === 'installation' ? 'Install' : SEC_LABEL[app]}</span>`).join('')}
+<span style="flex:1;text-align:center;font-size:10.5px;padding:8px 0 10px;color:var(--mut)"><b style="display:block;width:18px;height:18px;border-radius:6px;margin:0 auto 3px;background:#cfc7de"></b>More</span></div></div>
+<div id="uprev_off" class="note bad" style="margin-top:12px"${d.blocked ? '' : ' hidden'}>Disabled: the app does not open for this person.</div></div><script src="/users/app.js"></script>`;
 const BOX = 'background:#fff;border-radius:14px;padding:6px 22px 22px;max-width:520px;margin-bottom:18px';
 const BTN = 'font-size:15px;padding:8px 20px';
 
@@ -998,11 +1041,13 @@ function userEditPage(d) {
   const active = p.active !== false;
   return `<h1>${esc(p.name)}</h1><p class="sub">${esc(p.mobile)}${p.designation ? ' · ' + esc(p.designation) : ''}${p.team ? ' · ' + esc(p.team) : ''} · Employee ID ${esc(p.id)} · <a href="/users">Back to Users</a></p>
 ${d.saved ? `<div class="note"><b>Saved.</b> ${esc(d.saved)}.</div>` : ''}${d.error ? `<div class="note bad"><b>Not saved.</b> ${esc(d.error)}</div>` : ''}
-<form method="post" action="/users/save" style="${BOX}">${csrf}<h2 style="margin:16px 0 0;font-size:17px">App access</h2>
+${USERS_CSS}<div style="display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start;margin-bottom:18px"><form method="post" action="/users/save" style="${BOX};flex:2 1 420px;max-width:600px;margin-bottom:0">${csrf}<h2 style="margin:16px 0 0;font-size:17px">What ${esc(String(p.name || 'this person').split(' ')[0])} sees in the AVIP Solar app</h2>
+<p class="sub" style="margin:4px 0 8px">Choose a role to show a section. "Not shown" hides it from the app.</p>
 ${d.apps.map(roleSel(d, (app) => p.roles[app] || '')).join('')}
-<label for="r_active" style="display:block;font-size:13px;color:var(--mut);margin:14px 0 4px">Status</label>
-<select id="r_active" name="active" style="min-width:260px;font-size:15px;padding:6px"><option value="yes"${active ? ' selected' : ''}>Active</option><option value="no"${active ? '' : ' selected'}>Disabled (blocked from every app)</option></select>
-<p style="margin:18px 0 0"><button style="${BTN}">Save access</button></p></form>
+<div style="display:grid;grid-template-columns:minmax(120px,150px) 1fr;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--line)"><label for="r_active" style="font-weight:600;margin:0">Status</label>
+<select id="r_active" name="active" style="width:100%;font-size:15px;padding:8px"><option value="yes"${active ? ' selected' : ''}>Active</option><option value="no"${active ? '' : ' selected'}>Disabled (blocked from the app)</option></select></div>
+<p style="margin:14px 0 0"><button style="${BTN}">Save access</button></p></form>
+${appPreview(Object.assign({}, d, { blocked: !active }), (app) => p.roles[app] || '', p.name, p.designation)}</div>
 ${d.moved ? `<form method="post" action="/users/details" style="${BOX}">${csrf}<h2 style="margin:16px 0 0;font-size:17px">Details</h2>
 ${fld('d_name', 'Name', 'name', p.name, 'required maxlength="80"')}${fld('d_mobile', 'Mobile number (the login)', 'mobile', p.mobile, 'required inputmode="numeric" pattern="[0-9]{10}" maxlength="10"')}
 ${fld('d_des', 'Designation', 'designation', p.designation, 'maxlength="60"')}${teamFld('d_team', p.team, d.teams)}
@@ -1011,19 +1056,21 @@ ${fld('d_des', 'Designation', 'designation', p.designation, 'maxlength="60"')}${
 <p class="sub" style="margin:6px 0 0">For a forgotten PIN or a locked number. The person is logged out of every app, logs in once with this PIN and must then choose their own. Tell it to them yourself; it is not shown again.</p>
 ${fld('d_pin', 'New temporary PIN (4 digits)', 'pin', '', 'required inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off"')}
 <p style="margin:18px 0 0"><button style="${BTN}">Give this PIN</button></p></form>` : ''}
-<p class="sub" style="max-width:560px">"No access" means the person cannot open that app. Changes count ${d.moved ? 'at once' : 'within about 10 minutes'}. Every change is written, with your name, to the Access Log.${me ? ' You cannot remove your own founder role or disable yourself; another founder does that.' : ''}</p>`;
+<p class="sub" style="max-width:560px">"Not shown" means the person does not get that section; with no section at all the app does not open for them. Changes count ${d.moved ? 'at once' : 'within about 10 minutes'}. Every change is written, with your name, to the Access Log.${me ? ' You cannot remove your own founder role or disable yourself; another founder does that.' : ''}</p>`;
 }
 
 function userAddPage(d) {
   const f = d.f || {};
   return `<h1>Add a person</h1><p class="sub"><a href="/users">Back to Users</a></p>
 ${d.error ? `<div class="note bad"><b>Not added.</b> ${esc(d.error)}</div>` : ''}
-<form method="post" action="/users/add" style="${BOX}" autocomplete="off"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}">
+${USERS_CSS}<div style="display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start;margin-bottom:18px"><form method="post" action="/users/add" style="${BOX};flex:2 1 420px;max-width:600px;margin-bottom:0" autocomplete="off"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}">
 ${fld('a_name', 'Name', 'name', f.name, 'required maxlength="80"')}${fld('a_mobile', 'Mobile number (the login)', 'mobile', f.mobile, 'required inputmode="numeric" pattern="[0-9]{10}" maxlength="10"')}
 ${fld('a_des', 'Designation', 'designation', f.designation, 'maxlength="60"')}${teamFld('a_team', f.team_new || f.team, d.teams)}
+<h2 style="margin:22px 0 0;font-size:17px">Sections in the AVIP Solar app</h2><p class="sub" style="margin:4px 0 8px">Choose a role to show a section. "Not shown" hides it.</p>
 ${d.apps.map(roleSel(d, (app) => (typeof f[app] === 'string' ? f[app] : ''))).join('')}
 ${fld('a_pin', 'Temporary PIN (4 digits)', 'pin', '', 'required inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off"')}
 <p style="margin:18px 0 0"><button style="${BTN}">Add</button></p></form>
+${appPreview(d, (app) => (typeof f[app] === 'string' ? f[app] : ''), f.name, f.designation)}</div>
 <p class="sub" style="max-width:560px">The Employee ID is given automatically. The person logs in with the mobile number and the temporary PIN, and chooses their own PIN at the first login.</p>`;
 }
 
