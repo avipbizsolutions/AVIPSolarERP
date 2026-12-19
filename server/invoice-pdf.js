@@ -5,6 +5,7 @@ const PDFDocument = require('pdfkit');
 
 const FONT = path.join(__dirname, 'fonts', 'FiraSans-Regular.ttf');
 const BOLD = path.join(__dirname, 'fonts', 'FiraSans-SemiBold.ttf');
+const SIGN = path.join(__dirname, 'fonts', 'signatory.png'); // the authorised signatory's signature
 const GREEN = '#0e6b3a', ORANGE = '#f7a21b', MUTED = '#5f6b66', LINE = '#d9dfdc', HEAD_BG = '#efe9f7', TOTAL_BG = '#e8f3ec';
 
 const money2 = (v) => Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -93,6 +94,7 @@ function invoicePdf(r, co, words) {
     // signatures
     y = Math.max(doc.y + 60, 680);
     doc.font('r').fontSize(9).fillColor(MUTED).text('Made by ' + r.by + (r.byRole ? ' (' + r.byRole + ')' : ''), L, y + 6);
+    if (!r.cancelled) { try { doc.image(SIGN, R - W * 0.4, y - 44, { fit: [124, 42], valign: 'bottom' }); } catch (_) {} }
     doc.moveTo(R - W * 0.4, y).lineTo(R, y).lineWidth(0.8).strokeColor('#333').stroke();
     doc.fillColor('#1d2421').text('For ' + co.name, R - W * 0.4, y + 6, { width: W * 0.4 }).text('Authorised signatory', { width: W * 0.4 });
 

@@ -769,6 +769,12 @@ http.createServer(async (req, res) => {
       const isDay = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? x : '');
       const today = ex.today(), fyStart = (today.slice(5, 7) >= '04' ? today.slice(0, 4) : String(Number(today.slice(0, 4)) - 1)) + '-04-01';
       // warranty packs: the tax invoice, warranty cards and certificates as one PDF (founders, managers, backend team)
+      if (p === '/sales/invoices/signatory.png') {
+        // the authorised signatory's signature for the printed invoice; only for people who can open invoices
+        let img = null; try { img = fs.readFileSync(path.join(__dirname, 'fonts', 'signatory.png')); } catch (_) {}
+        if (!img) return send(res, 404, 'Not found', 'text/plain; charset=utf-8');
+        return send(res, 200, img, 'image/png', { 'Cache-Control': 'private, max-age=3600' });
+      }
       if (p.startsWith('/sales/invoices/warranty')) {
         const W = require('./warranty');
         const wpage = async (title, body, code) => send(res, code || 200, v.layout({ tab: p.startsWith('/sales/invoices/warranty/makers') ? p : '/sales/invoices/warranty', title, body, user, sales: true, connected: true, sync: await sync.lastSync('sales'), live: true }));

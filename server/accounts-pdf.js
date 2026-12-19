@@ -7,6 +7,9 @@ const A = require('./accounts');
 const FONT = path.join(__dirname, 'fonts', 'FiraSans-Regular.ttf');
 const BOLD = path.join(__dirname, 'fonts', 'FiraSans-SemiBold.ttf');
 const LOGO = path.join(__dirname, 'fonts', 'avip-logo.png');
+// The authorised signatory's signature, drawn above the line on every document that is not cancelled.
+const SIGN = path.join(__dirname, 'fonts', 'signatory.png');
+function sign(doc, right, lineY) { try { doc.image(SIGN, right - 118, lineY - 38, { fit: [112, 38], align: 'right', valign: 'bottom' }); } catch (_) {} }
 const GREEN = '#0e6b3a', ORANGE = '#f7a21b', INK = '#1d2421', MUTED = '#5f6b66', LINE = '#d9dfdc', HEAD_BG = '#eef3f0', TOTAL_BG = '#e8f3ec';
 const m2 = (v) => Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const qf = (v) => String(Math.round(Number(v) * 1000) / 1000);
@@ -132,6 +135,7 @@ function docPdf(d, s, words) {
   y = Math.max(ly, doc.y) + 14;
   if (!isQ) { doc.font('r').fontSize(7.5).fillColor(MUTED).text('We declare that this invoice shows the actual price of the goods and services described and that all particulars are true and correct.', L, y, { width: half }); }
   doc.font('r').fontSize(8.5).fillColor(INK).text('For ' + s.name, L + half + 20, y, { width: half, align: 'right' });
+  if (d.status !== 'Cancelled') sign(doc, R, y + 48);
   doc.moveTo(R - 160, y + 48).lineTo(R, y + 48).lineWidth(0.7).strokeColor('#333').stroke();
   doc.text('Authorised signatory', R - 160, y + 52, { width: 160, align: 'right' });
   if (d.status === 'Cancelled') {
@@ -166,6 +170,7 @@ function paymentPdf(m, s, words) {
   for (const [k, v] of rows) { if (!v || !k) continue; doc.font('r').fontSize(9.5).fillColor(MUTED).text(k, L, y, { width: 120 }); doc.fillColor(INK).text(v, L + 130, y, { width: W - 130 }); y = doc.y + 4; }
   y += 40;
   doc.fontSize(9).fillColor(INK).text('For ' + s.name, L, y, { width: W, align: 'right' });
+  if (m.status !== 'Cancelled') sign(doc, L + W, y + 44);
   doc.moveTo(L + W - 160, y + 44).lineTo(L + W, y + 44).lineWidth(0.7).strokeColor('#333').stroke();
   doc.text('Authorised signatory', L + W - 160, y + 48, { width: 160, align: 'right' });
   doc.fontSize(7.5).fillColor(MUTED).text(`Recorded by ${m.created_by || ''}. ${isIn && m.mode === 'Cheque' ? 'Subject to realisation of the cheque.' : ''}`, L, y + 70, { width: W });
@@ -173,4 +178,4 @@ function paymentPdf(m, s, words) {
   return done;
 }
 
-module.exports = { docPdf, paymentPdf };
+module.exports = { SIGN, docPdf, paymentPdf };
