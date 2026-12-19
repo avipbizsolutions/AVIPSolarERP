@@ -292,6 +292,23 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
     ad = await sendA({ type: 'authAdmin', kind: 'setAccess', body: { byId: 'AVIP002', id: 'AVIP001', active: false } }); assert.ok(ad.ok === false && /founder/.test(ad.error));
     ad = await sendA({ type: 'authAdmin', kind: 'directory', body: { byId: 'AVIP001' } }); assert.ok(ad.ok && !ad.wrote && ad.result.people.length === 2);
     assert.strictEqual((await sendA({ type: 'authAdmin', kind: 'erpExport', body: {} })).ok, false);
+    if (/function deleteUser/.test(fs.readFileSync(path.join(__dirname, 'gas/auth/Code.gs'), 'utf8'))) { // a founder deletes a person who has left: only a disabled one, never oneself; the Employee ID is not given again
+      let dl = await sendA({ type: 'authAdmin', kind: 'deleteUser', body: { byId: 'AVIP001', id: 'AVIP002' } }); assert.ok(dl.ok === false && /Disabled first/.test(dl.error), JSON.stringify(dl));
+      dl = await sendA({ type: 'authAdmin', kind: 'deleteUser', body: { byId: 'AVIP001', id: 'AVIP001' } }); assert.ok(dl.ok === false && /yourself/.test(dl.error));
+      dl = await sendA({ type: 'authAdmin', kind: 'addUser', body: { byId: 'AVIP001', name: 'Has Left', mobile: '9800000003', pin: '0421', roles: { expense: 'Member' } } }); assert.strictEqual(dl.result.person.id, 'AVIP003');
+      const lt = await askA('login', { mobile: '9800000003', pin: '0421' }); assert.ok(lt.ok, lt.error);
+      assert.ok((await sendA({ type: 'authAdmin', kind: 'setAccess', body: { byId: 'AVIP001', id: 'AVIP003', active: false } })).ok);
+      dl = await sendA({ type: 'authAdmin', kind: 'deleteUser', body: { byId: 'AVIP002', id: 'AVIP003' } }); assert.ok(dl.ok === false && /founder/.test(dl.error), 'only a founder deletes');
+      dl = await sendA({ type: 'authAdmin', kind: 'deleteUser', body: { byId: 'AVIP001', id: 'AVIP003' } }); assert.ok(dl.ok && dl.wrote && dl.result.deleted.mobile === '9800000003', JSON.stringify(dl));
+      assert.strictEqual((await askA('login', { mobile: '9800000003', pin: '0421' })).ok, false, 'a deleted number cannot log in');
+      assert.strictEqual((await askA('verify', { token: lt.token })).ok, false, 'a login from before the delete no longer counts');
+      ad = await sendA({ type: 'authAdmin', kind: 'directory', body: { byId: 'AVIP001' } }); assert.ok(ad.result.people.length === 2 && !ad.result.people.some((x) => x.id === 'AVIP003'));
+      dl = await sendA({ type: 'authAdmin', kind: 'addUser', body: { byId: 'AVIP001', name: 'Next Person', mobile: '9800000003', pin: '0421', roles: {} } }); assert.strictEqual(dl.result.person.id, 'AVIP004', 'the ID of a deleted person is not given again; the number is free');
+      assert.ok((await sendA({ type: 'authAdmin', kind: 'setAccess', body: { byId: 'AVIP001', id: 'AVIP004', active: false } })).ok && (await sendA({ type: 'authAdmin', kind: 'deleteUser', body: { byId: 'AVIP001', id: 'AVIP004' } })).ok);
+      const [dq] = await db.pool.query(`SELECT ops FROM ${db.T('auth_outbox')} ORDER BY seq`); assert.ok(dq.some((r) => /"del":/.test(typeof r.ops === 'string' ? r.ops : JSON.stringify(r.ops))), 'the sheet copy is told to remove the line');
+      const dp = v.userDeletePage({ person: { id: 'AVIP009', name: 'Gone <b>', mobile: '9800000009', active: false }, user: { id: 'AVIP001', csrf: 'c' } });
+      assert.ok(dp.includes('Delete for good') && dp.includes('Gone &lt;b&gt;') && !v.userDeletePage({ person: { id: 'AVIP009', name: 'X', mobile: '1', active: true }, user: { id: 'AVIP001', csrf: 'c' } }).includes('Delete for good'));
+    }
     await wa.terminate();
     const [[ar]] = await db.pool.query(`SELECT COUNT(*) n FROM ${db.T('auth_rows')} WHERE sheet = 'Users'`); assert.strictEqual(ar.n, 3, 'the new person is saved');
     const [[ao]] = await db.pool.query(`SELECT COUNT(*) n FROM ${db.T('auth_outbox')}`); assert.ok(ao.n >= 3, 'changes queued for the sheet copy');

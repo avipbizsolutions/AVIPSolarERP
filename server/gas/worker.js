@@ -121,7 +121,7 @@ async function handle(m) {
   if (AUTH) {
     if (m.type === 'export') { const u = sheets['Users']; return { people: u ? Math.max(0, u.data.length - 1) : 0 }; }
     if (m.type === 'authAdmin') { // a founder's action from the dashboard: the script's own rule does it and keeps the Access Log
-      if (!['directory', 'setAccess', 'addUser', 'editUser', 'resetPin'].includes(m.kind)) return { ok: false, error: 'unknown kind' };
+      if (!['directory', 'setAccess', 'addUser', 'editUser', 'resetPin', 'deleteUser'].includes(m.kind)) return { ok: false, error: 'unknown kind' };
       let result;
       try { result = ctx[m.kind](Object.assign({}, m.body || {}, { app: 'expense' })); }
       catch (e) { journal.length = 0; if (changed()) { try { await loadAll(); } catch (_) { ctx = null; } } return { ok: false, error: String((e && e.message) || e) }; }
