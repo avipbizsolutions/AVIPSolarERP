@@ -1176,7 +1176,7 @@ ${Math.abs(r.roundOff) >= 0.005 ? `<tr><td colspan="5">Round off</td><td class="
 <div style="background:#e8f3ec;border-radius:8px;padding:14px 16px;margin:16px 0;display:flex;justify-content:space-between;gap:16px;align-items:center"><div><span class="mut" style="font-size:12px;font-weight:600">INVOICE TOTAL (INCLUDING GST)</span><br><b style="font-size:24px">₹${money2(r.total)}</b></div><b style="max-width:55%">${esc(rupeesInWords(r.total))}</b></div>
 <p style="font-size:12.5px">Value of supply is taken as 70% goods and 30% service, as provided under GST for a solar power generating system supplied with installation. The solar system named above has been supplied, installed and commissioned at the customer's address.</p>
 <p style="font-size:12.5px">We declare that this invoice shows the actual price of the goods and services described and that all particulars are true and correct.</p>
-<div style="display:flex;justify-content:space-between;margin-top:70px;font-size:13px"><div class="mut">Made by ${esc(r.by)}${r.byRole ? ' (' + esc(r.byRole) + ')' : ''}</div><div style="border-top:1px solid #333;padding-top:6px;width:40%">For ${esc(co.name)}<br>Authorised signatory</div></div>
+<div style="display:flex;justify-content:space-between;margin-top:70px;font-size:13px"><div class="mut">Made by ${esc(r.by)}${r.byRole ? ' (' + esc(r.byRole) + ')' : ''}</div><div style="width:40%;position:relative">${r.cancelled ? '' : '<img src="/sales/invoices/signatory.png" alt="" style="position:absolute;left:0;bottom:100%;height:52px">'}<div style="border-top:1px solid #333;padding-top:6px">For ${esc(co.name)}<br>Authorised signatory</div></div></div>
 </main></body></html>`;
 }
 
