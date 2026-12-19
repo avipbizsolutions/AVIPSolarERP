@@ -1056,7 +1056,26 @@ ${fld('d_des', 'Designation', 'designation', p.designation, 'maxlength="60"')}${
 <p class="sub" style="margin:6px 0 0">For a forgotten PIN or a locked number. The person is logged out of every app, logs in once with this PIN and must then choose their own. Tell it to them yourself; it is not shown again.</p>
 ${fld('d_pin', 'New temporary PIN (4 digits)', 'pin', '', 'required inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off"')}
 <p style="margin:18px 0 0"><button style="${BTN}">Give this PIN</button></p></form>` : ''}
+${d.moved && !me ? `<div style="${BOX};border:1px solid #f1c8c8"><h2 style="margin:16px 0 0;font-size:17px;color:#A12626">Delete this person</h2>
+<p class="sub" style="margin:6px 0 0">For someone who has left the company. ${active ? 'Set the Status above to Disabled and save first; then the delete button appears here.' : 'This removes the person from Users for good.'}</p>
+${active ? '' : `<p style="margin:14px 0 0"><a href="/users/delete?id=${encodeURIComponent(p.id)}" style="display:inline-block;${BTN};border:1px solid #A12626;border-radius:10px;color:#A12626;font-weight:600;text-decoration:none">Delete ${esc(String(p.name || '').split(' ')[0] || 'this person')}…</a></p>`}</div>` : ''}
 <p class="sub" style="max-width:560px">"Not shown" means the person does not get that section; with no section at all the app does not open for them. Changes count ${d.moved ? 'at once' : 'within about 10 minutes'}. Every change is written, with your name, to the Access Log.${me ? ' You cannot remove your own founder role or disable yourself; another founder does that.' : ''}</p>`;
+}
+
+/** The last step before a person is deleted: what goes, what stays, and a box to tick. */
+function userDeletePage(d) {
+  const p = d.person, me = p.id === d.user.id, active = p.active !== false;
+  const head = `<h1>Delete ${esc(p.name)}?</h1><p class="sub">${esc(p.mobile)}${p.designation ? ' · ' + esc(p.designation) : ''}${p.team ? ' · ' + esc(p.team) : ''} · Employee ID ${esc(p.id)} · <a href="/users/edit?id=${encodeURIComponent(p.id)}">Back</a></p>`;
+  if (me) return `${head}<div class="note bad">You cannot delete yourself. Another founder does that.</div>`;
+  if (active) return `${head}<div class="note bad">${esc(p.name)} is still Active. Set the Status to Disabled first; only a disabled person can be deleted.</div>`;
+  return `${head}${d.error ? `<div class="note bad"><b>Not deleted.</b> ${esc(d.error)}</div>` : ''}
+<form method="post" action="/users/delete" style="${BOX};border:1px solid #f1c8c8;max-width:600px"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><input type="hidden" name="id" value="${esc(p.id)}">
+<h2 style="margin:16px 0 0;font-size:17px">This cannot be undone</h2>
+<p style="margin:10px 0 4px;font-weight:600">What goes</p><ul style="margin:0;padding-left:20px;line-height:1.7"><li>${esc(p.name)} is removed from Users, with the roles and the PIN.</li><li>The mobile number ${esc(p.mobile)} can no longer log in, and can be given to a new person.</li><li>The phone details kept for this person.</li></ul>
+<p style="margin:12px 0 4px;font-weight:600">What stays</p><ul style="margin:0;padding-left:20px;line-height:1.7"><li>Expense claims, site visits, quotations, leads and tax invoices made by ${esc(String(p.name || '').split(' ')[0])}. They keep the name as it was written.</li><li>A line in the Access Log saying who deleted whom and when.</li><li>The Employee ID ${esc(p.id)} is not given to anyone else.</li></ul>
+<p class="sub" style="margin:12px 0 0">Leads still assigned to ${esc(String(p.name || '').split(' ')[0])} stay with that name. Give them to someone else under Sales → Leads.</p>
+<label style="display:flex;gap:10px;align-items:flex-start;margin:16px 0 0;font-weight:600"><input type="checkbox" name="sure" value="yes" required style="width:20px;height:20px;accent-color:#A12626"> I want to delete ${esc(p.name)} for good.</label>
+<p style="margin:18px 0 0;display:flex;gap:14px;align-items:center"><button style="${BTN};background:#A12626;border:1px solid #A12626;color:#fff;border-radius:10px;font-weight:600">Delete for good</button><a href="/users/edit?id=${encodeURIComponent(p.id)}">Cancel</a></p></form>`;
 }
 
 function userAddPage(d) {
@@ -1161,4 +1180,4 @@ ${Math.abs(r.roundOff) >= 0.005 ? `<tr><td colspan="5">Round off</td><td class="
 </main></body></html>`;
 }
 
-module.exports = { salesDocsPage, salesSystemsPage, salesSystemsReviewPage, salesSystemsHistoryPage, warrantyListPage, warrantyPackPage, warrantyMakersPage, rupeesInWords, invoiceConfirmPage, callsPage, teamMapPage, CIRCLE_FIXED, circleMovePage, circleHomePage, circlePartnersPage, circleEstimatesPage, circleInvoicesPage, circleInvoicePage, circleSettingsPage, pricesStockPage, pricesPhotosPage, assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, settingsPage, pricesPage, pricesReviewPage, pricesHistoryPage, pricesHsnPage, pricesOfferPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };
+module.exports = { userDeletePage, salesDocsPage, salesSystemsPage, salesSystemsReviewPage, salesSystemsHistoryPage, warrantyListPage, warrantyPackPage, warrantyMakersPage, rupeesInWords, invoiceConfirmPage, callsPage, teamMapPage, CIRCLE_FIXED, circleMovePage, circleHomePage, circlePartnersPage, circleEstimatesPage, circleInvoicesPage, circleInvoicePage, circleSettingsPage, pricesStockPage, pricesPhotosPage, assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, settingsPage, pricesPage, pricesReviewPage, pricesHistoryPage, pricesHsnPage, pricesOfferPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };

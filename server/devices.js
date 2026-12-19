@@ -147,7 +147,7 @@ function summary(t) {
 // ---- app access: people, roles and PINs. Kept by the login service: on this server after its move, in the Team Directory sheet before.
 const bridge = require('./gas/bridge');
 const viaSheet = async (kind, body) => (await bridge.ask('erpAuth', { authKind: kind, body }, 45000)).auth;
-/** kind: directory | setAccess | addUser | editUser | resetPin. The login service checks again that the asker is a founder and keeps the Access Log. */
+/** kind: directory | setAccess | addUser | editUser | resetPin | deleteUser. The login service checks again that the asker is a founder and keeps the Access Log. */
 async function access(gas, user, kind, body) {
   const b = Object.assign({}, body || {}, { byId: user.id });
   let r;
@@ -158,4 +158,7 @@ async function access(gas, user, kind, body) {
   return r;
 }
 
-module.exports = { reportDirect, isReport, report, table, newer, PERMS, access, APPS, SECTIONS, status, summary };
+/** A deleted person's phones are forgotten too (their push address with them). */
+async function forget(mobile) { const m = mob(mobile); if (m.length === 10) await pool.query(`DELETE FROM ${T('app_devices')} WHERE mobile = ?`, [m]); }
+
+module.exports = { forget, reportDirect, isReport, report, table, newer, PERMS, access, APPS, SECTIONS, status, summary };

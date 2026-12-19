@@ -582,6 +582,15 @@ http.createServer(async (req, res) => {
             await access('resetPin', { id, pin: clip(f.pin, 4) });
             return back(id, 'Temporary PIN given. The person logs in with it once and then chooses a new PIN');
           }
+          if (p === '/users/delete') {
+            // for good: the login service removes the person (only a disabled one, never oneself) and notes it in the Access Log
+            if (f.sure !== 'yes') return go(res, '/users/delete?id=' + encodeURIComponent(id) + '&error=' + encodeURIComponent('Tick the box to confirm.'));
+            const r = await access('deleteUser', { id });
+            const gone = (r && r.deleted) || {};
+            try { await devices.forget(gone.mobile); } catch (e) { console.error('forget phones failed:', e.message); }
+            console.log(new Date().toISOString(), 'user deleted', id, 'by', user.name);
+            return go(res, '/users?saved=' + encodeURIComponent(`${gone.name || id} is deleted (Employee ID ${id})`.slice(0, 300)));
+          }
           if (p === '/users/add') {
             const r = await access('addUser', { name: clip(f.name, 80), mobile: clip(f.mobile, 20), designation: clip(f.designation, 60), team: teamIn(f), pin: clip(f.pin, 4), roles: roleFields(f) });
             return back(r.person.id, 'Added with Employee ID ' + r.person.id);
@@ -590,6 +599,7 @@ http.createServer(async (req, res) => {
           const msg = String(e.message || e);
           if (p === '/users/add') { let dir = null; try { dir = await access('directory'); } catch (_) {} return upage(v.userAddPage({ choices: dir ? dir.choices : {}, teams: teamsOf(dir), user, apps: devices.APPS, error: msg, f }), 409); }
           if (p === '/users/team' || p === '/users/team-move') return go(res, '/users?saved=' + encodeURIComponent('Not saved: ' + msg.slice(0, 250)));
+          if (p === '/users/delete') return go(res, '/users/delete?id=' + encodeURIComponent(id) + '&error=' + encodeURIComponent(msg.slice(0, 300)));
           return go(res, '/users/edit?id=' + encodeURIComponent(id) + '&error=' + encodeURIComponent(msg.slice(0, 300)));
         }
         return go(res, '/users');
@@ -599,6 +609,11 @@ http.createServer(async (req, res) => {
       if (p === '/users/new') {
         if (!dir || !moved) return go(res, '/users');
         return upage(v.userAddPage({ choices: dir.choices, teams: teamsOf(dir), user, apps: devices.APPS, f: {} }));
+      }
+      if (p === '/users/delete') {
+        const person = dir && moved && dir.people.find((x) => x.id === clip(q.id, 60));
+        if (!person) return go(res, '/users');
+        return upage(v.userDeletePage({ person, user, error: clip(q.error, 300) }));
       }
       if (p === '/users/edit') {
         const person = dir && dir.people.find((x) => x.id === clip(q.id, 60));
