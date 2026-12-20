@@ -881,7 +881,8 @@ const PERM_NAMES = { location: 'Location', locationAlways: 'Location all the tim
 const SEC_STYLE = { sales: ['#e6f4ea', '#14602b', '#1b7f4c'], expense: ['#efe9f9', '#4a2a85', '#6b4aa8'], installation: ['#e3eefc', '#0d4a9a', '#1565c0'], circle: ['#fdeede', '#8a3a08', '#a8470a'] };
 const secChip = (app, label, text) => { const c = SEC_STYLE[app] || ['#f0eef4', '#6b6478', '#6b6478'];
   return `<span class="usec" style="background:${c[0]};color:${c[1]}"><i style="background:${c[2]}">${esc(label)}</i>${esc(text)}</span>`; };
-const USERS_CSS = `<style>.usec{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 4px;border-radius:999px;font-size:13px;font-weight:600;margin:2px 4px 2px 0;white-space:nowrap}.usec i{font-style:normal;color:#fff;border-radius:999px;padding:1px 8px;font-size:11.5px}
+const USERS_CSS = `<style>.upage{max-width:1060px}.upage .note{max-width:none}.urow2{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;align-items:stretch;margin-bottom:18px}.ucols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:stretch;margin-bottom:18px}.upage .ub{background:#fff;border-radius:14px;padding:6px 22px 22px;margin:0;max-width:none;min-width:0}.urow2>.box{max-width:none!important;margin:0}.ufg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 16px}.ufg input,.ufg select,.ub .ufull input{width:100%;min-width:0!important;box-sizing:border-box}.ufull{max-width:320px}@media(max-width:900px){.urow2,.ucols{grid-template-columns:minmax(0,1fr)}}@media(max-width:560px){.ufg{grid-template-columns:minmax(0,1fr)}}
+.usec{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 4px;border-radius:999px;font-size:13px;font-weight:600;margin:2px 4px 2px 0;white-space:nowrap}.usec i{font-style:normal;color:#fff;border-radius:999px;padding:1px 8px;font-size:11.5px}
 .utiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:18px 0 4px}.utile{display:block;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;text-decoration:none;color:var(--ink)}.utile b{font-size:26px;display:block;line-height:1.1}.utile span{font-size:13px;color:var(--mut)}
 .utile.on{border-color:var(--p);box-shadow:0 0 0 2px var(--pl)}.utile .bar{height:6px;border-radius:9px;background:#eee;margin-top:10px;overflow:hidden}.utile .bar u{display:block;height:100%;background:#1b7f4c}
 .usmall{font-size:12.5px;color:var(--mut);display:block;margin-top:2px}.udbox{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px 18px;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:22px}.udbox h4{margin:0 0 8px;font-size:14px}.udbox .kv{font-size:13.5px;color:#4a4458;line-height:1.7}
@@ -1028,38 +1029,40 @@ ${d.apps.map(([app]) => { const c = SEC_STYLE[app]; return `<div data-prev="${ap
 ${d.apps.map(([app]) => `<span data-prev-tab="${app}" style="flex:1;text-align:center;font-size:10.5px;padding:8px 0 10px;color:var(--mut)"${pick(app) ? '' : ' hidden'}><b style="display:block;width:18px;height:18px;border-radius:6px;margin:0 auto 3px;background:${SEC_STYLE[app][2]}"></b>${app === 'installation' ? 'Install' : SEC_LABEL[app]}</span>`).join('')}
 <span style="flex:1;text-align:center;font-size:10.5px;padding:8px 0 10px;color:var(--mut)"><b style="display:block;width:18px;height:18px;border-radius:6px;margin:0 auto 3px;background:#cfc7de"></b>More</span></div></div>
 <div id="uprev_off" class="note bad" style="margin-top:12px"${d.blocked ? '' : ' hidden'}>Disabled: the app does not open for this person.</div></div><script src="/users/app.js"></script>`;
+const cell = (html) => `<div>${html}</div>`;
 const BOX = 'background:#fff;border-radius:14px;padding:6px 22px 22px;max-width:520px;margin-bottom:18px';
 const BTN = 'font-size:15px;padding:8px 20px';
 
 // Team: one of the teams already in use, or a new name typed below it
 const teamFld = (id, cur, teams) => { const c = String(cur || '').trim(), list = (teams || []).slice(); if (c && !list.some((x) => x.toLowerCase() === c.toLowerCase())) list.push(c);
-  return `<label for="${id}" style="display:block;font-size:13px;color:var(--mut);margin:14px 0 4px">Team</label><select id="${id}" name="team" style="min-width:260px;font-size:15px;padding:6px"><option value="">No team</option>${list.map((x) => `<option${x.toLowerCase() === c.toLowerCase() ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>
+  return `<label for="${id}" style="display:block;font-size:13px;color:var(--mut);margin:14px 0 4px">Team</label><select id="${id}" name="team" style="min-width:260px;font-size:15px;padding:6px"><option value="">No team</option>${list.map((x) => `<option${x.toLowerCase() === c.toLowerCase() ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select><!--cut-->
 <label for="${id}_new" style="display:block;font-size:13px;color:var(--mut);margin:10px 0 4px">Or start a new team (type its name)</label><input id="${id}_new" name="team_new" maxlength="40" style="min-width:260px;font-size:15px;padding:6px" placeholder="e.g. Service">`; };
 
 function userEditPage(d) {
   const p = d.person, me = p.id === d.user.id, csrf = `<input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><input type="hidden" name="id" value="${esc(p.id)}">`;
   const active = p.active !== false;
-  return `<h1>${esc(p.name)}</h1><p class="sub">${esc(p.mobile)}${p.designation ? ' · ' + esc(p.designation) : ''}${p.team ? ' · ' + esc(p.team) : ''} · Employee ID ${esc(p.id)} · <a href="/users">Back to Users</a></p>
+  const teamCells = teamFld('d_team', p.team, d.teams).split('<!--cut-->').map(cell).join('');
+  return `${USERS_CSS}<div class="upage"><h1>${esc(p.name)}</h1><p class="sub">${esc(p.mobile)}${p.designation ? ' · ' + esc(p.designation) : ''}${p.team ? ' · ' + esc(p.team) : ''} · Employee ID ${esc(p.id)} · <a href="/users">Back to Users</a></p>
 ${d.saved ? `<div class="note"><b>Saved.</b> ${esc(d.saved)}.</div>` : ''}${d.error ? `<div class="note bad"><b>Not saved.</b> ${esc(d.error)}</div>` : ''}
-${USERS_CSS}<div style="display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start;margin-bottom:18px"><form method="post" action="/users/save" style="${BOX};flex:2 1 420px;max-width:600px;margin-bottom:0">${csrf}<h2 style="margin:16px 0 0;font-size:17px">What ${esc(String(p.name || 'this person').split(' ')[0])} sees in the AVIP Solar app</h2>
+<div class="urow2"><form method="post" action="/users/save" class="ub">${csrf}<h2 style="margin:16px 0 0;font-size:17px">What ${esc(String(p.name || 'this person').split(' ')[0])} sees in the AVIP Solar app</h2>
 <p class="sub" style="margin:4px 0 8px">Choose a role to show a section. "Not shown" hides it from the app.</p>
 ${d.apps.map(roleSel(d, (app) => p.roles[app] || '')).join('')}
 <div style="display:grid;grid-template-columns:minmax(120px,150px) 1fr;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--line)"><label for="r_active" style="font-weight:600;margin:0">Status</label>
 <select id="r_active" name="active" style="width:100%;font-size:15px;padding:8px"><option value="yes"${active ? ' selected' : ''}>Active</option><option value="no"${active ? '' : ' selected'}>Disabled (blocked from the app)</option></select></div>
 <p style="margin:14px 0 0"><button style="${BTN}">Save access</button></p></form>
 ${appPreview(Object.assign({}, d, { blocked: !active }), (app) => p.roles[app] || '', p.name, p.designation)}</div>
-${d.moved ? `<form method="post" action="/users/details" style="${BOX}">${csrf}<h2 style="margin:16px 0 0;font-size:17px">Details</h2>
-${fld('d_name', 'Name', 'name', p.name, 'required maxlength="80"')}${fld('d_mobile', 'Mobile number (the login)', 'mobile', p.mobile, 'required inputmode="numeric" pattern="[0-9]{10}" maxlength="10"')}
-${fld('d_des', 'Designation', 'designation', p.designation, 'maxlength="60"')}${teamFld('d_team', p.team, d.teams)}
+${d.moved ? `<div class="ucols"><form method="post" action="/users/details" class="ub">${csrf}<h2 style="margin:16px 0 0;font-size:17px">Details</h2>
+<div class="ufg">${cell(fld('d_name', 'Name', 'name', p.name, 'required maxlength="80"'))}${cell(fld('d_mobile', 'Mobile number (the login)', 'mobile', p.mobile, 'required inputmode="numeric" pattern="[0-9]{10}" maxlength="10"'))}
+${cell(fld('d_des', 'Designation', 'designation', p.designation, 'maxlength="60"'))}${teamCells}</div>
 <p style="margin:18px 0 0"><button style="${BTN}">Save details</button></p></form>
-<form method="post" action="/users/pin" style="${BOX}" autocomplete="off">${csrf}<h2 style="margin:16px 0 0;font-size:17px">Temporary PIN</h2>
+<form method="post" action="/users/pin" class="ub" autocomplete="off">${csrf}<h2 style="margin:16px 0 0;font-size:17px">Temporary PIN</h2>
 <p class="sub" style="margin:6px 0 0">For a forgotten PIN or a locked number. The person is logged out of every app, logs in once with this PIN and must then choose their own. Tell it to them yourself; it is not shown again.</p>
-${fld('d_pin', 'New temporary PIN (4 digits)', 'pin', '', 'required inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off"')}
-<p style="margin:18px 0 0"><button style="${BTN}">Give this PIN</button></p></form>` : ''}
-${d.moved && !me ? `<div style="${BOX};border:1px solid #f1c8c8"><h2 style="margin:16px 0 0;font-size:17px;color:#A12626">Delete this person</h2>
+<div class="ufull">${fld('d_pin', 'New temporary PIN (4 digits)', 'pin', '', 'required inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off"')}</div>
+<p style="margin:18px 0 0"><button style="${BTN}">Give this PIN</button></p></form></div>` : ''}
+${d.moved && !me ? `<div class="ub" style="border:1px solid #f1c8c8;margin-bottom:18px"><h2 style="margin:16px 0 0;font-size:17px;color:#A12626">Delete this person</h2>
 <p class="sub" style="margin:6px 0 0">For someone who has left the company. ${active ? 'Set the Status above to Disabled and save first; then the delete button appears here.' : 'This removes the person from Users for good.'}</p>
 ${active ? '' : `<p style="margin:14px 0 0"><a href="/users/delete?id=${encodeURIComponent(p.id)}" style="display:inline-block;${BTN};border:1px solid #A12626;border-radius:10px;color:#A12626;font-weight:600;text-decoration:none">Delete ${esc(String(p.name || '').split(' ')[0] || 'this person')}…</a></p>`}</div>` : ''}
-<p class="sub" style="max-width:560px">"Not shown" means the person does not get that section; with no section at all the app does not open for them. Changes count ${d.moved ? 'at once' : 'within about 10 minutes'}. Every change is written, with your name, to the Access Log.${me ? ' You cannot remove your own founder role or disable yourself; another founder does that.' : ''}</p>`;
+<p class="sub">"Not shown" means the person does not get that section; with no section at all the app does not open for them. Changes count ${d.moved ? 'at once' : 'within about 10 minutes'}. Every change is written, with your name, to the Access Log.${me ? ' You cannot remove your own founder role or disable yourself; another founder does that.' : ''}</p></div>`;
 }
 
 /** The last step before a person is deleted: what goes, what stays, and a box to tick. */
