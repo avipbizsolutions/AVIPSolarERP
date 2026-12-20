@@ -14,6 +14,7 @@ const GODOWN = 'Chirora, Patna';
 const RIGHTS = { // as in the app's office script
   stockCount: ['Founder', 'Sales Manager', 'Accountant', 'Dispatch'], stockQty: ['Founder', 'Sales Manager', 'Accountant', 'Dispatch'],
   photo: ['Founder', 'Sales Manager', 'Dispatch'],
+  directory: ['Founder', 'Sales Manager', 'Accountant'],
 };
 const PHOTO_COLS = ['Product ID', 'Photo URL', 'Preview', 'Category', 'Product', 'Brand', 'In Price List', 'Updated By', 'Updated On'];
 
@@ -223,6 +224,84 @@ async function photosCsv(items) {
   return [PHOTO_COLS].concat(rows.map((r) => [r.pid, r.url, '', r.category, r.product, r.brand, r.listed ? 'Yes' : 'No', r.by, r.at ? when(r.at) : ''])).map((r) => r.map(csvCell).join(',')).join('\n') + '\n';
 }
 
+// ---- installers and transporters: the two lists the app shows, kept here so the team can add to them and correct them from the app.
+// They were two Google Sheets ("anyone with the link can view"); the first request copies both over, once.
+const DIR_SHEETS = { installers: '1zvf2JgnTFn1r2lC1DLDl8e8w7lhmqr0y_R01JueQD9k', transporters: '1FCOUi-6FNZaxEYLiDk4fVUfYY2AqWRM2Ck_iIIMlrOw' };
+const DIR_COLS = ['ID', 'Name', 'Phone', 'Base Location', 'Area Interested', 'Vehicle Type', 'Vehicle Number'];
+const dirKind = (v) => (v === 'installers' || v === 'transporters' ? v : '');
+/** Rows of one sheet as the app read them: columns found by their headings; a row needs a name and a 10-digit number. */
+function dirFromTable(kind, t) {
+  const h = t.labels.map((x) => String(x).trim().toLowerCase());
+  let rows = t.rows;
+  // a sheet whose headings Google did not recognise gives them as its first row
+  if (!h.some((x) => x.includes('name')) && rows.length) { const f = rows[0].map((x) => String(x).trim().toLowerCase()); if (f.some((x) => x.includes('name'))) { h.splice(0, h.length, ...f); rows = rows.slice(1); } }
+  const col = (...keys) => h.findIndex((x) => keys.some((k) => x.includes(k)));
+  const c = { name: col('name'), phone: col('phone', 'mobile', 'contact'), loc: col('base location', 'location', 'city'), area: col('area'), type: col('vehicle type', 'type'), no: col('vehicle number', 'vehicle no', 'number plate') };
+  const v = (r, i) => (i >= 0 && r[i] != null ? clean(String(r[i]).replace(/\s+/g, ' '), 200) : '');
+  return rows.map((r) => ({ kind, name: v(r, c.name).slice(0, 120), phone: last10(v(r, c.phone)), location: v(r, c.loc).slice(0, 120), area: kind === 'installers' ? v(r, c.area) : '',
+    vehicle_type: kind === 'transporters' ? v(r, c.type).slice(0, 60) : '', vehicle_no: kind === 'transporters' ? v(r, c.no).toUpperCase().replace(/\s/g, '').slice(0, 30) : '' }))
+    .filter((x) => x.name && x.phone.length === 10);
+}
+async function dirLoad(lists) {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    await conn.query(`DELETE FROM ${T('circle_directory')}`);
+    for (const x of lists.installers.concat(lists.transporters)) await conn.query(`INSERT INTO ${T('circle_directory')} (kind, name, phone, location, area, vehicle_type, vehicle_no, by_name, at_ms) VALUES (?,?,?,?,?,?,?,?,?)`, [x.kind, x.name, x.phone, x.location, x.area, x.vehicle_type, x.vehicle_no, 'Copied from the sheet', 0]);
+    await conn.commit();
+  } catch (e) { await conn.rollback(); throw e; } finally { conn.release(); }
+  await setting('circle_dir_at', String(Date.now()));
+}
+let dirCopying = null;
+/** Copies the two sheets over the first time; nothing is kept unless both came through. */
+async function dirReady() {
+  if (Number(await setting('circle_dir_at'))) return;
+  if (!dirCopying) dirCopying = (async () => {
+    const lists = {};
+    for (const kind of Object.keys(DIR_SHEETS)) {
+      const r = await fetch(`https://docs.google.com/spreadsheets/d/${DIR_SHEETS[kind]}/gviz/tq?tqx=out:json&headers=1`, { signal: AbortSignal.timeout(25000) });
+      const t = r.ok ? await r.text() : '';
+      if (!t || t.trimStart().startsWith('<')) throw new Error(`Could not read the ${kind} sheet.`);
+      lists[kind] = dirFromTable(kind, gvizTable(t));
+      if (!lists[kind].length) throw new Error(`The ${kind} sheet came back empty.`);
+    }
+    await dirLoad(lists);
+  })().finally(() => { dirCopying = null; });
+  return dirCopying;
+}
+async function dirRows(kind) {
+  const [rows] = await pool.query(`SELECT * FROM ${T('circle_directory')} WHERE kind = ? ORDER BY id`, [kind]);
+  return rows;
+}
+/** One list in the shape of its sheet (the app reads the columns by their headings), with the ID an edit needs. */
+async function dirCsv(kind) {
+  await dirReady();
+  return [DIR_COLS].concat((await dirRows(kind)).map((r) => [r.id, r.name, r.phone, r.location, r.area, r.vehicle_type, r.vehicle_no])).map((r) => r.map(csvCell).join(',')).join('\n') + '\n';
+}
+/** Adds a person to a list (no id) or corrects one (id). Founders, sales managers and accountants. */
+async function dirSave(u, d) {
+  need(u, 'directory');
+  await dirReady();
+  const kind = dirKind(d.list); if (!kind) throw new Error('Choose Installers or Transporters.');
+  const x = { name: clean(d.name, 120), phone: String(d.phone == null ? '' : d.phone).replace(/\D/g, ''), location: clean(d.location, 120), area: kind === 'installers' ? clean(d.area, 200) : '',
+    vehicle_type: kind === 'transporters' ? clean(d.vehicleType, 60) : '', vehicle_no: kind === 'transporters' ? clean(d.vehicleNo, 30).toUpperCase().replace(/\s/g, '') : '' };
+  if (x.phone.length === 12 && x.phone.startsWith('91')) x.phone = x.phone.slice(2);
+  if (x.name.length < 2) throw new Error('Enter the name.');
+  if (!/^[6-9]\d{9}$/.test(x.phone)) throw new Error('Enter the 10-digit mobile number.');
+  if (!x.location) throw new Error('Enter the location.');
+  const id = Number(d.id) || 0;
+  const [same] = await pool.query(`SELECT id, name FROM ${T('circle_directory')} WHERE kind = ? AND phone = ? AND id <> ?`, [kind, x.phone, id]);
+  if (same.length) throw new Error(`${x.phone} is already in the list as ${same[0].name}.`);
+  const vals = [x.name, x.phone, x.location, x.area, x.vehicle_type, x.vehicle_no, u.name, Date.now()];
+  if (id) {
+    const [r] = await pool.query(`UPDATE ${T('circle_directory')} SET name=?, phone=?, location=?, area=?, vehicle_type=?, vehicle_no=?, by_name=?, at_ms=? WHERE id = ? AND kind = ?`, vals.concat([id, kind]));
+    if (!r.affectedRows) throw new Error('This entry is no longer in the list. Refresh and try again.');
+    return { ok: true, id };
+  }
+  const [r] = await pool.query(`INSERT INTO ${T('circle_directory')} (kind, name, phone, location, area, vehicle_type, vehicle_no, by_name, at_ms) VALUES (?,?,?,?,?,?,?,?,?)`, [kind].concat(vals));
+  return { ok: true, id: r.insertId, added: true };
+}
+
 // ---- what the Google office script asks
 const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 async function handle(body) {
@@ -241,6 +320,7 @@ async function handle(body) {
     if (b.kind === 'stockCancel') return await stockCancel(u);
     if (b.kind === 'stockSubmit') return await stockSubmit(u, d);
     if (b.kind === 'setPhoto') return await setPhoto(u, d);
+    if (b.kind === 'dirSave') return await dirSave(u, d);
     return { ok: false, error: 'unknown kind' };
   } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 300) }; }
 }
@@ -254,4 +334,4 @@ async function state() {
   return { since: new Date(at).toISOString().slice(0, 16), products: cur.length, counts: Number(c.n), countRows: Number(c.r), photos: Number(p.n), mark, check: Math.round(cur.reduce((t, r) => t + (Number(r.qty) || 0) * r.pid.length, 0) * 1000) };
 }
 
-module.exports = { state, key, moved, handle, load, importFromSheet, gvizTable, tabRows, stockStatus, stockStart, stockSubmit, stockCancel, stockCountDetail, countDetail, current, history, setMin, putPhoto, photoRows, photosCsv, photoFile, when, GODOWN };
+module.exports = { dirReady, dirLoad, dirFromTable, dirRows, dirCsv, dirSave, state, key, moved, handle, load, importFromSheet, gvizTable, tabRows, stockStatus, stockStart, stockSubmit, stockCancel, stockCountDetail, countDetail, current, history, setMin, putPhoto, photoRows, photosCsv, photoFile, when, GODOWN };
