@@ -146,6 +146,12 @@ http.createServer(async (req, res) => {
       let body; try { body = await raw(req, 9 * 1024 * 1024); } catch (_) { return send(res, 413, JSON.stringify({ ok: false, error: 'Too large to send.' }), 'application/json'); }
       return send(res, 200, JSON.stringify(await require('./circle').handle(body)), 'application/json');
     }
+    // Installers and transporters: public like the two sheets were ("anyone with the link can view"); the app shows them to Surya Saathis
+    if (p === '/api/circle/installers.csv' || p === '/api/circle/transporters.csv') {
+      if (req.method !== 'GET') return send(res, 405, 'GET only', 'text/plain');
+      try { return send(res, 200, await require('./circle').dirCsv(p.slice(12, -4)), 'text/csv; charset=utf-8', { 'Cache-Control': 'public, max-age=30' }); }
+      catch (e) { console.error('Directory list:', e.message); return send(res, 404, 'Not here yet', 'text/plain'); }
+    }
     if (p === '/api/circle/photos.csv' || p.startsWith('/api/circle/photo/')) {
       if (req.method !== 'GET') return send(res, 405, 'GET only', 'text/plain');
       const ci = require('./circle');

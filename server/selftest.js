@@ -506,6 +506,23 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
     assert.ok((await ask('setPhoto', 'Founder', { id: 'Panels | P2 | Adani' })).ok); assert.strictEqual(ci.photoFile(fname), null, 'a removed photo is not kept');
     const sp = v.pricesStockPage({ user, moved: true, godown: ci.GODOWN, current: await ci.current(), history: await ci.history(5), count: null });
     assert.ok(sp.includes('Save minimum levels') && sp.includes('SC-1') && v.pricesStockPage({ user, moved: true, count: await ci.countDetail(st.draft.id) }).includes('Difference') && v.pricesStockPage({ user, moved: false, key: 'kk' }).includes('kk'));
+    { // installers and transporters: copied from the two sheets once, then added to and corrected from the app by founders, sales managers and accountants
+      const ins = ci.dirFromTable('installers', ci.gvizTable(g(['Name', 'Phone No.', 'Base Location', 'Area Interested'], [['mir zafar', '+91 62009 73446', 'Arwal', 'All Location'], ['No Phone', null, 'X', null]])));
+      const tr = ci.dirFromTable('transporters', ci.gvizTable(g(['Name', 'Mobile', 'Location', 'Vehicle Type', 'Vehicle Number'], [['Sahil Kumar', 7061788571, 'AIIMS Bhusaula', 'Pickup', 'br01 gl 6860']])));
+      assert.ok(ins.length === 1 && ins[0].phone === '6200973446' && ins[0].area === 'All Location' && tr[0].vehicle_no === 'BR01GL6860' && tr[0].phone === '7061788571');
+      await ci.dirLoad({ installers: ins, transporters: tr });
+      assert.ok(/NOACCESS/.test((await ask('dirSave', 'Dispatch', { list: 'installers', name: 'A B', phone: '9000000011', location: 'Patna' })).error));
+      assert.ok(/Installers or Transporters/.test((await ask('dirSave', 'Founder', { list: 'x', name: 'A B', phone: '9000000011', location: 'Patna' })).error));
+      assert.ok(/10-digit/.test((await ask('dirSave', 'Founder', { list: 'installers', name: 'A B', phone: '12345', location: 'Patna' })).error));
+      assert.ok(/already in the list/.test((await ask('dirSave', 'Accountant', { list: 'installers', name: 'Again', phone: '6200973446', location: 'Patna' })).error));
+      const add = await ask('dirSave', 'Sales Manager', { list: 'transporters', name: 'Ravi Tempo', phone: '+91 90000 00012', location: 'Bihta', vehicleType: 'Tempo', vehicleNo: 'br01 ab 1234', area: 'ignored' });
+      assert.ok(add.ok && add.added && add.id, JSON.stringify(add));
+      assert.ok((await ask('dirSave', 'Accountant', { list: 'transporters', id: add.id, name: 'Ravi Kumar', phone: '9000000012', location: 'Bihta', vehicleType: 'Tata Ace', vehicleNo: 'BR01AB1234' })).ok);
+      assert.ok(/no longer in the list/.test((await ask('dirSave', 'Founder', { list: 'installers', id: add.id, name: 'Ravi Kumar', phone: '9000000012', location: 'Bihta' })).error), 'an id of the other list changes nothing');
+      const tcsv = await ci.dirCsv('transporters'), icsv = await ci.dirCsv('installers');
+      assert.ok(tcsv.startsWith('"ID","Name","Phone","Base Location"') && tcsv.includes('"Ravi Kumar","9000000012","Bihta","","Tata Ace","BR01AB1234"') && !tcsv.includes('Ravi Tempo') && tcsv.split('\n').length === 4, tcsv);
+      assert.ok(icsv.includes('"mir zafar","6200973446","Arwal","All Location"') && icsv.split('\n').length === 3);
+    }
   }
   { // Bihar Solar Circle's office on this server: the real script in a worker, rows as the move loads them, founders' edits, the app's settings feed
     const co = require('./circle-office');

@@ -75,6 +75,7 @@ const TABLES = {
   // the login service (Team Directory): people, roles and PIN codes live here after its move; the sheet is kept as a copy
   // Bihar Solar Circle's office (partners, estimates log, tax invoices, app settings) once it runs here: its "sheet", and the copy back into the Google Sheet
   circle_rows: `sheet VARCHAR(80) NOT NULL, row_no INT NOT NULL, cells JSON NOT NULL, PRIMARY KEY (sheet, row_no)`,
+  circle_directory: `id INT AUTO_INCREMENT PRIMARY KEY, kind VARCHAR(20) NOT NULL, name VARCHAR(120) NOT NULL, phone VARCHAR(10) NOT NULL, location VARCHAR(120) NOT NULL DEFAULT '', area VARCHAR(200) NOT NULL DEFAULT '', vehicle_type VARCHAR(60) NOT NULL DEFAULT '', vehicle_no VARCHAR(30) NOT NULL DEFAULT '', by_name VARCHAR(120) NOT NULL DEFAULT '', at_ms BIGINT NOT NULL DEFAULT 0, KEY (kind)`,
   circle_outbox: `seq BIGINT AUTO_INCREMENT PRIMARY KEY, ops JSON NOT NULL, sent TINYINT NOT NULL DEFAULT 0, at DATETIME NOT NULL, KEY (sent, seq)`,
   auth_rows: `sheet VARCHAR(80) NOT NULL, row_no INT NOT NULL, cells JSON NOT NULL, PRIMARY KEY (sheet, row_no)`,
   auth_outbox: `seq BIGINT AUTO_INCREMENT PRIMARY KEY, ops JSON NOT NULL, sent TINYINT NOT NULL DEFAULT 0, at DATETIME NOT NULL, KEY (sent, seq)`,
