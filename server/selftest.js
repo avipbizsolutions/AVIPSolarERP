@@ -411,6 +411,15 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
     assert.ok((await pr.publish('Self Test')).ok); its = (await pr.latest()).data.items; assert.ok(its.some((x) => x.pid === 'Panels | P4 | Adani' && x.rate === '24') && !its.some((x) => x.pid === r.item.pid), 'the old ID came back');
     assert.strictEqual(await pr.repair(), 0); assert.strictEqual((await pr.pending()).length, 0);
     assert.strictEqual(pr.appRow({ pack: 'Pallet', rate_basis: 'Per Wp', min_qty: '31', notes: 'Pallet of 27 panels', rate: '1', in_stock: 1 })[13], 'Pallet of 31 panels');
+    { // the brochure: cards by product and brand, a pallet line joins its size, a line without a rate is left out
+      const br = require('./brochure'), pubB = await pr.latest();
+      const one = (pid, product, spec, rate, pack, min) => ({ pid, category: 'Panels', product, brand: 'Adani', spec, rate, rate_basis: 'Per Wp', gst: '5', min_qty: min || '1', pack: pack || '', in_stock: 1 });
+      const cs = br.cards([one('a', 'Topcon', '625 Wp', '25.25'), one('b', 'Topcon - Pallet Rate', '625 Wp', '25', 'Pallet', '36'), one('c', 'Topcon', '630 Wp', ''), one('d', 'Topcon', '640 Wp', '26')], { d: { on: false, manual: 0 }, a: { on: false, manual: 0 } }, [{ pid: 'a', url: 'https://x.example/p.jpg', product: 'Topcon', brand: 'Adani' }]);
+      assert.ok(cs.length === 1 && cs[0].cards.length === 1 && cs[0].cards[0].lines.length === 2 && cs[0].cards[0].lines[0].pallet.qty === '36' && !cs[0].cards[0].lines[1].pallet && !cs[0].cards[0].inStock && cs[0].cards[0].photo && cs[0].gst === '5', JSON.stringify(cs));
+      const made = await br.latest({ items: pubB.data.items, stock: {}, photos: [], updated: br.dmy(pubB.at), ownFile: () => null });
+      assert.ok(made.buf.slice(0, 5).toString() === '%PDF-' && made === await br.latest({ items: pubB.data.items, stock: {}, photos: [], updated: br.dmy(pubB.at), ownFile: () => null }) && /^\d{2}-[A-Z][a-z]{2}-\d{4}$/.test(br.dmy(pubB.at)), 'brochure');
+      assert.ok(v.pricesOfferPage({ data: pubB.data, at: pubB.at }).includes('/price-list.pdf'));
+    }
     assert.ok(v.pricesOfferPage({ data: (await pr.latest()).data, at: (await pr.latest()).at }).includes('B2B Price Offer') && v.pricesPage({ user, pub: await pr.latest(), count: 7, cats: 2 }).includes('/prices/app.js') && v.pricesPage({ user, pub: null }).includes('/prices/import'));
   }
   { // Sales systems: the sheet tab's shape in, edits, review, publish; the app's feed keeps the sheet tab's shape
