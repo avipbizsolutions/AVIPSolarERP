@@ -334,4 +334,4 @@ async function state() {
   return { since: new Date(at).toISOString().slice(0, 16), products: cur.length, counts: Number(c.n), countRows: Number(c.r), photos: Number(p.n), mark, check: Math.round(cur.reduce((t, r) => t + (Number(r.qty) || 0) * r.pid.length, 0) * 1000) };
 }
 
-module.exports = { dirReady, dirLoad, dirFromTable, dirRows, dirCsv, dirSave, state, key, moved, handle, load, importFromSheet, gvizTable, tabRows, stockStatus, stockStart, stockSubmit, stockCancel, stockCountDetail, countDetail, current, history, setMin, putPhoto, photoRows, photosCsv, photoFile, when, GODOWN };
+module.exports = { dirReady, dirLoad, dirFromTable, dirRows, dirCsv, dirSave, state, key, moved, handle, load, importFromSheet, gvizTable, tabRows, stockStatus, stockStart, stockSubmit, stockCancel, stockCountDetail, countDetail, current, history, setMin, putPhoto, photoRows, photosCsv, photoFile, ownFile, when, GODOWN };

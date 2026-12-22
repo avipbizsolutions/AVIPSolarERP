@@ -152,6 +152,15 @@ http.createServer(async (req, res) => {
       try { return send(res, 200, await require('./circle').dirCsv(p.slice(12, -4)), 'text/csv; charset=utf-8', { 'Cache-Control': 'public, max-age=30' }); }
       catch (e) { console.error('Directory list:', e.message); return send(res, 404, 'Not here yet', 'text/plain'); }
     }
+    // the B2B price list as a brochure, for dealers (public): always the latest published rates, stock and product photos
+    if (p === '/price-list.pdf') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'GET only', 'text/plain');
+      const pr = require('./prices'), ci = require('./circle'), pub = await pr.latest();
+      if (!pub) return send(res, 404, 'Not here yet', 'text/plain');
+      const items = pub.data.items || [], br = require('./brochure');
+      const b = await br.latest({ items, stock: (await ci.moved()) ? pr.stockView(items, await ci.current(), await pr.manualPids()) : {}, photos: await ci.photoRows(items), updated: br.dmy(pub.at), ownFile: ci.ownFile });
+      return send(res, 200, b.buf, 'application/pdf', { 'Content-Disposition': `inline; filename="AVIP-Solar-B2B-Price-List-${br.day().short}.pdf"`, 'Cache-Control': 'public, max-age=60', 'X-Content-Type-Options': 'nosniff' });
+    }
     if (p === '/api/circle/photos.csv' || p.startsWith('/api/circle/photo/')) {
       if (req.method !== 'GET') return send(res, 405, 'GET only', 'text/plain');
       const ci = require('./circle');
