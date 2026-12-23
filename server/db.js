@@ -99,16 +99,25 @@ const ADDED = [
   ['sales_visits', 'franchise', 'TINYINT NOT NULL DEFAULT 0'], // the executive is a franchisee (reports to the founders)
   ['sales_leads', 'franchise', 'TINYINT NOT NULL DEFAULT 0'],
   ['app_devices', 'push_token', 'VARCHAR(500) NULL'], // where Firebase reaches this phone (push notifications)
-  ['price_items', 'rate_fr', 'VARCHAR(20) NULL'], // the franchisee's rate of a line; not part of the 16 columns the app reads
+  // the franchisee's rate of a line; not part of the 16 columns the app reads. It starts equal to the rate, in the working copy
+  // and in the list partners see now, so nothing shows as changed until a founder types a different one.
+  ['price_items', 'rate_fr', 'VARCHAR(20) NULL', async () => {
+    await pool.query(`UPDATE ${T('price_items')} SET rate_fr = rate`);
+    const [[p]] = await pool.query(`SELECT id, data FROM ${T('price_publish')} ORDER BY id DESC LIMIT 1`);
+    if (!p) return;
+    const d = JSON.parse(p.data);
+    for (const it of d.items || []) if (it.rate_fr === undefined) it.rate_fr = String(it.rate == null ? '' : it.rate);
+    await pool.query(`UPDATE ${T('price_publish')} SET data = ? WHERE id = ?`, [JSON.stringify(d), p.id]);
+  }],
   ['app_devices', 'shell', "VARCHAR(20) NOT NULL DEFAULT ''"], // 'solar' when the report came from a section of the one AVIP Solar app
 ];
 async function migrate() {
   for (const [name, cols] of Object.entries(TABLES)) {
     await pool.query(`CREATE TABLE IF NOT EXISTS ${T(name)} (${cols}) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
   }
-  for (const [table, col, def] of ADDED) {
+  for (const [table, col, def, once] of ADDED) {
     const [[has]] = await pool.query('SELECT COUNT(*) n FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?', [PREFIX + table, col]);
-    if (!has.n) await pool.query(`ALTER TABLE ${T(table)} ADD COLUMN ${col} ${def}`);
+    if (!has.n) { await pool.query(`ALTER TABLE ${T(table)} ADD COLUMN ${col} ${def}`); if (once) await once(); } // `once` runs only when the column is new
   }
 }
 async function dropAll() { // self-test only: refuses to touch the real tables
