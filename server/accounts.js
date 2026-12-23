@@ -188,14 +188,14 @@ async function partyFromForm(f, by, conn) {
   const [r] = await db.query(`INSERT INTO ${T('acc_parties')} (${cols.join(', ')}, created_by, created_at, updated_by, updated_at) VALUES (${cols.map(() => '?').join(', ')}, ?, NOW(), ?, NOW())`, [...cols.map((c) => p[c]), by, by]);
   return Object.assign({ id: r.insertId }, p, { snapshot: p });
 }
-/** The party's account: opening balance, invoices, money in and out, with the running balance (+ they owe us). */
-async function statement(id, from, to) {
+/** The party's account: opening balance, invoices, money in and out, with the running balance (+ they owe us). `extra`: lines from elsewhere (the app's invoices). */
+async function statement(id, from, to, extra) {
   const p = await party(id); if (!p) return null;
   const [docs] = await pool.query(`SELECT id, number, date, total, status FROM ${T('acc_docs')} WHERE party_id = ? AND kind = 'invoice' AND status <> 'Cancelled'`, [p.id]);
   const [pays] = await pool.query(`SELECT id, number, date, amount, dir, mode, ref, doc_id FROM ${T('acc_payments')} WHERE party_id = ? AND status <> 'Cancelled'`, [p.id]);
   const all = [].concat(docs.map((d) => ({ date: d.date, kind: 'Tax invoice', no: d.number, link: '/accounts/invoices/view?id=' + d.id, dr: d.total, cr: 0 })),
     pays.map((m) => ({ date: m.date, kind: m.dir === 'in' ? 'Payment in' : 'Payment out', no: m.number, link: '/accounts/payments/view?id=' + m.id, note: [m.mode, m.ref].filter(Boolean).join(' · '),
-      dr: m.dir === 'out' ? m.amount : 0, cr: m.dir === 'in' ? m.amount : 0 })))
+      dr: m.dir === 'out' ? m.amount : 0, cr: m.dir === 'in' ? m.amount : 0 })), extra || [])
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.kind < b.kind ? -1 : 1));
   let bal = paise(p.opening);
   const before = all.filter((x) => from && x.date < from); for (const x of before) bal += paise(x.dr) - paise(x.cr);

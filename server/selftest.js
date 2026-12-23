@@ -433,6 +433,29 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
       assert.ok((await pr.discard()).ok); assert.strictEqual(await fr(), '24000.5');
     }
   }
+  { // Accounts and the Solar Circle app: the app's B2B customers are parties, and its tax invoices count in their account
+    const A = require('./accounts'), AC = require('./accounts-circle'), AV = require('./accounts-views'), n0 = (await A.parties()).length;
+    const own=await A.saveParty({kind:'Customer',name:'Kriti Enterprises',state:'10',mobile:'9000000005'},'T');
+    const d=AC.shape([
+     {'Surya Saathi Company':'M/S Gopal Battery Center','Contact Person':'Gautam Kumar',Mobile:'9000000001','GST No':'10AWXPK3302J1ZM',City:'Vaishali'},
+     {'Surya Saathi Company':'Kriti Enterprises','Contact Person':'',Mobile:9000000005,'GST No':'10ASEPC5802A1ZV',City:'Patna'},
+     {'Surya Saathi Company':'Green Way Energy LLP','Contact Person':'',Mobile:'9000000003','GST No':'',City:''},
+     {'Surya Saathi Company':'','Contact Person':'',Mobile:'',  'GST No':'',City:''}],
+     [{'Invoice No':'AVC/1','Invoice Date':new Date(Date.UTC(2026,11,20,20,0,0)),Status:'Issued',Customer:'M/S Gopal Battery Center',Mobile:'9000000001',GSTIN:'10AWXPK3302J1ZM','Invoice Total':118000,'Amount Received':50000},
+      {'Invoice No':'AVC/2','Invoice Date':new Date(Date.UTC(2026,11,21,5,0,0)),Status:'Cancelled',Customer:'M/S Gopal Battery Center',Mobile:'9000000001',GSTIN:'10AWXPK3302J1ZM','Invoice Total':999,'Amount Received':0},
+      {'Invoice No':'AVC/3','Invoice Date':new Date(Date.UTC(2026,11,22,5,0,0)),Status:'Issued',Customer:'Walk in Traders',Mobile:'9000000009',GSTIN:'','Invoice Total':'2,360','Amount Received':''}]);
+    assert.strictEqual(d.customers.length,3);assert.strictEqual(d.invoices.length,2);assert.strictEqual(d.invoices[0].date,'2026-12-21');
+    AC._set(d);
+    assert.strictEqual(await AC.sync(),3);assert.strictEqual(await AC.sync(),0,'a second look adds nobody');
+    let rows=await AC.addTo(await A.parties());
+    assert.strictEqual(rows.length,n0+4);
+    const k=rows.find(r=>r.id===own);assert.ok(k.mobile==='9000000005'&&(k.gstin==='10ASEPC5802A1ZV'),'the party that was there is kept and filled');
+    const g=rows.find(r=>r.name==='M/S Gopal Battery Center');assert.ok(g&&g.app===1&&Number(g.billed)===118000&&Number(g.got)===50000&&g.balance===68000&&g.place==='Vaishali',JSON.stringify(g));
+    const w=rows.find(r=>r.name==='Walk in Traders');assert.ok(w&&w.balance===2360&&w.state==='10');
+    const st=await A.statement(g.id,'','',await AC.entries(g.id));assert.ok(st.rows.length===2&&st.closing===68000&&st.rows[0].kind==='Tax invoice (app)'||st.rows[1].kind==='Tax invoice (app)',JSON.stringify(st.rows));
+    assert.ok(AV.partiesPage({rows,q:'',kind:''}).includes('incl. 1 from the app')&&AV.statementPage({st,from:'',to:''}).includes('/circle/invoices?no=AVC%2F1'));
+    AC._set(null);assert.strictEqual((await AC.addTo(await A.parties())).length,n0+4);assert.deepStrictEqual(await AC.entries(g.id),[]);
+  }
   { // Sales systems: the sheet tab's shape in, edits, review, publish; the app's feed keeps the sheet tab's shape
     const sy = require('./systems');
     const sheet = '"Ongrid Residential Solar Project",,,\n"Category Name","2 kw Saathi","3 kw Smart",""\n"Panel Brand","Adani","Microtek",""\n"DCR Panel Wattage","540","600",""\n"No. of Panels","4","5",""\n"Non-DCR Panel Wattage","","",""\n"No. of Panels","","",""\n"Total No. of Panels","4","5",""\n"Total Panel Wattage","2,160","3,000",""\n"Best Price (GST Incl.)","₹110,265","₹185,470",""\n"Maximum Discount","0","5,000",""\n';
