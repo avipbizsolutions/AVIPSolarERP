@@ -90,6 +90,14 @@ const page = (r, what) => { ok(r, what); const h = String(r.body); assert.ok(h.i
   assert.strictEqual((await A.docs('quote')).length, 0, 'nothing saved on check');
   r = ok(await call(founder, 'POST', '/accounts/quotes/new', Object.assign({ go: 'save' }, qf)), 'quote save');
   const qid = idOf(r);
+  { // Duplicate in the list opens a new form filled from the quotation; nothing is saved until the form is
+    const n = (await A.docs('quote', {})).length, d = await A.doc(qid);
+    assert.ok(page(await call(founder, 'GET', '/accounts/quotes'), 'quotes').includes(`<a href="/accounts/quotes/new?copy=${qid}">Duplicate</a>`));
+    const h = page(await call(founder, 'GET', '/accounts/quotes/new?copy=' + qid), 'duplicate');
+    assert.ok(h.includes('Copied from ' + d.number), 'says what it is a copy of');
+    assert.ok(!h.includes(`name="ref" value="${d.ref}"`) && !/name="id" value="\d/.test(h), 'a document of its own');
+    assert.strictEqual((await A.docs('quote', {})).length, n);
+  }
   const q1 = await A.doc(qid);
   assert.ok(/^AVQ\/\d\d-\d\d\/001$/.test(q1.number) && q1.status === 'Open' && q1.lines.length === 2 && !q1.b2b && q1.party.name === 'Ramesh Kumar', JSON.stringify(q1).slice(0, 300));
   assert.strictEqual(Number(q1.total), 199000 + 531, 'inclusive total');

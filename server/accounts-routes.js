@@ -172,7 +172,7 @@ async function handle(c) {
     }
     if (p === base + '/new' || p === base + '/edit') {
       const editing = p.endsWith('/edit');
-      let f = { date: A.today(), ref: crypto.randomUUID(), lines: [] };
+      let f = { date: A.today(), ref: crypto.randomUUID(), lines: [] }, copied = '';
       if (editing) {
         const d = await A.doc(q.id); if (!d || d.kind !== kind) return go(res, base), true;
         if (kind === 'invoice' && !can.manage) return back(base + '/view?id=' + d.id, 'Only founders and accounts can edit a tax invoice.', true), true;
@@ -181,11 +181,12 @@ async function handle(c) {
         const d = await A.doc(q.quote || q.copy);
         if (d) Object.assign(f, formOf(d), q.quote && d.kind === 'quote' ? { from_quote: d.id, terms: undefined } : {}, kind !== d.kind ? { terms: undefined, valid_till: '' } : {});
         if (kind === 'quote') f.valid_till = '';
+        if (d && q.copy && d.kind === kind) copied = `Copied from ${d.number}. Check it and save; it is saved under a new number and ${d.number} stays as it is.`;
       } else if (q.party) {
         const r = await A.party(q.party);
         if (r) Object.assign(f, { party_id: r.id, p_name: r.name, p_gstin: r.gstin, p_mobile: r.mobile, p_email: r.email, p_address: r.address, p_place: r.place, p_pincode: r.pincode, p_state: r.state });
       }
-      page((editing ? 'Edit ' : 'New ') + K.one, AV.docFormPage(kind, { user, s, f, editing, parties: await A.parties(), products: await products(), note, error }), 200, true); return true;
+      page((editing ? 'Edit ' : 'New ') + K.one, AV.docFormPage(kind, { user, s, f, editing, parties: await A.parties(), products: await products(), note: note || copied, error }), 200, true); return true;
     }
     if (p === base + '/view' || p === base + '/pdf' || p === base + '/cancel') {
       const d = await A.doc(q.id); if (!d || d.kind !== kind) return go(res, base), true;
