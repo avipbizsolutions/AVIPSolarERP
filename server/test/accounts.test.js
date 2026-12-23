@@ -64,6 +64,23 @@ const page = (r, what) => { ok(r, what); const h = String(r.body); assert.ok(h.i
   r = ok(await call(founder, 'POST', '/accounts/parties/save', { name: 'Module Supplier Pvt Ltd', kind: 'Supplier', gstin: '29AAGCB7383J1Z4', state: '29', opening: '-50000' }), 'supplier');
   const sup = idOf(r);
 
+  // a franchisee: a type of its own, chosen on the party page or on the form, and only for the party that was picked
+  r = ok(await call(founder, 'POST', '/accounts/parties/save', { name: 'Araria Franchise', kind: 'Franchisee', state: '10' }), 'franchisee');
+  const frId = idOf(r);
+  assert.strictEqual((await A.party(frId)).kind, 'Franchisee');
+  assert.deepStrictEqual((await A.parties({ kind: 'Franchisee' })).map((x) => x.name), ['Araria Franchise']);
+  assert.ok(/<option value="Franchisee" selected>|<option selected value="Franchisee">/.test(page(await call(founder, 'GET', '/accounts/quotes/new?party=' + frId), 'franchisee quote form')), 'the form knows the type');
+  const pf = (o) => Object.assign({ p_name: 'Araria Franchise', p_state: '10' }, o);
+  await A.partyFromForm(pf({}), 'T'); await A.partyFromForm(pf({ p_kind: 'Customer' }), 'T');
+  assert.strictEqual((await A.party(frId)).kind, 'Franchisee', 'not changed by a form that did not pick the party');
+  await A.partyFromForm(pf({ party_id: String(frId), p_kind: 'Customer' }), 'T'); assert.strictEqual((await A.party(frId)).kind, 'Customer');
+  await db.pool.query(`DELETE FROM ${db.T('acc_parties')} WHERE id = ?`, [frId]);
+  { // the form's products carry both rates, per panel where the list is per watt
+    const pr = require('../prices'), was = pr.latest;
+    pr.latest = async () => ({ data: { hsn: [], items: [{ category: 'P', product: 'Bifacial DCR', brand: 'Adani', spec: '540 Wp', wp: '540', rate: '23.25', rate_fr: '22.75', rate_basis: 'Per Wp', unit: 'Panel', gst: '5' }, { category: 'P', product: 'Wire', rate: '40', rate_fr: '', rate_basis: 'Per Mtr', unit: 'Mtr', gst: '18' }] } });
+    try { assert.deepStrictEqual((await R.products()).map((x) => [x.rate, x.fr]), [[12555, 12285], [40, 0]]); } finally { pr.latest = was; }
+  }
+
   // a B2C quotation with GST-inclusive rates, for a new name: check page first, then save
   const ln = (i, o) => Object.fromEntries(Object.entries(o).map(([k, x]) => ['l' + i + '_' + k, x]));
   const qf = Object.assign({ ref: 'q-ref-00000001', date: A.today(), btype: 'B2C', inclusive: '1', p_name: 'Ramesh Kumar', p_mobile: '9431000000', p_address: 'Danapur', p_place: 'Patna', p_pincode: '801503', p_state: '10', n: '3', terms: 'Valid 15 days' },

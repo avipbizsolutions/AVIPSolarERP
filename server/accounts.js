@@ -116,7 +116,7 @@ const clean = (s, n) => String(s === undefined || s === null ? '' : s).replace(/
 const one = (s, n) => clean(s, n).replace(/\s+/g, ' ');
 
 // ---------------------------------------------------------------- parties
-const KINDS = ['Customer', 'Supplier', 'Both'];
+const KINDS = ['Customer', 'Franchisee', 'Supplier', 'Both']; // a franchisee is a customer who gets the franchisee rate of the price list
 function partyIn(f) {
   const p = {
     kind: KINDS.includes(f.kind) ? f.kind : 'Customer', name: one(f.name, 160), gstin: one(f.gstin, 15).toUpperCase().replace(/\s/g, ''),
@@ -144,7 +144,7 @@ async function parties(o) {
     FROM ${T('acc_parties')} p ORDER BY p.name`);
   for (const r of rows) r.balance = rs(paise(r.opening) + paise(r.billed) - paise(r.got) + paise(r.paid));
   const q = String(o.q || '').toLowerCase();
-  return rows.filter((r) => (!o.kind || r.kind === o.kind || r.kind === 'Both') && (!q || [r.name, r.gstin, r.mobile, r.place].join(' ').toLowerCase().includes(q)));
+  return rows.filter((r) => (!o.kind || r.kind === o.kind || (r.kind === 'Both' && o.kind !== 'Franchisee')) && (!q || [r.name, r.gstin, r.mobile, r.place].join(' ').toLowerCase().includes(q)));
 }
 async function party(id) { const [[r]] = await pool.query(`SELECT * FROM ${T('acc_parties')} WHERE id = ?`, [Number(id) || 0]); return r || null; }
 async function saveParty(f, by) {
@@ -167,12 +167,16 @@ async function saveParty(f, by) {
 /** The party a quotation or invoice form names: the one picked from the list, or one with the same GSTIN or name, or a new one. */
 async function partyFromForm(f, by, conn) {
   const db = conn || pool;
-  const p = partyIn({ kind: 'Customer', name: f.p_name, gstin: f.p_gstin, mobile: f.p_mobile, email: f.p_email, address: f.p_address, place: f.p_place, pincode: f.p_pincode, state: f.p_state });
+  const p = partyIn({ kind: f.p_kind, name: f.p_name, gstin: f.p_gstin, mobile: f.p_mobile, email: f.p_email, address: f.p_address, place: f.p_place, pincode: f.p_pincode, state: f.p_state });
   let row = null;
   if (Number(f.party_id)) { const [[r]] = await db.query(`SELECT * FROM ${T('acc_parties')} WHERE id = ?`, [Number(f.party_id)]); if (r && r.name === p.name) row = r; }
   if (!row && p.gstin) { const [[r]] = await db.query(`SELECT * FROM ${T('acc_parties')} WHERE gstin = ?`, [p.gstin]); row = r || null; }
   if (!row) { const [[r]] = await db.query(`SELECT * FROM ${T('acc_parties')} WHERE name = ?`, [p.name]); row = r || null; }
   if (row) {
+    // the type chosen on the form is saved only for the party picked from the list, not for one merely found by its GSTIN or name
+    if (Number(f.party_id) === row.id && KINDS.includes(f.p_kind) && f.p_kind !== row.kind) {
+      await db.query(`UPDATE ${T('acc_parties')} SET kind = ?, updated_by = ?, updated_at = NOW() WHERE id = ?`, [f.p_kind, by, row.id]); row.kind = f.p_kind;
+    }
     // details typed on the form fill what the party's record is missing; nothing it already has is overwritten
     const fill = {};
     for (const k of ['gstin', 'mobile', 'email', 'address', 'place', 'pincode']) if (!row[k] && p[k]) fill[k] = p[k];
@@ -591,6 +595,6 @@ async function overview() {
     topDue: recv.sort((a, b) => b.balance - a.balance).slice(0, 8), ewbDue: ewbDue.n, parties: ps.length };
 }
 
-module.exports = { DEFAULTS, settings, saveSettings, banksOf, companyLines, STATES, UNITS, RATES, MODES, KINDS, EWB_MODES, gstinOk, compute, hsnSummary, num, today, fyOf, fyRange, addDays, isDay,
+module.exports = { partyFromForm, DEFAULTS, settings, saveSettings, banksOf, companyLines, STATES, UNITS, RATES, MODES, KINDS, EWB_MODES, gstinOk, compute, hsnSummary, num, today, fyOf, fyRange, addDays, isDay,
   parties, party, saveParty, partyIn, docIn, statement, createDoc, editDoc, cancelDoc, setQuoteStatus, doc, docs, received, setIrn, createPayment, payment, payments, cancelPayment,
   saveEwb, setEwbNo, ewbJson, tallyXml, registerCsv, overview };
