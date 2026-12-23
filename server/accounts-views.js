@@ -99,7 +99,7 @@ ${kind === 'invoice' ? `<a class="btn o" href="/accounts/invoices.csv?${qs(f)}">
 ${d.rows.map((r) => `<tr><td style="white-space:nowrap">${dmy(r.date)}</td><td><a href="${K.base}/view?id=${r.id}"><b>${esc(r.number)}</b></a></td><td>${esc(r.party.name)}${r.party.gstin ? '<br><span class="mut">' + esc(r.party.gstin) + '</span>' : ''}</td>
 <td>${r.b2b ? 'B2B' : 'B2C'}</td><td class="n">${inr(r.taxable)}</td><td class="n">${inr(Number(r.cgst) + Number(r.sgst) + Number(r.igst))}</td><td class="n"><b>${inr(r.total)}</b></td>
 ${kind === 'invoice' ? `<td class="n">${r.status === 'Cancelled' ? '' : inr(Number(r.total) - Number(r.received))}</td><td>${r.ewb_no ? esc(r.ewb_no) : r.status !== 'Cancelled' && r.total > 50000 ? `<a href="/accounts/ewaybill?id=${r.id}">Make</a>` : ''}</td>` : `<td>${dmy(r.valid_till)}${r.converted_to ? '<br><span class="mut">' + esc(r.converted_to) + '</span>' : ''}</td>`}
-<td>${statusTag(r)}</td><td style="white-space:nowrap">${kind === 'quote' && r.status !== 'Converted' && r.status !== 'Cancelled' ? `<a href="${K.base}/edit?id=${r.id}">Edit</a> · ` : ''}<a href="${K.base}/pdf?id=${r.id}">PDF</a></td></tr>`).join('') || `<tr><td colspan="11" class="mut">No ${K.many.toLowerCase()} match.</td></tr>`}
+<td>${statusTag(r)}</td><td style="white-space:nowrap">${kind === 'quote' && r.status !== 'Converted' && r.status !== 'Cancelled' ? `<a href="${K.base}/edit?id=${r.id}">Edit</a> · ` : ''}${kind === 'quote' ? `<a href="${K.base}/new?copy=${r.id}">Duplicate</a> · ` : ''}<a href="${K.base}/pdf?id=${r.id}">PDF</a></td></tr>`).join('') || `<tr><td colspan="11" class="mut">No ${K.many.toLowerCase()} match.</td></tr>`}
 </tbody></table></div>`;
 }
 
@@ -177,7 +177,7 @@ function docViewPage(kind, d) {
 ${kind === 'quote' && live && r.status !== 'Converted' ? `<a class="btn" href="/accounts/invoices/new?quote=${r.id}">Make tax invoice</a>${r.status !== 'Accepted' ? post('/accounts/quotes/status', 'Mark accepted', hidden('status', 'Accepted')) : ''}${r.status !== 'Lost' ? post('/accounts/quotes/status', 'Mark lost', hidden('status', 'Lost')) : ''}` : ''}
 ${kind === 'quote' && r.status !== 'Converted' && live ? `<a class="btn o" href="/accounts/quotes/edit?id=${r.id}">Edit</a>` : ''}
 ${kind === 'invoice' && live ? `<a class="btn o" href="/accounts/payments/new?dir=in&party=${r.party_id}&doc=${r.id}">Record payment</a><a class="btn o" href="/accounts/ewaybill?id=${r.id}">E-way bill</a>${can.manage && !r.irn && !r.ewb_no ? `<a class="btn o" href="/accounts/invoices/edit?id=${r.id}">Edit</a>` : ''}` : ''}
-<a class="btn o" href="${kind === 'quote' ? '/accounts/quotes/new?copy=' + r.id : '/accounts/invoices/new?copy=' + r.id}">Copy to new</a>
+<a class="btn o" href="${kind === 'quote' ? '/accounts/quotes/new?copy=' + r.id : '/accounts/invoices/new?copy=' + r.id}">${kind === 'quote' ? 'Duplicate' : 'Copy to new'}</a>
 ${live && can.manage ? `<a href="${K.base}/cancel?id=${r.id}" style="color:var(--bad)">Cancel ${K.one}</a>` : ''}</div>
 <div class="grid2"><div class="box"><span class="mut" style="font-size:12px;font-weight:600">${kind === 'quote' ? 'QUOTATION FOR' : 'BILLED TO'}</span><br><b><a href="/accounts/parties/view?id=${r.party_id}">${esc(r.party.name)}</a></b><br>
 ${esc([r.party.address, r.party.place, r.party.pincode].filter(Boolean).join(', '))}<br>GSTIN: ${esc(r.party.gstin || 'Unregistered')}${r.party.mobile ? '<br>Mobile: ' + esc(r.party.mobile) : ''}<br>Place of supply: ${esc(A.STATES[r.pos])} (${esc(r.pos)})</div>
