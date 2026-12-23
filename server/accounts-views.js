@@ -39,7 +39,7 @@ ${o.topDue.map((p) => `<tr><td><a href="/accounts/parties/view?id=${p.id}">${esc
 function partiesPage(d) {
   const tot = d.rows.reduce((a, r) => a + Number(r.balance), 0);
   return `<h1>Parties</h1><p class="sub">${d.rows.length} parties · net balance ${inr(tot)} (+ means they owe us). B2B customers of the Solar Circle app are listed here too, with their app invoices.</p>${notes(d)}
-<form class="f" method="get" action="/accounts/parties"><label>Search<input name="q" value="${esc(d.q)}" placeholder="name, GSTIN, mobile, town"></label><label>Type${sel('kind', [['', 'All'], 'Customer', 'Supplier'], d.kind)}</label><button>Show</button>
+<form class="f" method="get" action="/accounts/parties"><label>Search<input name="q" value="${esc(d.q)}" placeholder="name, GSTIN, mobile, town"></label><label>Type${sel('kind', [['', 'All'], 'Customer', 'Franchisee', 'Supplier'], d.kind)}</label><button>Show</button>
 <a class="btn" href="/accounts/parties/new">New party</a><a class="btn o" href="/accounts/parties.csv">Download CSV</a></form>
 <div class="tw"><table><thead><tr><th>Name</th><th>Type</th><th>GSTIN</th><th>Mobile</th><th>Town / State</th><th class="n">Invoiced</th><th class="n">Received</th><th class="n">Paid out</th><th class="n">Balance</th><th></th></tr></thead><tbody>
 ${d.rows.map((r) => `<tr><td><a href="/accounts/parties/view?id=${r.id}"><b>${esc(r.name)}</b></a></td><td>${esc(r.kind)}</td><td>${esc(r.gstin) || '<span class="mut">Unregistered</span>'}</td><td>${esc(r.mobile)}</td>
@@ -113,6 +113,8 @@ function docFormPage(kind, d) {
   const blanks = Math.max(3, 5 - lines.length); for (let i = 0; i < blanks; i++) lines.push({ desc: '', hsn: '', qty: '', unit: 'NOS', rate: '', disc: '', gst: 18 });
   const b2b = f.btype ? f.btype === 'B2B' : !!f.p_gstin;
   const incl = f.inclusive === undefined ? !b2b : f.inclusive === '1';
+  const known = (d.parties || []).find((p) => p.id === Number(f.party_id));
+  const pkind = f.p_kind || (known && known.kind) || 'Customer';
   const action = d.editing ? `${K.base}/edit` : `${K.base}/new`;
   const row = (l, i) => `<tr><td class="w-desc"><input name="l${i}_desc" value="${esc(l.desc)}" maxlength="300" list="acc-products" placeholder="Item or service"></td>
 <td style="width:92px"><input name="l${i}_hsn" value="${esc(l.hsn)}" inputmode="numeric" maxlength="8"></td><td style="width:80px"><input name="l${i}_qty" value="${esc(l.qty)}" inputmode="decimal"></td>
@@ -120,7 +122,7 @@ function docFormPage(kind, d) {
 <td style="width:70px"><input name="l${i}_disc" value="${esc(l.disc || '')}" inputmode="decimal" placeholder="0"></td><td style="width:80px">${sel('l' + i + '_gst', A.RATES.map((r) => [r, r + '%']), l.gst === '' || l.gst === undefined ? 18 : l.gst)}</td>
 <td class="n acc-amt" style="width:110px"></td><td style="width:30px"><button type="button" class="btn o acc-del" title="Remove" style="padding:4px 9px">×</button></td></tr>`;
   const products = (d.products || []).slice(0, 600);
-  const data = { parties: (d.parties || []).map((p) => ({ id: p.id, name: p.name, gstin: p.gstin, mobile: p.mobile, email: p.email, address: p.address, place: p.place, pincode: p.pincode, state: p.state })),
+  const data = { parties: (d.parties || []).map((p) => ({ id: p.id, name: p.name, kind: p.kind, gstin: p.gstin, mobile: p.mobile, email: p.email, address: p.address, place: p.place, pincode: p.pincode, state: p.state })),
     products, home: s.state, roundOff: s.roundOff !== '0' };
   return `${STYLE}<h1>${d.editing ? 'Edit ' + K.one + ' ' + esc(f.no) : 'New ' + K.one}</h1>${notes(d)}
 ${d.editing && kind === 'invoice' ? '<div class="note">The number stays. The earlier values are kept in the invoice\'s history.</div>' : ''}
@@ -135,17 +137,18 @@ ${kind === 'quote' ? `<label>Valid till<input type="date" name="valid_till" valu
 <label>GSTIN<input name="p_gstin" maxlength="15" value="${esc(f.p_gstin)}" style="text-transform:uppercase"></label><label>Mobile<input name="p_mobile" inputmode="numeric" maxlength="13" value="${esc(f.p_mobile)}"></label>
 <label>Email<input name="p_email" type="email" maxlength="120" value="${esc(f.p_email)}"></label><label style="grid-column:span 2">Address<input name="p_address" maxlength="300" value="${esc(f.p_address)}"></label>
 <label>Town / city<input name="p_place" maxlength="80" value="${esc(f.p_place)}"></label><label>PIN code<input name="p_pincode" inputmode="numeric" maxlength="6" value="${esc(f.p_pincode)}"></label>
-<label>State / place of supply${sel('p_state', states, f.p_state || s.state)}</label></div>
-<p class="sub" style="margin:-6px 0 0">A new name is saved as a new party. With a GSTIN the place of supply is the GSTIN's state; ${esc(A.STATES[s.state])} means CGST + SGST, any other state IGST.</p></div>
+<label>State / place of supply${sel('p_state', states, f.p_state || s.state)}</label><label>Party type${sel('p_kind', A.KINDS, pkind)}</label></div>
+<p class="sub" style="margin:-6px 0 0">A new name is saved as a new party. With a GSTIN the place of supply is the GSTIN's state; ${esc(A.STATES[s.state])} means CGST + SGST, any other state IGST. The party type is saved with the party; a Franchisee gets the franchisee rates.</p></div>
 <h2>Items</h2><div class="tw"><table class="acc-lines"><thead><tr><th>Description</th><th>HSN/SAC</th><th>Qty</th><th>Unit</th><th>Rate (₹)</th><th>Disc %</th><th>GST</th><th class="n">Amount</th><th></th></tr></thead>
 <tbody id="acc-rows">${lines.map(row).join('')}</tbody></table></div>${hidden('n', lines.length)}
 <div class="acc-act"><button type="button" class="btn o" id="acc-add">+ Add item</button><span class="mut" style="font-size:13px">Pick a product from the B2B price list or type any item. Blank rows are left out.</span></div>
+<p class="sub" id="acc-ratenote" aria-live="polite" style="margin:0"></p>
 <div class="acc-tot" id="acc-tot"></div>
 <div class="acc-g"><label style="grid-column:1/-1">Notes printed on the ${K.one} (optional)<textarea name="notes" rows="2" maxlength="500">${esc(f.notes || '')}</textarea></label>
 <label style="grid-column:1/-1">Terms and conditions (one per line)<textarea name="terms" rows="4" maxlength="1500">${esc(f.terms === undefined ? (kind === 'quote' ? s.quoteTerms : s.invTerms) : f.terms)}</textarea></label></div>
 <div class="acc-act"><button name="go" value="check">Check ${K.one}</button><a class="btn o" href="${d.editing ? K.base + '/view?id=' + f.id : K.base}">Cancel</a></div>
 <datalist id="acc-parties">${data.parties.map((p) => `<option value="${esc(p.name)}">`).join('')}</datalist><datalist id="acc-products">${products.map((p) => `<option value="${esc(p.desc)}">`).join('')}</datalist>
-</form><script type="application/json" id="acc-data">${JSON.stringify(data).replace(/</g, '\\u003c')}</script><script src="/accounts/app.js"></script>`;
+</form><script type="application/json" id="acc-data">${JSON.stringify(data).replace(/</g, '\\u003c')}</script><script src="/accounts/app.js?v=2"></script>`;
 }
 
 /** Before saving: the document as it will be, with the total in words; "Looks right" saves it, "Change" goes back to the form. */
@@ -154,7 +157,7 @@ function docCheckPage(kind, d) {
   const intra = d.pos === d.s.state;
   const keep = Object.entries(f).filter(([k]) => k !== 'go' && k !== 'csrf').map(([k, v]) => hidden(k, v)).join('');
   return `${STYLE}<h1>Check the ${K.one}</h1><p class="sub">Nothing is saved until you press "Looks right".</p>
-<div class="box"><p style="margin:0"><b style="font-size:17px">${esc(p.name)}</b> · ${p.gstin ? 'GSTIN ' + esc(p.gstin) + ' · B2B' : 'Unregistered · B2C'}<br><span class="mut">${esc([p.address, p.place, p.pincode].filter(Boolean).join(', '))} · place of supply ${esc(A.STATES[d.pos])} (${intra ? 'CGST + SGST' : 'IGST'}) · ${d.inclusive ? 'rates include GST' : 'rates without GST'} · dated ${dmy(f.date)}</span></p>
+<div class="box"><p style="margin:0"><b style="font-size:17px">${esc(p.name)}</b> · ${p.gstin ? 'GSTIN ' + esc(p.gstin) + ' · B2B' : 'Unregistered · B2C'}${p.kind === 'Franchisee' ? ' · <b>Franchisee</b>' : ''}<br><span class="mut">${esc([p.address, p.place, p.pincode].filter(Boolean).join(', '))} · place of supply ${esc(A.STATES[d.pos])} (${intra ? 'CGST + SGST' : 'IGST'}) · ${d.inclusive ? 'rates include GST' : 'rates without GST'} · dated ${dmy(f.date)}</span></p>
 <div class="tw" style="margin-top:12px"><table><thead><tr><th>#</th><th>Description</th><th>HSN</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Taxable</th><th class="n">GST</th><th class="n">Amount</th></tr></thead><tbody>
 ${c.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.desc)}</td><td>${esc(l.hsn)}</td><td class="n">${l.qty} ${esc(l.unit)}</td><td class="n">${inr(l.rate)}${l.disc ? '<br><span class="mut">less ' + l.disc + '%</span>' : ''}</td><td class="n">${inr(l.taxable)}</td><td class="n">${inr(l.cgst + l.sgst + l.igst)}<br><span class="mut">@ ${l.gst}%</span></td><td class="n">${inr(l.amount)}</td></tr>`).join('')}
 </tbody><tfoot><tr><td colspan="5">Taxable value</td><td class="n">${inr(c.taxable)}</td><td></td><td></td></tr>

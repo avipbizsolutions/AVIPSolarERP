@@ -38,12 +38,34 @@
     h += '<span><b>Total</b></span><b style="font-size:19px">' + fmt(total) + '</b>';
     tot.innerHTML = h;
   }
+  // the price list's rate for this party: a franchisee gets the franchisee rate, or the B2B rate where none is typed
+  var kind = $('p_kind').value;
+  function listRate(p, k) { return k === 'Franchisee' && p.fr ? p.fr : p.rate; }
+  // the list's rates are without GST; on a form with GST-inclusive rates they are shown with GST added
+  function withGst(r, g) { return Math.round(r * (1 + g / 100) * 100) / 100; }
+  function note() {
+    var missing = [];
+    if (kind === 'Franchisee') rows.querySelectorAll('input[name$="_desc"]').forEach(function (i) { var p = prod[i.value.trim().toLowerCase()]; if (p && !p.fr) missing.push(p.desc); });
+    document.getElementById('acc-ratenote').textContent = kind !== 'Franchisee' ? '' : 'Franchisee rates are used.' + (missing.length ? ' No franchisee rate in the price list, so the B2B rate is used for: ' + missing.join(', ') + '.' : '');
+  }
+  // when the party type changes, rows still at the list's rate move to the new one; a rate typed by hand stays
+  function setKind(k) {
+    var was = kind; kind = k; $('p_kind').value = k;
+    if (was !== k) rows.querySelectorAll('tr').forEach(function (tr) {
+      var f = function (n) { return tr.querySelector('[name$="_' + n + '"]'); };
+      var p = prod[f('desc').value.trim().toLowerCase()]; if (!p) return;
+      var old = listRate(p, was), now = listRate(p, k), g = Number(f('gst').value) || 0, r = num(f('rate').value);
+      if (r === old) f('rate').value = now; else if (r === withGst(old, g)) f('rate').value = withGst(now, g);
+    });
+    note(); calc();
+  }
   function fillParty() {
     var p = byName[String($('p_name').value || '').trim().toLowerCase()];
     if (!p) { $('party_id').value = ''; return; }
     $('party_id').value = p.id;
     ['gstin', 'mobile', 'email', 'address', 'place', 'pincode'].forEach(function (k) { $('p_' + k).value = p[k] || ''; });
     if (p.state) $('p_state').value = p.state;
+    setKind(p.kind || 'Customer');
     var b = form.querySelector('input[name="btype"][value="' + (p.gstin ? 'B2B' : 'B2C') + '"]'); if (b) { b.checked = true; }
     var inc = form.querySelector('input[name="inclusive"][value="' + (p.gstin ? '0' : '1') + '"]'); if (inc && !form.dataset.touched) inc.checked = true;
     calc();
@@ -55,11 +77,8 @@
     if (p.hsn) f('hsn').value = p.hsn;
     if (p.unit) f('unit').value = p.unit;
     if (p.gst !== undefined && p.gst !== '') f('gst').value = String(Number(p.gst));
-    if (p.rate && !num(f('rate').value)) {
-      // the price list's rates are without GST; on a form with GST-inclusive rates they are shown with GST added
-      var r = Number(p.rate), g = Number(f('gst').value) || 0;
-      f('rate').value = radio('inclusive') === '1' ? (Math.round(r * (1 + g / 100) * 100) / 100) : r;
-    }
+    var r = listRate(p, kind);
+    if (r && !num(f('rate').value)) f('rate').value = radio('inclusive') === '1' ? withGst(r, Number(f('gst').value) || 0) : r;
     if (!num(f('qty').value)) f('qty').value = 1;
     calc();
   }
@@ -73,14 +92,14 @@
     if (!e.target.classList.contains('acc-del')) return;
     var trs = rows.querySelectorAll('tr'), tr = e.target.closest('tr');
     if (trs.length > 1) tr.remove(); else tr.querySelectorAll('input').forEach(function (i) { i.value = ''; });
-    renumber(); calc();
+    renumber(); note(); calc();
   });
-  rows.addEventListener('change', fillProduct);
+  rows.addEventListener('change', function (e) { fillProduct(e); note(); });
   form.addEventListener('input', calc);
-  form.addEventListener('change', function (e) { if (e.target.name === 'p_name') fillParty(); else calc(); });
+  form.addEventListener('change', function (e) { if (e.target.name === 'p_name') fillParty(); else if (e.target.name === 'p_kind') setKind(e.target.value); else calc(); });
   form.querySelectorAll('input[name="btype"]').forEach(function (r) {
     r.addEventListener('change', function () { var inc = form.querySelector('input[name="inclusive"][value="' + (r.value === 'B2C' ? '1' : '0') + '"]'); if (inc && !form.dataset.touched) inc.checked = true; calc(); });
   });
   form.querySelectorAll('input[name="inclusive"]').forEach(function (r) { r.addEventListener('change', function () { form.dataset.touched = '1'; }); });
-  calc();
+  note(); calc();
 })();

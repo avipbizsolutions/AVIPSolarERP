@@ -27,9 +27,8 @@ async function products() {
     if (!desc || seen.has(desc.toLowerCase())) continue; seen.add(desc.toLowerCase());
     const cands = hsn.filter((h) => h.category === it.category);
     const h = cands.find((x) => x.word && desc.toLowerCase().includes(String(x.word).toLowerCase())) || cands.find((x) => !x.word);
-    let rate = Number(it.rate) || 0;
-    if (/wp/i.test(it.rate_basis || '') && Number(it.wp) > 0) rate = Math.round(rate * Number(it.wp) * 100) / 100;
-    out.push({ desc, hsn: h ? String(h.code).replace(/\D/g, '').slice(0, 8) : '', unit: unitOf(it.unit), rate, gst: it.gst === '' ? '' : Number(it.gst) });
+    const each = (r) => { const n = Number(r) || 0; return /wp/i.test(it.rate_basis || '') && Number(it.wp) > 0 ? Math.round(n * Number(it.wp) * 100) / 100 : n; };
+    out.push({ desc, hsn: h ? String(h.code).replace(/\D/g, '').slice(0, 8) : '', unit: unitOf(it.unit), rate: each(it.rate), fr: each(it.rate_fr), gst: it.gst === '' ? '' : Number(it.gst) });
   }
   return out;
 }
@@ -94,7 +93,7 @@ async function handle(c) {
             // the check page: everything worked out, nothing saved
             let d;
             try {
-              const pr = A.partyIn({ kind: 'Customer', name: f.p_name, gstin: f.p_gstin, mobile: f.p_mobile, email: f.p_email, address: f.p_address, place: f.p_place, pincode: f.p_pincode, state: f.p_state });
+              const pr = A.partyIn({ kind: f.p_kind, name: f.p_name, gstin: f.p_gstin, mobile: f.p_mobile, email: f.p_email, address: f.p_address, place: f.p_place, pincode: f.p_pincode, state: f.p_state });
               const di = await A.docIn(kind, f);
               d = { party: Object.assign(pr, { gstin: pr.gstin || '' }), c: di.c, pos: di.pos, inclusive: di.inclusive };
             } catch (e) { await again(e.message); return true; }
@@ -151,11 +150,11 @@ async function handle(c) {
 
   if (p === '/accounts/parties' || p === '/accounts/parties.csv') {
     const AC = require('./accounts-circle'); await AC.sync(); // the app's B2B customers are parties too, even ones added a moment ago
-    const rows = await AC.addTo(await A.parties({ q: clip(q.q, 60), kind: ['Customer', 'Supplier'].includes(q.kind) ? q.kind : '' }));
+    const rows = await AC.addTo(await A.parties({ q: clip(q.q, 60), kind: ['Customer', 'Franchisee', 'Supplier'].includes(q.kind) ? q.kind : '' }));
     if (p.endsWith('.csv')) { csvOut(AV.partiesCsv(rows), `parties-${A.today()}.csv`); return true; }
     page('Parties', AV.partiesPage({ rows, q: clip(q.q, 60), kind: q.kind || '', note, error })); return true;
   }
-  if (p === '/accounts/parties/new') { page('New party', AV.partyFormPage({ user, p: { kind: q.kind === 'Supplier' ? 'Supplier' : 'Customer', state: s.state } })); return true; }
+  if (p === '/accounts/parties/new') { page('New party', AV.partyFormPage({ user, p: { kind: A.KINDS.includes(q.kind) ? q.kind : 'Customer', state: s.state } })); return true; }
   if (p === '/accounts/parties/edit') { const r = await A.party(q.id); if (!r) return go(res, '/accounts/parties'), true; page('Edit party', AV.partyFormPage({ user, p: r })); return true; }
   if (p === '/accounts/parties/view' || p === '/accounts/parties/statement.csv') {
     const st = await A.statement(q.id, range.from, range.to, await require('./accounts-circle').entries(q.id)); if (!st) return go(res, '/accounts/parties'), true;
