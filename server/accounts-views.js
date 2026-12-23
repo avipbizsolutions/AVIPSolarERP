@@ -99,7 +99,7 @@ ${kind === 'invoice' ? `<a class="btn o" href="/accounts/invoices.csv?${qs(f)}">
 ${d.rows.map((r) => `<tr><td style="white-space:nowrap">${dmy(r.date)}</td><td><a href="${K.base}/view?id=${r.id}"><b>${esc(r.number)}</b></a></td><td>${esc(r.party.name)}${r.party.gstin ? '<br><span class="mut">' + esc(r.party.gstin) + '</span>' : ''}</td>
 <td>${r.b2b ? 'B2B' : 'B2C'}</td><td class="n">${inr(r.taxable)}</td><td class="n">${inr(Number(r.cgst) + Number(r.sgst) + Number(r.igst))}</td><td class="n"><b>${inr(r.total)}</b></td>
 ${kind === 'invoice' ? `<td class="n">${r.status === 'Cancelled' ? '' : inr(Number(r.total) - Number(r.received))}</td><td>${r.ewb_no ? esc(r.ewb_no) : r.status !== 'Cancelled' && r.total > 50000 ? `<a href="/accounts/ewaybill?id=${r.id}">Make</a>` : ''}</td>` : `<td>${dmy(r.valid_till)}${r.converted_to ? '<br><span class="mut">' + esc(r.converted_to) + '</span>' : ''}</td>`}
-<td>${statusTag(r)}</td><td style="white-space:nowrap"><a href="${K.base}/pdf?id=${r.id}">PDF</a></td></tr>`).join('') || `<tr><td colspan="11" class="mut">No ${K.many.toLowerCase()} match.</td></tr>`}
+<td>${statusTag(r)}</td><td style="white-space:nowrap">${kind === 'quote' && r.status !== 'Converted' && r.status !== 'Cancelled' ? `<a href="${K.base}/edit?id=${r.id}">Edit</a> · ` : ''}<a href="${K.base}/pdf?id=${r.id}">PDF</a></td></tr>`).join('') || `<tr><td colspan="11" class="mut">No ${K.many.toLowerCase()} match.</td></tr>`}
 </tbody></table></div>`;
 }
 
