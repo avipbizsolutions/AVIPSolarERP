@@ -38,12 +38,12 @@ ${o.topDue.map((p) => `<tr><td><a href="/accounts/parties/view?id=${p.id}">${esc
 // ------------------------------------------------------------ parties
 function partiesPage(d) {
   const tot = d.rows.reduce((a, r) => a + Number(r.balance), 0);
-  return `<h1>Parties</h1><p class="sub">${d.rows.length} parties · net balance ${inr(tot)} (+ means they owe us)</p>${notes(d)}
+  return `<h1>Parties</h1><p class="sub">${d.rows.length} parties · net balance ${inr(tot)} (+ means they owe us). B2B customers of the Solar Circle app are listed here too, with their app invoices.</p>${notes(d)}
 <form class="f" method="get" action="/accounts/parties"><label>Search<input name="q" value="${esc(d.q)}" placeholder="name, GSTIN, mobile, town"></label><label>Type${sel('kind', [['', 'All'], 'Customer', 'Supplier'], d.kind)}</label><button>Show</button>
 <a class="btn" href="/accounts/parties/new">New party</a><a class="btn o" href="/accounts/parties.csv">Download CSV</a></form>
 <div class="tw"><table><thead><tr><th>Name</th><th>Type</th><th>GSTIN</th><th>Mobile</th><th>Town / State</th><th class="n">Invoiced</th><th class="n">Received</th><th class="n">Paid out</th><th class="n">Balance</th><th></th></tr></thead><tbody>
 ${d.rows.map((r) => `<tr><td><a href="/accounts/parties/view?id=${r.id}"><b>${esc(r.name)}</b></a></td><td>${esc(r.kind)}</td><td>${esc(r.gstin) || '<span class="mut">Unregistered</span>'}</td><td>${esc(r.mobile)}</td>
-<td>${esc([r.place, A.STATES[r.state]].filter(Boolean).join(', '))}</td><td class="n">${inr(r.billed)}</td><td class="n">${inr(r.got)}</td><td class="n">${inr(r.paid)}</td><td class="n"><b style="color:${r.balance > 0 ? 'var(--ok)' : r.balance < 0 ? 'var(--bad)' : 'inherit'}">${inr(r.balance)}</b></td>
+<td>${esc([r.place, A.STATES[r.state]].filter(Boolean).join(', '))}</td><td class="n">${inr(r.billed)}${r.app ? `<br><span class="mut" style="font-size:12px">incl. ${r.app} from the app</span>` : ''}</td><td class="n">${inr(r.got)}</td><td class="n">${inr(r.paid)}</td><td class="n"><b style="color:${r.balance > 0 ? 'var(--ok)' : r.balance < 0 ? 'var(--bad)' : 'inherit'}">${inr(r.balance)}</b></td>
 <td style="white-space:nowrap"><a href="/accounts/parties/edit?id=${r.id}">Edit</a></td></tr>`).join('') || '<tr><td colspan="10" class="mut">No parties yet. They are also added when you make a quotation or invoice for a new name.</td></tr>'}
 </tbody></table></div>`;
 }

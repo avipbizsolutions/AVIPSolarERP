@@ -1,0 +1,112 @@
+'use strict';
+// Accounts and the Solar Circle app share their customers: every B2B customer of the app (a Surya Saathi, or the customer of a
+// tax invoice made in the app) is also a party in Accounts, and the app's tax invoices count in that party's account.
+// The app's records stay where they are (the Solar Circle office); Accounts only reads them. Nothing here writes to the app.
+const { pool, T } = require('./db');
+const A = require('./accounts');
+
+const BY = 'Solar Circle app';
+const low = (x) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim().toLowerCase();
+const mob = (x) => { const d = String(x == null ? '' : x).replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; };
+const gst = (x) => { const g = String(x == null ? '' : x).toUpperCase().replace(/\s/g, ''); return g && A.gstinOk(g) ? g : ''; };
+const day = (v) => (v instanceof Date ? new Date(v.getTime() + 330 * 60000).toISOString().slice(0, 10) : String(v || '').slice(0, 10));
+const amt = (x) => { const n = Number(String(x == null ? '' : x).replace(/[₹,\s]/g, '')); return Number.isFinite(n) ? n : 0; };
+
+/** The app's customers and tax invoices as plain rows, from the two tabs of the Solar Circle office. */
+function shape(saathis, invoices) {
+  const customers = (saathis || []).map((r) => ({ name: String(r['Surya Saathi Company'] || r['Contact Person'] || '').replace(/\s+/g, ' ').trim().slice(0, 160), contact: String(r['Contact Person'] || '').trim(),
+    mobile: mob(r.Mobile), gstin: gst(r['GST No']), place: String(r.City || '').replace(/\s+/g, ' ').trim().slice(0, 80) })).filter((c) => c.name.length >= 2);
+  const inv = (invoices || []).filter((r) => String(r['Invoice No'] || '') && String(r.Status || '') !== 'Cancelled').map((r) => ({ no: String(r['Invoice No']), date: day(r['Invoice Date']),
+    name: String(r.Customer || '').replace(/\s+/g, ' ').trim().slice(0, 160), contact: String(r.Contact || '').trim(), mobile: mob(r.Mobile), gstin: gst(r.GSTIN), total: amt(r['Invoice Total']), got: amt(r['Amount Received']) }));
+  return { customers, invoices: inv };
+}
+
+// read at most once a minute; if the office cannot be read, Accounts goes on with what it has
+let kept = null;
+async function read() {
+  if (kept && Date.now() - kept.at < 60000) return kept.data;
+  try {
+    const co = require('./circle-office'), gas = require('./gas');
+    if (!(await co.moved())) return null;
+    const d = await co.read(gas, ['Surya Saathi', 'Tax Invoices']);
+    kept = { at: Date.now(), data: shape(co.objects(d['Surya Saathi'] || []), co.objects(d['Tax Invoices'] || [])) };
+    return kept.data;
+  } catch (e) { console.error('Accounts and Solar Circle:', String(e.message || e).slice(0, 160)); return kept ? kept.data : null; }
+}
+
+/** Which party a customer or an invoice of the app belongs to: by GSTIN, else by mobile, else by name. */
+function finder(parties) {
+  const g = new Map(), m = new Map(), n = new Map();
+  for (const p of parties) { if (p.gstin) g.set(p.gstin, p); if (p.mobile && !m.has(p.mobile)) m.set(p.mobile, p); n.set(low(p.name), p); }
+  return (c) => (c.gstin && g.get(c.gstin)) || (!c.gstin && c.mobile && m.get(c.mobile)) || n.get(low(c.name)) || (c.mobile && m.get(c.mobile)) || null;
+}
+
+/**
+ * Makes sure each customer of the app is a party. A party that is already there (same GSTIN, mobile or name) is kept as it is;
+ * only what it is missing (GSTIN, mobile, town) is filled in. Returns how many were added.
+ */
+async function sync(data) {
+  data = data || await read();
+  if (!data) return 0;
+  const [parties] = await pool.query(`SELECT id, name, gstin, mobile, place FROM ${T('acc_parties')}`);
+  let find = finder(parties), added = 0;
+  const seen = new Set();
+  for (const c of data.customers.concat(data.invoices.filter((i) => i.name.length >= 2))) {
+    const key = c.gstin || c.mobile || low(c.name); if (seen.has(key)) continue; seen.add(key);
+    try {
+      const p = find(c);
+      if (p && !(p.gstin && c.gstin && p.gstin !== c.gstin)) {
+        const fill = {}; if (!p.gstin && c.gstin) { fill.gstin = c.gstin; fill.state = c.gstin.slice(0, 2); } if (!p.mobile && c.mobile) fill.mobile = c.mobile; if (!p.place && c.place) fill.place = c.place;
+        if (Object.keys(fill).length) { await pool.query(`UPDATE ${T('acc_parties')} SET ${Object.keys(fill).map((k) => k + ' = ?').join(', ')}, updated_by = ?, updated_at = NOW() WHERE id = ?`, [...Object.values(fill), BY, p.id]); Object.assign(p, fill); }
+        continue;
+      }
+      // a new party; a name another party already has (a different GSTIN) gets its town or mobile added, as Tally needs each name once
+      let name = c.name; if (p || parties.some((x) => low(x.name) === low(name))) name = (c.name + ' (' + (c.place || c.mobile || c.gstin) + ')').slice(0, 160);
+      if (parties.some((x) => low(x.name) === low(name))) continue;
+      const row = { kind: 'Customer', name, gstin: c.gstin, mobile: c.mobile, place: c.place || '', state: c.gstin ? c.gstin.slice(0, 2) : '10', notes: ('B2B customer from the Solar Circle app' + (c.contact && low(c.contact) !== low(c.name) ? ' · ' + c.contact : '')).slice(0, 300) };
+      if (!A.STATES[row.state]) row.state = '10';
+      const cols = Object.keys(row);
+      const [r] = await pool.query(`INSERT INTO ${T('acc_parties')} (${cols.join(', ')}, email, address, pincode, opening, created_by, created_at, updated_by, updated_at) VALUES (${cols.map(() => '?').join(', ')}, '', '', '', 0, ?, NOW(), ?, NOW())`, [...cols.map((k) => row[k]), BY, BY]);
+      parties.push({ id: r.insertId, name, gstin: c.gstin, mobile: c.mobile, place: row.place }); find = finder(parties); added++;
+    } catch (e) { console.error('Accounts party from the app:', c.name, String(e.message || e).slice(0, 120)); }
+  }
+  return added;
+}
+
+/** The app's invoices of each party: Map(party id -> [invoice]). */
+function byParty(parties, data) {
+  const out = new Map(); if (!data) return out;
+  const find = finder(parties);
+  for (const i of data.invoices) { const p = find(i); if (!p) continue; if (!out.has(p.id)) out.set(p.id, []); out.get(p.id).push(i); }
+  return out;
+}
+/** Adds the app's invoices and what was received against them to the rows of the Parties list. */
+async function addTo(rows) {
+  const data = await read(); if (!data) return rows;
+  const [all] = await pool.query(`SELECT id, name, gstin, mobile FROM ${T('acc_parties')}`);
+  const map = byParty(all, data);
+  for (const r of rows) {
+    const list = map.get(r.id) || []; if (!list.length) continue;
+    const billed = list.reduce((a, i) => a + i.total, 0), got = list.reduce((a, i) => a + i.got, 0);
+    r.app = list.length; r.billed = Number(r.billed) + billed; r.got = Number(r.got) + got; r.balance = Math.round((Number(r.balance) + billed - got) * 100) / 100;
+  }
+  return rows;
+}
+/** The lines the app's invoices add to one party's account: the invoice, and what was received against it. */
+async function entries(partyId) {
+  const data = await read(); if (!data) return [];
+  const [all] = await pool.query(`SELECT id, name, gstin, mobile FROM ${T('acc_parties')}`);
+  const out = [];
+  for (const i of byParty(all, data).get(Number(partyId)) || []) {
+    const link = '/circle/invoices?no=' + encodeURIComponent(i.no);
+    out.push({ date: i.date, kind: 'Tax invoice (app)', no: i.no, link, dr: i.total, cr: 0 });
+    if (i.got > 0) out.push({ date: i.date, kind: 'Received (app)', no: i.no, link, note: 'as entered on the app invoice', dr: 0, cr: i.got });
+  }
+  return out;
+}
+
+// once a minute, on any Accounts page, so the party lists on the quotation, invoice and payment forms have them too
+let synced = 0;
+async function keepUp() { if (Date.now() - synced < 60000) return; synced = Date.now(); try { await sync(); } catch (e) { console.error('Accounts and Solar Circle:', String(e.message || e).slice(0, 160)); } }
+
+module.exports = { shape, sync, keepUp, addTo, entries, read, finder, _set: (data) => { kept = data ? { at: Date.now(), data } : null; } };
