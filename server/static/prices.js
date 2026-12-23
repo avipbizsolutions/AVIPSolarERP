@@ -4,11 +4,12 @@
   'use strict';
   var root = document.getElementById('grid'), bar = document.getElementById('pbar'), status = document.getElementById('pstatus');
   var S = { items: [], cats: [], pub: {}, stock: {}, csrf: '', q: '', only: '', undo: [] };
-  var COLS = [['product', 'Product', ''], ['brand', 'Brand', '120px'], ['spec', 'Spec', '96px'], ['unit', 'Unit', '84px'], ['min_qty', 'Min qty', '70px'], ['rate', 'Rate (₹)', '110px']];
+  var COLS = [['product', 'Product', ''], ['brand', 'Brand', '120px'], ['spec', 'Spec', '96px'], ['unit', 'Unit', '84px'], ['min_qty', 'Min qty', '70px'], ['rate', 'Rate (₹)', '110px'], ['rate_fr', 'Franchisee (₹)', '118px']];
+  function isRate(f) { return f === 'rate' || f === 'rate_fr'; }
   // Column widths: drag the line at the right of a heading. A dragged width is remembered in this browser;
   // Product takes whatever room is left unless it was dragged itself.
-  var WKEY = 'avip_prices_cols', WKEYS = ['mark', 'product', 'brand', 'spec', 'unit', 'min_qty', 'rate', 'calc', 'gst', 'qty', 'stock', 'acts'];
-  var WDEF = { mark: 44, product: 0, brand: 130, spec: 96, unit: 84, min_qty: 70, rate: 110, calc: 170, gst: 64, qty: 92, stock: 132, acts: 290 };
+  var WKEY = 'avip_prices_cols', WKEYS = ['mark', 'product', 'brand', 'spec', 'unit', 'min_qty', 'rate', 'rate_fr', 'calc', 'gst', 'qty', 'stock', 'acts'];
+  var WDEF = { mark: 44, product: 0, brand: 130, spec: 96, unit: 84, min_qty: 70, rate: 110, rate_fr: 118, calc: 170, gst: 64, qty: 92, stock: 132, acts: 290 };
   function savedW() { try { var o = JSON.parse(window.localStorage.getItem(WKEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
   function colWidths() {
     var sv = savedW(), w = {}, rest = 0;
@@ -41,7 +42,7 @@
     g.addEventListener('dblclick', function () { var sv = savedW(); delete sv[key]; try { window.localStorage.setItem(WKEY, JSON.stringify(sv)); } catch (er) { /* ignore */ } applyWidths(); });
     return g;
   }
-  var CMP = ['rate', 'product', 'brand', 'spec', 'unit', 'gst', 'min_qty', 'in_stock', 'notes', 'pack', 'category'];
+  var CMP = ['rate', 'rate_fr', 'product', 'brand', 'spec', 'unit', 'gst', 'min_qty', 'in_stock', 'notes', 'pack', 'category'];
   function el(tag, attrs, kids) {
     var e = document.createElement(tag), k;
     for (k in attrs || {}) { if (k === 'text') e.textContent = attrs[k]; else if (k === 'on') { for (var ev in attrs.on) e.addEventListener(ev, attrs.on[ev]); } else if (attrs[k] !== null && attrs[k] !== undefined) e.setAttribute(k, attrs[k]); }
@@ -87,10 +88,10 @@
   // the rate is shown with Indian commas (91,905) while not being typed in; typing shows the plain number
   function shown(f, v) {
     var t = v == null ? '' : String(v);
-    if (f !== 'rate' || t === '' || isNaN(Number(t))) return t;
+    if (!isRate(f) || t === '' || isNaN(Number(t))) return t;
     return Number(t).toLocaleString('en-IN', { maximumFractionDigits: 4 });
   }
-  function plain(f, v) { return f === 'rate' ? String(v == null ? '' : v).replace(/[,\s]/g, '') : v; }
+  function plain(f, v) { return isRate(f) ? String(v == null ? '' : v).replace(/[,\s]/g, '') : v; }
   function setRow(tr, it, force) {
     var c = changedFields(it);
     tr.className = c === null ? 'new' : c.length ? 'chg' : '';
@@ -154,12 +155,12 @@
   function rowEl(it) {
     var tds = [el('td', { class: 'mark' })];
     COLS.forEach(function (c) {
-      var inp = el('input', { 'data-f': c[0], 'aria-label': c[1], value: shown(c[0], it[c[0]]), placeholder: c[0] === 'rate' ? 'Not available' : null, inputmode: c[0] === 'rate' || c[0] === 'min_qty' ? 'decimal' : null, autocomplete: 'off',
-        class: (c[0] === 'product' ? (it.pack ? 'sub' : 'name') : '') + (c[0] === 'rate' || c[0] === 'min_qty' || c[0] === 'spec' ? ' num' : '') + (c[0] === 'rate' ? ' rate' : '') });
+      var inp = el('input', { 'data-f': c[0], 'aria-label': c[1], value: shown(c[0], it[c[0]]), placeholder: c[0] === 'rate' ? 'Not available' : c[0] === 'rate_fr' ? '—' : null, inputmode: isRate(c[0]) || c[0] === 'min_qty' ? 'decimal' : null, autocomplete: 'off',
+        class: (c[0] === 'product' ? (it.pack ? 'sub' : 'name') : '') + (isRate(c[0]) || c[0] === 'min_qty' || c[0] === 'spec' ? ' num' : '') + (c[0] === 'rate' ? ' rate' : '') });
       inp.addEventListener('change', function () { commit(it.pid, c[0], plain(c[0], inp.value)); });
       inp.addEventListener('keydown', onKey); inp.addEventListener('paste', onPaste);
-      inp.addEventListener('focus', function () { var cur = find(it.pid) || it; if (c[0] === 'rate') inp.value = cur.rate == null ? '' : cur.rate; inp.select(); });
-      if (c[0] === 'rate') inp.addEventListener('blur', function () { var cur = find(it.pid) || it; if (plain('rate', inp.value) === String(cur.rate == null ? '' : cur.rate)) inp.value = shown('rate', cur.rate); });
+      inp.addEventListener('focus', function () { var cur = find(it.pid) || it; if (isRate(c[0])) inp.value = cur[c[0]] == null ? '' : cur[c[0]]; inp.select(); });
+      if (isRate(c[0])) inp.addEventListener('blur', function () { var cur = find(it.pid) || it; if (plain(c[0], inp.value) === String(cur[c[0]] == null ? '' : cur[c[0]])) inp.value = shown(c[0], cur[c[0]]); });
       tds.push(el('td', {}, [inp]));
     });
     tds.push(el('td', { class: 'calc' }));
@@ -214,12 +215,12 @@
       var rows = S.items.filter(function (i) { return i.category === c.name; }), shown = rows.filter(visible);
       if ((S.q || S.only) && !shown.length) return;
       jump.appendChild(el('a', { href: '#cat' + ci, text: c.name }));
-      body.appendChild(el('tr', { class: 'cat', id: 'cat' + ci }, [el('td', { colspan: '12' }, [el('div', {}, [
+      body.appendChild(el('tr', { class: 'cat', id: 'cat' + ci }, [el('td', { colspan: '13' }, [el('div', {}, [
         el('b', { text: c.name }), el('span', { text: rows.length + (rows.length === 1 ? ' product' : ' products') + ' · GST ' + (c.gst || '—') + '% · rate ' + String(c.rate_basis || 'per unit').toLowerCase() }),
         el('button', { type: 'button', on: { click: function () { addItem(c.name, '', false); } } }, ['+ Add product'])])])]));
       shown.forEach(function (it) { body.appendChild(rowEl(it)); });
     });
-    if (!body.children.length) body.appendChild(el('tr', {}, [el('td', { colspan: '12', class: 'none', text: 'No product matches.' })]));
+    if (!body.children.length) body.appendChild(el('tr', {}, [el('td', { colspan: '13', class: 'none', text: 'No product matches.' })]));
     function th(key, text, right) { return el('th', { style: right ? 'text-align:right' : null }, [text || '', key === 'mark' ? null : grip(key, text || 'the buttons')]); }
     var head = el('thead', {}, [el('tr', {}, [th('mark')].concat(COLS.map(function (c) { return th(c[0], c[1], /rate|min_qty|spec/.test(c[0])); }),
       [th('calc', 'Works out to', true), th('gst', 'GST %', true), th('qty', 'Stock', true), th('stock', 'In stock'), th('acts')]))]);
