@@ -421,6 +421,17 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
       assert.ok(v.pricesOfferPage({ data: pubB.data, at: pubB.at }).includes('/price-list.pdf'));
     }
     assert.ok(v.pricesOfferPage({ data: (await pr.latest()).data, at: (await pr.latest()).at }).includes('B2B Price Offer') && v.pricesPage({ user, pub: await pr.latest(), count: 7, cats: 2 }).includes('/prices/app.js') && v.pricesPage({ user, pub: null }).includes('/prices/import'));
+    { // the franchisee's rate: typed like a rate, reviewed and published with the list, thrown away with it, and never in the app's 16 columns
+      const fp = (await pr.items())[0].pid, fr = async () => (await pr.items()).find((x) => x.pid === fp).rate_fr;
+      await pr.publish('Self Test');
+      await assert.rejects(pr.apply({ op: 'set', pid: fp, field: 'rate_fr', value: 'abc' }, 'Self Test'));
+      assert.strictEqual((await pr.apply({ op: 'set', pid: fp, field: 'rate_fr', value: '24,000.5' }, 'Self Test')).item.rate_fr, '24000.5');
+      const pf = (await pr.pending()).filter((c) => c.field === 'rate_fr'); assert.ok(pf.length === 1 && pf[0].label === 'Franchisee rate' && pf[0].from === '' && pf[0].to === '24000.5', JSON.stringify(pf));
+      assert.ok((await pr.publish('Self Test')).ok); assert.strictEqual((await pr.latest()).data.items.find((x) => x.pid === fp).rate_fr, '24000.5');
+      const feed = pr.pricesCsv((await pr.latest()).data); assert.ok(!feed.includes('24000.5') && feed.split('\n')[0].split(',').length === 16);
+      await pr.apply({ op: 'set', pid: fp, field: 'rate_fr', value: '' }, 'Self Test'); assert.strictEqual(await fr(), '');
+      assert.ok((await pr.discard()).ok); assert.strictEqual(await fr(), '24000.5');
+    }
   }
   { // Sales systems: the sheet tab's shape in, edits, review, publish; the app's feed keeps the sheet tab's shape
     const sy = require('./systems');

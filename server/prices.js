@@ -9,9 +9,11 @@ const SHEET = '1TEhXDY6fUY93h63IZzhWFwxA0pXwFkNflybA9hO9DVc';
 const COLS = [['ID', 'pid'], ['Category', 'category'], ['Icon', 'icon'], ['Product', 'product'], ['Brand', 'brand'], ['Spec', 'spec'], ['Unit', 'unit'], ['Rate', 'rate'],
   ['Rate Basis', 'rate_basis'], ['Wp', 'wp'], ['GST %', 'gst'], ['Min Qty', 'min_qty'], ['In Stock', 'in_stock'], ['Notes', 'notes'], ['Group', 'grp'], ['Pack', 'pack']];
 const FIELDS = COLS.map((c) => c[1]);
+// kept with each line and published with it, but not in the app's 16 columns: the rate for franchisees
+const EXTRA = ['rate_fr'];
 // what a founder may type in the grid, with its longest length
-const EDITABLE = { product: 200, brand: 80, spec: 80, unit: 40, rate: 20, gst: 8, min_qty: 10, notes: 200, pack: 40, in_stock: 1 };
-const LABEL = { product: 'Product', brand: 'Brand', spec: 'Spec', unit: 'Sold as', rate: 'Rate', gst: 'GST %', min_qty: 'Min qty', notes: 'Notes', pack: 'Pack', in_stock: 'In stock', category: 'Category' };
+const EDITABLE = { product: 200, brand: 80, spec: 80, unit: 40, rate: 20, rate_fr: 20, gst: 8, min_qty: 10, notes: 200, pack: 40, in_stock: 1 };
+const LABEL = { product: 'Product', brand: 'Brand', spec: 'Spec', unit: 'Sold as', rate: 'Rate', rate_fr: 'Franchisee rate', gst: 'GST %', min_qty: 'Min qty', notes: 'Notes', pack: 'Pack', in_stock: 'In stock', category: 'Category' };
 
 const s = (x, n) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim().slice(0, n || 200);
 /** A rate as typed ("25,000", " 23.5 ", "₹84") → "25000" / "23.5"; '' = not available. null = not a number. */
@@ -87,7 +89,7 @@ async function setManual(pid, on, by) {
 function hsnCsv(data) { return toCsv([['Category (as in App Prices)', 'Product name contains (optional)', 'HSN/SAC', 'Source / note']].concat((data.hsn || []).map((h) => [h.category, h.word || '', h.code, h.note || '']))); }
 
 // ---- the working copy
-const clean = (r) => { const o = {}; for (const f of FIELDS) o[f] = f === 'in_stock' ? (r.in_stock ? 1 : 0) : String(r[f] == null ? '' : r[f]); o.pos = Number(r.pos) || 0; return o; };
+const clean = (r) => { const o = {}; for (const f of FIELDS) o[f] = f === 'in_stock' ? (r.in_stock ? 1 : 0) : String(r[f] == null ? '' : r[f]); for (const f of EXTRA) o[f] = String(r[f] == null ? '' : r[f]); o.pos = Number(r.pos) || 0; return o; };
 async function items() { const [rows] = await pool.query(`SELECT * FROM ${T('price_items')} ORDER BY pos, pid`); return rows.map(clean); }
 async function cats() { const [rows] = await pool.query(`SELECT name, pos, icon, gst, rate_basis, unit FROM ${T('price_cats')} ORDER BY pos, name`); return rows; }
 async function hsn() { const [rows] = await pool.query(`SELECT id, category, word, code, note FROM ${T('price_hsn')} ORDER BY pos, id`); return rows; }
@@ -106,7 +108,7 @@ function diff(work, pub) {
     const o = was.get(it.pid);
     if (!o) { out.push({ kind: 'new', pid: it.pid, name: name(it), category: it.category, to: it.rate }); continue; }
     was.delete(it.pid);
-    for (const f of ['rate', 'product', 'brand', 'spec', 'unit', 'gst', 'min_qty', 'in_stock', 'notes', 'pack', 'category']) {
+    for (const f of ['rate', 'rate_fr', 'product', 'brand', 'spec', 'unit', 'gst', 'min_qty', 'in_stock', 'notes', 'pack', 'category']) {
       const a = f === 'in_stock' ? (o.in_stock ? 'Yes' : 'No') : String(o[f] == null ? '' : o[f]), b = f === 'in_stock' ? (it.in_stock ? 'Yes' : 'No') : String(it[f] == null ? '' : it[f]);
       if (a !== b) out.push({ kind: 'change', pid: it.pid, name: name(it), category: it.category, field: f, label: LABEL[f] || f, from: a, to: b });
     }
@@ -182,8 +184,8 @@ async function load(data, by) {
     let pos = 0;
     for (const it of data.items || []) {
       pos += 10;
-      await conn.query(`INSERT INTO ${T('price_items')} (pid, pos, category, icon, product, brand, spec, unit, rate, rate_basis, wp, gst, min_qty, in_stock, notes, grp, pack, updated_by, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)`,
-        [it.pid, pos, it.category, it.icon || '', it.product, it.brand || '', it.spec || '', it.unit || '', it.rate || '', it.rate_basis || '', it.wp || '', it.gst || '', it.min_qty || '', it.in_stock ? 1 : 0, it.notes || '', it.grp || '', it.pack || '', by || '']);
+      await conn.query(`INSERT INTO ${T('price_items')} (pid, pos, category, icon, product, brand, spec, unit, rate, rate_basis, wp, gst, min_qty, in_stock, notes, grp, pack, rate_fr, updated_by, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)`,
+        [it.pid, pos, it.category, it.icon || '', it.product, it.brand || '', it.spec || '', it.unit || '', it.rate || '', it.rate_basis || '', it.wp || '', it.gst || '', it.min_qty || '', it.in_stock ? 1 : 0, it.notes || '', it.grp || '', it.pack || '', it.rate_fr || '', by || '']);
     }
     pos = 0;
     for (const h of data.hsn || []) { pos += 10; await conn.query(`INSERT INTO ${T('price_hsn')} (pos, category, word, code, note) VALUES (?,?,?,?,?)`, [pos, h.category, h.word || '', h.code, h.note || '']); }
@@ -245,7 +247,7 @@ async function apply(op, by) {
     const f = String(op.field || ''), pid = slug(op.pid);
     if (!(f in EDITABLE)) throw new Error('That cannot be changed.');
     let v;
-    if (f === 'rate') { v = rateOf(op.value); if (v === null) throw new Error('Rate must be a number, e.g. 23.50 or 15000. Leave it empty for "not available".'); }
+    if (f === 'rate' || f === 'rate_fr') { v = rateOf(op.value); if (v === null) throw new Error('Rate must be a number, e.g. 23.50 or 15000. Leave it empty for "not available".'); }
     else if (f === 'gst') { v = numOf(op.value, 28); if (v === null) throw new Error('GST % must be a number up to 28.'); }
     else if (f === 'min_qty') { v = numOf(op.value, 100000); if (v === null) throw new Error('Quantity must be a number.'); }
     else if (f === 'in_stock') v = op.value === true || op.value === 1 || op.value === '1' ? 1 : 0;
@@ -324,4 +326,4 @@ async function saveHsn(rows) {
 }
 async function history(n) { const [rows] = await pool.query(`SELECT id, at, by_name, n_changes, changes FROM ${T('price_publish')} ORDER BY id DESC LIMIT ?`, [n || 30]); return rows.map((r) => { let ch = []; try { ch = JSON.parse(r.changes || '[]'); } catch (_) {} return { id: r.id, at: r.at, by: r.by_name, n: r.n_changes, changes: ch }; }); }
 
-module.exports = { COLS, FIELDS, EDITABLE, LABEL, rateOf, parseCsv, toCsv, pricesCsv, stockView, manualPids, setManual, hsnCsv, items, cats, hsn, latest, working, pending, diff, publish, discard, importFromSheet, fromSheet, apply, repair, reuseIds, saveHsn, history, appRow };
+module.exports = { COLS, FIELDS, EXTRA, EDITABLE, LABEL, rateOf, parseCsv, toCsv, pricesCsv, stockView, manualPids, setManual, hsnCsv, items, cats, hsn, latest, working, pending, diff, publish, discard, importFromSheet, fromSheet, apply, repair, reuseIds, saveHsn, history, appRow };
