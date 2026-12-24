@@ -19,7 +19,6 @@ async function products() {
   let pub = null; try { pub = await require('./prices').latest(); } catch (_) {}
   if (!pub) return [];
   const hsn = pub.data.hsn || [];
-  const unitOf = (u) => { const x = String(u || '').toLowerCase(); return /^m(tr|eter|etre)?s?$/.test(x) ? 'MTR' : /^kg/.test(x) ? 'KGS' : /^set/.test(x) ? 'SET' : /^roll/.test(x) ? 'ROL' : /^box/.test(x) ? 'BOX' : /^(pc|pcs|piece)/.test(x) ? 'PCS' : 'NOS'; };
   const out = [], seen = new Set();
   for (const it of pub.data.items || []) {
     if (String(it.rate || '') === '') continue;
@@ -28,7 +27,7 @@ async function products() {
     const cands = hsn.filter((h) => h.category === it.category);
     const h = cands.find((x) => x.word && desc.toLowerCase().includes(String(x.word).toLowerCase())) || cands.find((x) => !x.word);
     const each = (r) => { const n = Number(r) || 0; return /wp/i.test(it.rate_basis || '') && Number(it.wp) > 0 ? Math.round(n * Number(it.wp) * 100) / 100 : n; };
-    out.push({ desc, hsn: h ? String(h.code).replace(/\D/g, '').slice(0, 8) : '', unit: unitOf(it.unit), rate: each(it.rate), fr: each(it.rate_fr), gst: it.gst === '' ? '' : Number(it.gst) });
+    out.push({ desc, hsn: h ? String(h.code).replace(/\D/g, '').slice(0, 8) : '', unit: A.unitOf(it.unit), rate: each(it.rate), fr: each(it.rate_fr), gst: it.gst === '' ? '' : Number(it.gst) });
   }
   return out;
 }
@@ -41,6 +40,8 @@ function formOf(d) {
     lines: d.lines.map((l) => ({ desc: l.desc, hsn: l.hsn, qty: l.qty, unit: l.unit, rate: l.rate, disc: l.disc || '', gst: l.gst })) };
   return f;
 }
+/** A party as values for the form. */
+const partyValues = (r) => ({ party_id: r.id, p_name: r.name, p_gstin: r.gstin, p_mobile: r.mobile, p_email: r.email, p_address: r.address, p_place: r.place, p_pincode: r.pincode, p_state: r.state });
 /** The posted form's item rows back into rows for the form, when it is shown again with an error. */
 function linesOf(f) {
   const out = [];
@@ -168,7 +169,15 @@ async function handle(c) {
       const fl = { from: range.from || (p.endsWith('.csv') ? fyFrom : ''), to: range.to, status: clip(q.status, 12), q: clip(q.q, 60) };
       const all = await A.docs(kind, kind === 'quote' ? Object.assign({}, fl, { status: '' }) : fl), rows = kind === 'quote' && fl.status ? all.filter((r) => r.status === fl.status) : all;
       if (p.endsWith('.csv')) { csvOut(A.registerCsv(rows), `invoice-register-${fl.from || 'all'}-to-${fl.to || A.today()}.csv`); return true; }
-      page(K.many, kind === 'quote' ? AV.quotesPage({ all, rows, f: fl, sel: Number(q.sel) || 0, note, error }) : AV.docsPage(kind, { rows, f: fl, note, error })); return true;
+      if (kind === 'quote') {
+        // founders also see the cost estimates made in the app, in the same list
+        const AC = require('./accounts-circle'), got = user.admin ? await AC.estimates() : null, app = got ? AC.pick(got.rows, fl) : [];
+        const both = (list) => list.concat(app.slice(0, 500)).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+        const shown = fl.status === 'App' ? app.slice(0, 500) : fl.status ? rows : both(rows);
+        const sel = shown.find((r) => String(r.id) === String(q.sel)) || shown[0], party = sel && sel.app ? AC.partyOf(sel, await A.parties()) : null;
+        page(K.many, AV.quotesPage({ all, rows: shown, app: got && { n: app.length, total: app.reduce((a, r) => a + r.total, 0), failed: got.failed }, party, f: fl, sel: clip(q.sel, 20), note, error })); return true;
+      }
+      page(K.many, AV.docsPage(kind, { rows, f: fl, note, error })); return true;
     }
     if (p === base + '/new' || p === base + '/edit') {
       const editing = p.endsWith('/edit');
@@ -182,9 +191,17 @@ async function handle(c) {
         if (d) Object.assign(f, formOf(d), q.quote && d.kind === 'quote' ? { from_quote: d.id, terms: undefined } : {}, kind !== d.kind ? { terms: undefined, valid_till: '' } : {});
         if (kind === 'quote') f.valid_till = '';
         if (d && q.copy && d.kind === kind) copied = `Copied from ${d.number}. Check it and save; it is saved under a new number and ${d.number} stays as it is.`;
+      } else if (kind === 'quote' && q.estimate && user.admin) {
+        const AC = require('./accounts-circle'); let e = null;
+        try { e = await AC.estimate(String(q.estimate)); } catch (_) { return back(base + '?status=App', 'The app estimates cannot be read right now. Try again in a minute.', true), true; }
+        if (!e || !e.lines.length) return back(base + '?status=App', e ? `${e.number} was made by an older app that did not save its items, so it cannot be turned into a quotation.` : 'That estimate is no longer there.', true), true;
+        const r = AC.partyOf(e, await A.parties());
+        Object.assign(f, r ? partyValues(r) : { p_name: e.name, p_gstin: e.gstin, p_mobile: e.mobile, p_state: e.gstin ? e.gstin.slice(0, 2) : s.state }, { lines: e.lines, inclusive: '0' });
+        f.btype = f.p_gstin ? 'B2B' : 'B2C';
+        copied = `Filled from app estimate ${e.number} (₹${Math.round(e.total).toLocaleString('en-IN')}) with the rates given there. Check it and save; it gets its own quotation number and the estimate stays as it is.`;
       } else if (q.party) {
         const r = await A.party(q.party);
-        if (r) Object.assign(f, { party_id: r.id, p_name: r.name, p_gstin: r.gstin, p_mobile: r.mobile, p_email: r.email, p_address: r.address, p_place: r.place, p_pincode: r.pincode, p_state: r.state });
+        if (r) Object.assign(f, partyValues(r));
       }
       page((editing ? 'Edit ' : 'New ') + K.one, AV.docFormPage(kind, { user, s, f, editing, parties: await A.parties(), products: await products(), note: note || copied, error }), 200, true); return true;
     }

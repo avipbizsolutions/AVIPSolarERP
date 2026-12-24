@@ -109,4 +109,45 @@ async function entries(partyId) {
 let synced = 0;
 async function keepUp() { if (Date.now() - synced < 60000) return; synced = Date.now(); try { await sync(); } catch (e) { console.error('Accounts and Solar Circle:', String(e.message || e).slice(0, 160)); } }
 
-module.exports = { shape, sync, keepUp, addTo, entries, read, finder, _set: (data) => { kept = data ? { at: Date.now(), data } : null; } };
+// ---- the cost estimates made in the app, shown in the Quotations list beside the web portal's own (founders only)
+const crypto = require('crypto');
+const text = (x, n) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim().slice(0, n || 160);
+/** The estimates log as plain rows, newest first. Two phones can give the same number, so the id also has the mobile and the phone. */
+function estimatesOf(rows) {
+  return (rows || []).filter((r) => String(r['Quotation No'] || '')).map((r) => ({
+    id: crypto.createHash('sha1').update([r['Quotation No'], mob(r.Mobile), r['Device ID']].join('|')).digest('hex').slice(0, 12), app: true, status: 'App',
+    at: r['Created On'] instanceof Date ? r['Created On'].getTime() : 0, date: day(r['Created On']), number: text(r['Quotation No'], 40), name: text(r['Surya Saathi Company'] || r['Contact Person']), contact: text(r['Contact Person']),
+    mobile: mob(r.Mobile), gstin: gst(r.GSTIN), items: String(r.Items || '').split(/;\s+/).map((x) => text(x, 300)).filter(Boolean), taxable: amt(r['Sub Total']), gst: amt(r.GST), total: amt(r['Grand Total']), by: text(r['Made By']), special: text(r['Special Rates'], 500),
+    doc: String(r['Estimate Data (app)'] || '') })).sort((a, b) => b.at - a.at);
+}
+async function readLog(lean) {
+  const co = require('./circle-office');
+  if (!(await co.moved())) return [];
+  return estimatesOf(co.objects((await co.read(require('./gas'), ['Quotations Log'], lean))['Quotations Log'] || []));
+}
+let keptE = null;
+/** { rows, failed }: every estimate of the app, read at most once a minute; failed when the office could not be read. */
+async function estimates() {
+  if (keptE && Date.now() - keptE.at < 60000) return { rows: keptE.rows, failed: false };
+  try { keptE = { at: Date.now(), rows: await readLog(true) }; return { rows: keptE.rows, failed: false }; }
+  catch (e) { console.error('Accounts and Solar Circle:', String(e.message || e).slice(0, 160)); return { rows: keptE ? keptE.rows : [], failed: true }; }
+}
+/** The estimates that fit the filters of the Quotations page. */
+function pick(rows, f) {
+  const q = low(f.q);
+  return rows.filter((r) => (!f.from || r.date >= f.from) && (!f.to || r.date <= f.to) && (!q || [r.number, r.name, r.contact, r.mobile, r.gstin, r.by].some((x) => low(x).includes(q))));
+}
+/** The party an estimate belongs to, or null; never one with a different GSTIN. */
+function partyOf(e, parties) { const p = finder(parties)(e); return p && !(p.gstin && e.gstin && p.gstin !== e.gstin) ? p : null; }
+/** One estimate with the item lines the app saved: [{ desc, hsn, qty, unit, rate, disc, gst }]; no lines when the app kept none. */
+async function estimate(id) {
+  const got = await estimates(); let e = got.rows.find((r) => r.id === id);
+  if (!e) { if (got.failed) throw new Error('The app estimates cannot be read right now.'); return null; }
+  // the everyday reading leaves out large cells, so a long estimate is read again in full
+  if (!e.doc) e = (await readLog(false)).find((r) => r.id === id) || e;
+  let lines = []; try { lines = JSON.parse(e.doc).lines || []; } catch (_) {}
+  return Object.assign({}, e, { lines: lines.filter((l) => l && l.name).map((l) => ({ desc: text([l.name, l.spec].filter(Boolean).join(' '), 300), hsn: String(l.hsn || '').replace(/\D/g, '').slice(0, 8),
+    qty: amt(l.qty), unit: A.unitOf(l.unit), rate: Math.round(amt(l.price) * 100) / 100, disc: '', gst: A.RATES.includes(Number(l.gst)) ? Number(l.gst) : 18 })) });
+}
+
+module.exports = { estimatesOf, estimates, estimate, pick, partyOf, _setEstimates: (rows) => { keptE = rows ? { at: Date.now(), rows } : null; }, shape, sync, keepUp, addTo, entries, read, finder, _set: (data) => { kept = data ? { at: Date.now(), data } : null; } };

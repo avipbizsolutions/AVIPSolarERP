@@ -49,6 +49,8 @@ const STATES = { '01': 'Jammu and Kashmir', '02': 'Himachal Pradesh', '03': 'Pun
   '19': 'West Bengal', '20': 'Jharkhand', '21': 'Odisha', '22': 'Chhattisgarh', '23': 'Madhya Pradesh', '24': 'Gujarat', '26': 'Dadra and Nagar Haveli and Daman and Diu', '27': 'Maharashtra',
   '29': 'Karnataka', '30': 'Goa', '31': 'Lakshadweep', '32': 'Kerala', '33': 'Tamil Nadu', '34': 'Puducherry', '35': 'Andaman and Nicobar Islands', '36': 'Telangana', '37': 'Andhra Pradesh', '38': 'Ladakh', '97': 'Other Territory' };
 const UNITS = ['NOS', 'PCS', 'SET', 'MTR', 'KGS', 'BOX', 'ROL', 'PAC', 'UNT', 'OTH'];
+/** The unit code for a unit as the price list and the app write it. */
+const unitOf = (u) => { const x = String(u || '').toLowerCase(); return /^m(tr|eter|etre)?s?$/.test(x) ? 'MTR' : /^kg/.test(x) ? 'KGS' : /^set/.test(x) ? 'SET' : /^roll/.test(x) ? 'ROL' : /^box/.test(x) ? 'BOX' : /^(pc|pcs|piece)/.test(x) ? 'PCS' : 'NOS'; };
 const RATES = [0, 0.25, 3, 5, 12, 18, 28];
 const MODES = ['Cash', 'Bank transfer', 'UPI', 'Cheque'];
 
@@ -595,6 +597,6 @@ async function overview() {
     topDue: recv.sort((a, b) => b.balance - a.balance).slice(0, 8), ewbDue: ewbDue.n, parties: ps.length };
 }
 
-module.exports = { partyFromForm, DEFAULTS, settings, saveSettings, banksOf, companyLines, STATES, UNITS, RATES, MODES, KINDS, EWB_MODES, gstinOk, compute, hsnSummary, num, today, fyOf, fyRange, addDays, isDay,
+module.exports = { unitOf, partyFromForm, DEFAULTS, settings, saveSettings, banksOf, companyLines, STATES, UNITS, RATES, MODES, KINDS, EWB_MODES, gstinOk, compute, hsnSummary, num, today, fyOf, fyRange, addDays, isDay,
   parties, party, saveParty, partyIn, docIn, statement, createDoc, editDoc, cancelDoc, setQuoteStatus, doc, docs, received, setIrn, createPayment, payment, payments, cancelPayment,
   saveEwb, setEwbNo, ewbJson, tallyXml, registerCsv, overview };

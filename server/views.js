@@ -504,7 +504,7 @@ function circleHomePage(d) {
   return `<h1>Solar Circle</h1><p class="sub">The Bihar Solar Circle app's office runs on this server. The Google Sheet is kept as a copy${m.waiting ? ` (${m.waiting} change(s) on their way${m.error ? ': ' + esc(m.error) : ''})` : ', up to date'}.</p>${badNote(d.error)}${okNote(d.note)}
 <div class="tw"><table><tbody>
 <tr><td><a href="/circle/partners">Partners</a></td><td class="r"><b>${active}</b></td><td class="mut">${blocked} blocked</td></tr>
-<tr><td><a href="/circle/estimates">Estimates</a></td><td class="r"><b>${d.estimates.length}</b></td><td class="mut">${recent} in the last 30 days</td></tr>
+<tr><td><a href="/accounts/quotes?status=App">Estimates</a></td><td class="r"><b>${d.estimates.length}</b></td><td class="mut">${recent} in the last 30 days</td></tr>
 <tr><td><a href="/circle/invoices">Tax invoices</a></td><td class="r"><b>${inv.length}</b></td><td class="mut">${inr(due)} to be received · ${noIrn} without an IRN</td></tr>
 </tbody></table></div>`;
 }
@@ -517,16 +517,6 @@ function circlePartnersPage(d) {
 <form method="get" action="/circle/partners" style="margin:0 0 12px"><input name="q" value="${esc(d.q)}" placeholder="Search name, mobile, city, GST" aria-label="Search partners" style="width:min(100%,320px)"> <button class="pbtn" style="font:inherit">Search</button></form>
 <div class="tw"><table><thead><tr><th>Company</th><th>Contact</th><th>Mobile</th><th>City</th><th>GST</th><th>Registered</th><th>Last login</th><th class="r">Logins</th><th>App</th><th>Status</th><th></th></tr></thead><tbody>
 ${rows.map((r) => { const bl = /blocked/i.test(r.Status); return `<tr><td>${esc(r['Surya Saathi Company'])}</td><td>${esc(r['Contact Person'])}</td><td>${esc(r.Mobile)}</td><td>${esc(r.City)}</td><td>${esc(r['GST No'])}</td><td>${esc(istOf(r['Registered On']))}</td><td>${esc(istOf(r['Last Login']))}</td><td class="r">${esc(r.Logins)}</td><td>${esc(r['App Version'])}</td><td>${bl ? '<b style="color:#b3261e">Blocked</b>' : 'Active'}${yes(r['Reset PIN']) ? '<br><span class="mut">PIN reset waiting</span>' : ''}</td><td style="white-space:nowrap">${bl ? act(r, 'unblock', 'Unblock') : act(r, 'block', 'Block')} ${act(r, 'reset', 'Reset PIN')}</td></tr>`; }).join('')}
-</tbody></table></div>`;
-}
-function circleEstimatesPage(d) {
-  const q = String(d.q || '').toLowerCase();
-  const rows = d.rows.filter((r) => String(r['Quotation No'])).filter((r) => !q || [r['Quotation No'], r['Surya Saathi Company'], r['Contact Person'], r.Mobile, r['Made By']].join(' ').toLowerCase().includes(q))
-    .sort((a, b) => (b['Created On'] instanceof Date ? b['Created On'].getTime() : 0) - (a['Created On'] instanceof Date ? a['Created On'].getTime() : 0)).slice(0, 500);
-  return `<h1>Estimates</h1><p class="sub">Cost estimates made in the Bihar Solar Circle app, newest first (at most 500 shown).</p>
-<form method="get" action="/circle/estimates" style="margin:0 0 12px"><input name="q" value="${esc(d.q)}" placeholder="Search number, customer, mobile, made by" aria-label="Search estimates" style="width:min(100%,340px)"> <button class="pbtn" style="font:inherit">Search</button></form>
-<div class="tw"><table><thead><tr><th>Date</th><th>No.</th><th>Customer</th><th>Mobile</th><th>Items</th><th class="r">Total</th><th>Made by</th></tr></thead><tbody>
-${rows.map((r) => `<tr><td>${esc(istOf(r['Created On']))}</td><td>${esc(r['Quotation No'])}</td><td>${esc(r['Surya Saathi Company'])}${r['Contact Person'] ? '<br><span class="mut">' + esc(r['Contact Person']) + '</span>' : ''}</td><td>${esc(r.Mobile)}</td><td style="max-width:380px;font-size:13px">${esc(String(r.Items || '').slice(0, 300))}</td><td class="r">${inr(r['Grand Total'])}</td><td>${esc(r['Made By'])}</td></tr>`).join('')}
 </tbody></table></div>`;
 }
 function circleInvoicesPage(d) {
@@ -1166,4 +1156,4 @@ ${Math.abs(r.roundOff) >= 0.005 ? `<tr><td colspan="5">Round off</td><td class="
 </main></body></html>`;
 }
 
-module.exports = { userDeletePage, salesDocsPage, salesSystemsPage, salesSystemsReviewPage, salesSystemsHistoryPage, warrantyListPage, warrantyPackPage, warrantyMakersPage, rupeesInWords, invoiceConfirmPage, callsPage, teamMapPage, CIRCLE_FIXED, circleMovePage, circleHomePage, circlePartnersPage, circleEstimatesPage, circleInvoicesPage, circleInvoicePage, circleSettingsPage, pricesStockPage, pricesPhotosPage, assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, settingsPage, pricesPage, pricesReviewPage, pricesHistoryPage, pricesHsnPage, pricesOfferPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };
+module.exports = { userDeletePage, salesDocsPage, salesSystemsPage, salesSystemsReviewPage, salesSystemsHistoryPage, warrantyListPage, warrantyPackPage, warrantyMakersPage, rupeesInWords, invoiceConfirmPage, callsPage, teamMapPage, CIRCLE_FIXED, circleMovePage, circleHomePage, circlePartnersPage, circleInvoicesPage, circleInvoicePage, circleSettingsPage, pricesStockPage, pricesPhotosPage, assignConfirmPage, deleteLeadsPage, homePage, leadFormPage, invoicesPage, invoiceFormPage, invoiceCancelPage, invoicePrintPage, userAddPage, userEditPage, usersPage, layout, loginPage, overviewPage, claimsPage, claimReviewPage, settingsPage, pricesPage, pricesReviewPage, pricesHistoryPage, pricesHsnPage, pricesOfferPage, advancesPage, csv, esc, salesPage, leadsPage, visitsPage, deleteVisitPage, leadsCsv, visitsCsv, receiptsPage, deleteReceiptPage, receiptPrintPage, receiptsCsv, rupeesInWords };
