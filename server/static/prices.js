@@ -51,7 +51,7 @@
   }
   function qtyText(n) { return (Math.round(Number(n) * 1000) / 1000).toLocaleString('en-IN'); }
   function inr(n) { return '₹' + Math.round(n).toLocaleString('en-IN'); }
-  function say(msg, bad) { status.textContent = msg; status.style.color = bad ? '#b3261e' : '#6b6578'; }
+  function say(msg, bad) { status.textContent = msg; status.style.color = bad ? '#b3261e' : '#5a685f'; }
   function post(ops) {
     say('Saving…');
     return fetch('/prices/save', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ csrf: S.csrf, ops: ops }) })

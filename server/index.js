@@ -220,6 +220,8 @@ http.createServer(async (req, res) => {
       return send(res, 200, await gas.auth.post(body, !req.headers['x-forwarded-for']), 'application/json');
     }
 
+    if (p === '/logo.png' && req.method === 'GET') return send(res, 200, require('fs').readFileSync(require('path').join(__dirname, 'fonts', 'avip-logo.png')), 'image/png', { 'Cache-Control': 'public, max-age=86400' });
+
     if (p === '/login' && req.method === 'POST') {
       if (!sameSite(req)) return send(res, 403, 'Not allowed', 'text/plain');
       const f = await form(req), mobile = String(f.mobile || '').replace(/\D/g, '').slice(-10), pin = String(f.pin || '').trim();
@@ -559,7 +561,7 @@ http.createServer(async (req, res) => {
       if (!user.admin) return send(res, 403, 'This page is for the founders.', 'text/plain');
       const moved = gas.auth.isMaster();
       // the Change and Add pages load one small script of ours (the app preview), so they allow scripts from this server only
-      const upage = (body, code) => send(res, code || 200, v.layout({ tab: '/users', title: 'Users', user, connected: true, sync: { good: null }, quiet: true, body }), undefined,
+      const upage = (body, code) => send(res, code || 200, v.layout({ tab: q.f === 'attention' && p === '/users' ? '/users?f=attention' : '/users', title: 'Users', user, connected: true, sync: { good: null }, quiet: true, body }), undefined,
         body.includes('/users/app.js') ? { 'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" } : undefined);
       if (p === '/users/app.js') return send(res, 200, require('fs').readFileSync(require('path').join(__dirname, 'static', 'users.js')), 'text/javascript; charset=utf-8');
       const back = (id, msg) => go(res, '/users' + (id ? '/edit?id=' + encodeURIComponent(id) + '&' : '?') + 'saved=' + encodeURIComponent(String(msg).slice(0, 300)));
@@ -1030,6 +1032,11 @@ http.createServer(async (req, res) => {
         return spage('Site visits', v.visitsPage({ f: vf, rows, ch: await sl.choices(scope), today: ex.today(), admin: user.admin && gas.sales.isMaster(), removed: clip(q.removed, 60), pickTeam: user.admin }));
       }
       return send(res, 404, 'Not found', 'text/plain');
+    }
+    if (p === '/search') {
+      const sr = require('./search'), text = clip(q.q, 80).trim(), meU = user.sales ? await salesUser() : {};
+      const inv = (op) => (user.sales && gas.sales.isMaster() ? gas.sales.admin({ type: 'invoice', op, user: meU }) : Promise.resolve({ ok: false }));
+      return send(res, 200, v.layout({ tab: '/search', title: 'Search', user, connected: true, sync: { good: null }, quiet: true, find: text, body: sr.page(text, await sr.find(user, text, inv)) }));
     }
     if (p === '/') {
       const meU = user.sales ? await salesUser() : {};

@@ -10,7 +10,7 @@
     (kids || []).forEach(function (c) { if (c) e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
     return e;
   }
-  function say(msg, bad) { status.textContent = msg; status.style.color = bad ? '#b3261e' : '#6b6578'; }
+  function say(msg, bad) { status.textContent = msg; status.style.color = bad ? '#b3261e' : '#5a685f'; }
   function isMoney(label) { return /price|discount/i.test(label || ''); }
   function shown(label, v) { var t = String(v == null ? '' : v); if (!isMoney(label) || t === '' || isNaN(Number(t))) return t; return (/price/i.test(label) ? '₹' : '') + Number(t).toLocaleString('en-IN'); }
   function send(op) {

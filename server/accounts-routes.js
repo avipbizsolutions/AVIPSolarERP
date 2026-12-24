@@ -166,9 +166,9 @@ async function handle(c) {
     const K = AV.KIND[kind], base = K.base;
     if (p === base || (kind === 'invoice' && p === '/accounts/invoices.csv')) {
       const fl = { from: range.from || (p.endsWith('.csv') ? fyFrom : ''), to: range.to, status: clip(q.status, 12), q: clip(q.q, 60) };
-      const rows = await A.docs(kind, fl);
+      const all = await A.docs(kind, kind === 'quote' ? Object.assign({}, fl, { status: '' }) : fl), rows = kind === 'quote' && fl.status ? all.filter((r) => r.status === fl.status) : all;
       if (p.endsWith('.csv')) { csvOut(A.registerCsv(rows), `invoice-register-${fl.from || 'all'}-to-${fl.to || A.today()}.csv`); return true; }
-      page(K.many, AV.docsPage(kind, { rows, f: fl, note, error })); return true;
+      page(K.many, kind === 'quote' ? AV.quotesPage({ all, rows, f: fl, sel: Number(q.sel) || 0, note, error }) : AV.docsPage(kind, { rows, f: fl, note, error })); return true;
     }
     if (p === base + '/new' || p === base + '/edit') {
       const editing = p.endsWith('/edit');

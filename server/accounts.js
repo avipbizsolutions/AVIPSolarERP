@@ -346,7 +346,7 @@ async function docs(kind, o) {
   if (isDay(o.to)) { w.push('date <= ?'); a.push(o.to); }
   if (o.status) { w.push('status = ?'); a.push(o.status); }
   if (o.party) { w.push('party_id = ?'); a.push(Number(o.party) || 0); }
-  if (o.q) { w.push('(number LIKE ? OR JSON_UNQUOTE(JSON_EXTRACT(party, "$.name")) LIKE ?)'); const l = '%' + String(o.q).replace(/[\\%_]/g, (c) => '\\' + c) + '%'; a.push(l, l); }
+  if (o.q) { w.push('(number LIKE ? OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(party, "$.name"))) LIKE LOWER(?))'); const l = '%' + String(o.q).replace(/[\\%_]/g, (c) => '\\' + c) + '%'; a.push(l, l); }
   const [rows] = await pool.query(`SELECT d.*, (SELECT COALESCE(SUM(amount),0) FROM ${T('acc_payments')} m WHERE m.doc_id = d.id AND m.status <> 'Cancelled' AND m.dir = 'in') AS received
     FROM ${T('acc_docs')} d WHERE ${w.join(' AND ')} ORDER BY date DESC, id DESC LIMIT 2000`, a);
   return rows.map(rowOut);
