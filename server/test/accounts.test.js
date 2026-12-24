@@ -98,6 +98,23 @@ const page = (r, what) => { ok(r, what); const h = String(r.body); assert.ok(h.i
     assert.ok(!h.includes(`name="ref" value="${d.ref}"`) && !/name="id" value="\d/.test(h), 'a document of its own');
     assert.strictEqual((await A.docs('quote', {})).length, n);
   }
+  { // the frame, the search and the picked quotation: each person finds only what they may open
+    const sh = require('../shell'), sr = require('../search');
+    const u = { founder: { admin: true, sales: true, expense: true }, manager: { sales: true, expense: true }, accounts: { role: 'Accounts', expense: true }, backend: { backend: true, sales: true } };
+    const names = (x) => sh.menu(x).map((g) => g.name).join();
+    assert.strictEqual(names(u.founder), 'Home,Sales,Billing,B2B dealers,Prices and stock,Expense,Team,Settings');
+    assert.strictEqual(names(u.manager), 'Home,Sales,Billing,Expense'); assert.strictEqual(names(u.accounts), 'Home,Billing,Expense,Settings'); assert.strictEqual(names(u.backend), 'Home,Sales,Billing,Settings');
+    assert.strictEqual(sh.menu(u.manager)[2].pages.map((x) => x[1]).join(), 'Tax invoices,Warranty packs');
+    const at = (t, x) => sh.place(t, x || u.founder);
+    assert.ok(at('/accounts/quotes/edit').at === '/accounts/quotes' && at('/accounts').at === '/accounts' && at('/users/edit').at === '/users' && at('/users?f=attention').at === '/users?f=attention' && at('/').at === '/' && at('/search').at === '');
+    assert.ok(at('/circle/invoices').at === '/sales/invoices' && at('/circle/invoices').tabs.length === 3 && at('/accounts/invoices/view', u.accounts).at === '/accounts/invoices' && at('/sales/invoices/warranty').at === '/sales/invoices/warranty' && at('/sales/invoices/warranty/makers').at === '/settings');
+    const found = await sr.find({ role: 'Accounts', name: 'T' }, 'RAMESH', async () => { throw new Error('not asked'); });
+    assert.strictEqual(found.map((g) => g.title).join(), 'Parties,Quotations'); assert.ok(sr.page('<b>', []).includes('&lt;b&gt;'));
+    assert.ok(!(await sr.find({ sales: false, name: 'T' }, 'ramesh', null)).length, 'nothing for a person without these pages');
+    const h = page(await call(founder, 'GET', '/accounts/quotes?sel=' + qid), 'picked quotation');
+    assert.ok(h.includes('box qone picked') && h.includes('/accounts/invoices/new?quote=' + qid) && h.includes('>Open 1</a>'));
+    assert.ok(page(await call(founder, 'GET', '/accounts/quotes?status=Lost'), 'none').includes('No quotations match.'));
+  }
   const q1 = await A.doc(qid);
   assert.ok(/^AVQ\/\d\d-\d\d\/001$/.test(q1.number) && q1.status === 'Open' && q1.lines.length === 2 && !q1.b2b && q1.party.name === 'Ramesh Kumar', JSON.stringify(q1).slice(0, 300));
   assert.strictEqual(Number(q1.total), 199000 + 531, 'inclusive total');

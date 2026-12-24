@@ -354,10 +354,10 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
     const hm = require('./home'), noInv = async () => ({ ok: true, list: { invoices: [{ number: 'X', date: Date.now(), total: 1000, cancelled: false }] } });
     const g2 = { auth: { isMaster: () => true, admin: async () => { throw new Error('no'); } }, sales: { admin: async (m) => ({ ok: true, people: [] }) }, expense: { admin: async () => ({ ok: true, people: [] }) } };
     const mgr = await hm.data({ id: 'E1', name: 'Self Test', expense: true, sales: true, admin: false, backend: false }, g2, noInv);
-    assert.ok(mgr.boxes.length === 3 && mgr.quick.length === 2, 'manager home');
+    assert.ok(mgr.kpis.length === 5 && mgr.quotes === null && mgr.quick.length === 2, 'manager home');
     const fnd = await hm.data({ id: 'E1', name: 'Self Test', expense: true, sales: true, admin: true, backend: false }, g2, noInv);
-    assert.ok(fnd.boxes.length === 4 && fnd.boxes[2].stats.length === 3, 'founder home');
-    assert.ok(v.homePage(Object.assign({ user: { name: 'Self Test' } }, fnd)).includes('Needs you today'));
+    assert.ok(fnd.kpis.length === 6 && fnd.quotes && fnd.money.length === 4 && fnd.quick.length === 3, 'founder home');
+    assert.ok(v.homePage(Object.assign({ user: { name: 'Self Test' } }, fnd)).includes('To do today'));
     assert.ok((await sl.leads({ exec: '(not assigned)' })).every((r) => !r.executive));
   }
   { // B2B Price Offer: copy from the sheet's shape, edit, review, publish, discard; the app's feed keeps the sheet's exact shape

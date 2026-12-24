@@ -13,9 +13,9 @@ const notes = (d) => (d.note ? `<div class="note">${esc(d.note)}</div>` : '') + 
 const STYLE = `<style>.acc-in{width:100%}.acc-lines td{padding:4px 5px;vertical-align:top}.acc-lines input,.acc-lines select{width:100%;padding:6px 7px}.acc-lines .w-desc{min-width:220px}
 .acc-tot{display:grid;grid-template-columns:auto auto;gap:4px 18px;justify-content:end;font-variant-numeric:tabular-nums;margin:10px 0}.acc-tot b{text-align:right}
 .acc-form label{font-size:12.5px;color:var(--mut);display:flex;flex-direction:column;gap:3px}.acc-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px 14px;margin:8px 0 14px}
-.acc-seg{display:inline-flex;border:1px solid #cfc7de;border-radius:10px;overflow:hidden}.acc-seg label{flex-direction:row!important;align-items:center;gap:6px;padding:7px 12px;color:var(--ink)!important;font-size:14px!important;cursor:pointer}
+.acc-seg{display:inline-flex;flex-wrap:wrap;max-width:100%;border:1px solid #c9d3cc;border-radius:10px;overflow:hidden}.acc-seg label{flex-direction:row!important;align-items:center;gap:6px;padding:7px 12px;color:var(--ink)!important;font-size:14px!important;cursor:pointer}
 .acc-seg label:has(input:checked){background:var(--pl);font-weight:600}.acc-act{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}.acc-act form{margin:0}
-textarea{font:inherit;padding:7px 10px;border:1px solid #cfc7de;border-radius:9px;width:100%}</style>`;
+@media(max-width:640px){.acc-g{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}}textarea{font:inherit;padding:7px 10px;border:1px solid #c9d3cc;border-radius:9px;width:100%}</style>`;
 
 // ------------------------------------------------------------ overview
 function overviewPage(d) {
@@ -101,6 +101,32 @@ ${d.rows.map((r) => `<tr><td style="white-space:nowrap">${dmy(r.date)}</td><td><
 ${kind === 'invoice' ? `<td class="n">${r.status === 'Cancelled' ? '' : inr(Number(r.total) - Number(r.received))}</td><td>${r.ewb_no ? esc(r.ewb_no) : r.status !== 'Cancelled' && r.total > 50000 ? `<a href="/accounts/ewaybill?id=${r.id}">Make</a>` : ''}</td>` : `<td>${dmy(r.valid_till)}${r.converted_to ? '<br><span class="mut">' + esc(r.converted_to) + '</span>' : ''}</td>`}
 <td>${statusTag(r)}</td><td style="white-space:nowrap">${kind === 'quote' && r.status !== 'Converted' && r.status !== 'Cancelled' ? `<a href="${K.base}/edit?id=${r.id}">Edit</a> · ` : ''}${kind === 'quote' ? `<a href="${K.base}/new?copy=${r.id}">Duplicate</a> · ` : ''}<a href="${K.base}/pdf?id=${r.id}">PDF</a></td></tr>`).join('') || `<tr><td colspan="11" class="mut">No ${K.many.toLowerCase()} match.</td></tr>`}
 </tbody></table></div>`;
+}
+
+/** The quotations: the list, and the picked one's details beside it (above the list on a phone). */
+function quotesPage(d) {
+  const f = d.f, base = '/accounts/quotes', one = d.rows.find((r) => r.id === d.sel) || d.rows[0];
+  const link = (o) => esc(base + '?' + qs(Object.assign({ from: f.from, to: f.to, q: f.q, status: f.status }, o)));
+  const total = d.rows.filter((r) => r.status !== 'Cancelled').reduce((a, r) => a + Number(r.total || 0), 0);
+  const count = (st) => d.all.filter((r) => !st || r.status === st).length;
+  const chips = ['', 'Open', 'Accepted', 'Converted', 'Lost', 'Cancelled'].map((st) => `<a href="${link({ status: st })}"${st === (f.status || '') ? ' class="on"' : ''}>${st || 'All'} ${count(st)}</a>`).join('');
+  const can = (r) => r.status !== 'Converted' && r.status !== 'Cancelled';
+  const acts = (r, c) => `${can(r) ? `<a${c} href="${base}/edit?id=${r.id}">Edit</a>` : ''}<a${c} href="${base}/new?copy=${r.id}">Duplicate</a><a${c} href="${base}/pdf?id=${r.id}">PDF</a>`;
+  const line = (a, b) => `<div><span>${a}</span><b>${b}</b></div>`;
+  return `<style>.qchips{display:flex;flex-wrap:wrap;gap:4px;padding:10px 12px;border-bottom:1px solid var(--line)}.qchips a{padding:8px 12px;border-radius:9px;text-decoration:none;color:var(--mut);font-weight:600}.qchips a.on{background:var(--pl);color:var(--p)}
+.qlist{flex:999 1 560px;min-width:0}.qlist th{background:#fff;color:var(--mut)}.qlist td{padding:11px}.qlist tr.on td{background:#f3f9f5}.qacts{display:flex;gap:14px;justify-content:flex-end;white-space:nowrap;font-weight:600}
+.qone{flex:1 1 290px;display:flex;flex-direction:column;gap:12px}.qone .ln>div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}.qone .ln span{color:var(--mut)}.qone .ln b{font-variant-numeric:tabular-nums}
+@media(max-width:900px){.qone.picked{order:-1}.qone:not(.picked){display:none}}</style>
+<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between"><div><h1>Quotations</h1><p class="sub">${d.rows.length} quotation${d.rows.length === 1 ? '' : 's'} · ${inr(total)}</p></div><a class="pbtn" href="${base}/new">+ New quotation</a></div>${notes(d)}
+<form class="f" method="get" action="${base}">${f.status ? hidden('status', f.status) : ''}<label>From<input type="date" name="from" value="${esc(f.from)}"></label><label>To<input type="date" name="to" value="${esc(f.to)}"></label><label>Search<input name="q" value="${esc(f.q)}" placeholder="number or party"></label><button class="btn o">Show</button></form>
+<div class="cols"><section class="tw qlist"><div class="qchips">${chips}</div><table><thead><tr><th>Number</th><th>Party</th><th class="n">Total</th><th>Status</th><th></th></tr></thead><tbody>
+${d.rows.map((r) => `<tr${one && r.id === one.id ? ' class="on"' : ''}><td style="white-space:nowrap"><a href="${link({ sel: r.id })}"><b>${esc(r.number)}</b></a><br><span class="mut">${dmy(r.date)}</span></td><td>${esc(r.party.name)}<br><span class="mut">${esc(r.party.gstin || (r.b2b ? '' : 'B2C'))}</span></td><td class="n"><b>${inr(r.total)}</b></td>
+<td style="white-space:nowrap">${statusTag(r)}<br><span class="mut">${r.converted_to ? esc(r.converted_to) : r.valid_till ? 'till ' + dmy(r.valid_till) : ''}</span></td><td><div class="qacts">${acts(r, '')}</div></td></tr>`).join('') || '<tr><td colspan="5" class="mut">No quotations match.</td></tr>'}
+</tbody></table></section>
+${one ? `<aside class="box qone${d.sel ? ' picked' : ''}" aria-label="Selected quotation"><div><b style="font-size:17px">${esc(one.number)}</b> ${statusTag(one)}<div style="font-weight:600;margin-top:8px"><a href="/accounts/parties/view?id=${one.party_id}">${esc(one.party.name)}</a></div><div class="mut" style="font-size:13px">${one.party.gstin ? 'GSTIN ' + esc(one.party.gstin) + ' · ' : ''}${one.b2b ? 'B2B' : 'B2C'}</div></div>
+<div class="mut" style="font-size:13px">${one.lines.slice(0, 4).map((l) => `${esc(l.desc)} × ${l.qty}`).join('<br>')}${one.lines.length > 4 ? `<br>and ${one.lines.length - 4} more` : ''}</div>
+<div class="ln">${line('Date', dmy(one.date))}${one.valid_till ? line('Valid till', dmy(one.valid_till)) : ''}${line('Taxable', inr(one.taxable))}${line('GST', inr(Number(one.cgst) + Number(one.sgst) + Number(one.igst)))}${line('Total', inr(one.total))}</div>
+${can(one) ? `<a class="pbtn" style="justify-content:center" href="/accounts/invoices/new?quote=${one.id}">Make tax invoice</a>` : ''}<div style="display:flex;flex-wrap:wrap;gap:8px">${acts(one, ' class="btn o"')}</div><a href="${base}/view?id=${one.id}">Open the full quotation</a></aside>` : ''}</div>`;
 }
 
 /**
@@ -305,5 +331,5 @@ ${ta('banks', 'Bank ledgers (one per line, the first is the default)', 3)}</div>
 <div class="acc-act"><button>Save settings</button></div></div></form>`;
 }
 
-module.exports = { overviewPage, partiesPage, partiesCsv, partyFormPage, statementPage, statementCsv, docsPage, docFormPage, docCheckPage, docViewPage, cancelPage,
+module.exports = { overviewPage, partiesPage, partiesCsv, partyFormPage, statementPage, statementCsv, docsPage, quotesPage, docFormPage, docCheckPage, docViewPage, cancelPage,
   paymentsPage, paymentsCsv, paymentFormPage, paymentViewPage, ewbPage, ewbListPage, tallyPage, settingsPage, KIND };
