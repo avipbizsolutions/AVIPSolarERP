@@ -412,10 +412,10 @@ http.createServer(async (req, res) => {
           if (req.method !== 'POST' || !okForm(f)) return go(res, '/prices/stock?bad=' + encodeURIComponent('This page was open from an earlier login. Nothing was changed. Try again.'));
           try { const n = Math.min(Number(f.n) || 0, 3000); for (let i = 0; i < n; i++) if (f['pid_' + i]) await ci.setMin(f['pid_' + i], f['min_' + i]); }
           catch (e) { return go(res, '/prices/stock?bad=' + encodeURIComponent(String(e.message || e).slice(0, 200))); }
-          return go(res, '/prices/stock?note=' + encodeURIComponent('Minimum levels saved.'));
+          return go(res, '/prices/stock?note=' + encodeURIComponent('Minimum levels saved.') + (f.cat ? '&cat=' + encodeURIComponent(clip(f.cat, 80)) : ''));
         }
         const base = { user, moved: was, key: was ? '' : await ci.key(), note: clip(q.note, 300), error: clip(q.bad, 300) };
-        if (p === '/prices/stock') return ppage(p, 'Stock', v.pricesStockPage(Object.assign(base, was ? { godown: ci.GODOWN, current: await ci.current(), history: await ci.history(30), count: q.count ? await ci.countDetail(q.count) : null } : {})));
+        if (p === '/prices/stock') return ppage(p, 'Stock', v.pricesStockPage(Object.assign(base, was ? { godown: ci.GODOWN, current: await ci.current(), history: await ci.history(30), cat: clip(q.cat, 80), count: q.count ? await ci.countDetail(q.count) : null } : {})));
         if (p === '/prices/photos') { const pub = await pr.latest(); return ppage(p, 'Product photos', v.pricesPhotosPage(Object.assign(base, { rows: was ? await ci.photoRows(pub ? pub.data.items : []) : [] })), 200, jsCsp); }
         return send(res, 404, 'Not found', 'text/plain');
       }
