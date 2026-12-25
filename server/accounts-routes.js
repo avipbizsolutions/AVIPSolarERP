@@ -170,12 +170,12 @@ async function handle(c) {
       const all = await A.docs(kind, kind === 'quote' ? Object.assign({}, fl, { status: '' }) : fl), rows = kind === 'quote' && fl.status ? all.filter((r) => r.status === fl.status) : all;
       if (p.endsWith('.csv')) { csvOut(A.registerCsv(rows), `invoice-register-${fl.from || 'all'}-to-${fl.to || A.today()}.csv`); return true; }
       if (kind === 'quote') {
-        // founders also see the cost estimates made in the app, in the same list
-        const AC = require('./accounts-circle'), got = user.admin ? await AC.estimates() : null, app = got ? AC.pick(got.rows, fl) : [];
+        // the cost estimates made in the app stand in the same list, for everyone who uses Accounts
+        const AC = require('./accounts-circle'), got = await AC.estimates(), app = AC.pick(got.rows, fl);
         const both = (list) => list.concat(app.slice(0, 500)).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
         const shown = fl.status === 'App' ? app.slice(0, 500) : fl.status ? rows : both(rows);
         const sel = shown.find((r) => String(r.id) === String(q.sel)) || shown[0], party = sel && sel.app ? AC.partyOf(sel, await A.parties()) : null;
-        page(K.many, AV.quotesPage({ all, rows: shown, app: got && { n: app.length, total: app.reduce((a, r) => a + r.total, 0), failed: got.failed }, party, f: fl, sel: clip(q.sel, 20), note, error })); return true;
+        page(K.many, AV.quotesPage({ all, rows: shown, app: { n: app.length, total: app.reduce((a, r) => a + r.total, 0), failed: got.failed }, party, f: fl, sel: clip(q.sel, 20), note, error })); return true;
       }
       page(K.many, AV.docsPage(kind, { rows, f: fl, note, error })); return true;
     }
@@ -191,7 +191,7 @@ async function handle(c) {
         if (d) Object.assign(f, formOf(d), q.quote && d.kind === 'quote' ? { from_quote: d.id, terms: undefined } : {}, kind !== d.kind ? { terms: undefined, valid_till: '' } : {});
         if (kind === 'quote') f.valid_till = '';
         if (d && q.copy && d.kind === kind) copied = `Copied from ${d.number}. Check it and save; it is saved under a new number and ${d.number} stays as it is.`;
-      } else if (kind === 'quote' && q.estimate && user.admin) {
+      } else if (kind === 'quote' && q.estimate) {
         const AC = require('./accounts-circle'); let e = null;
         try { e = await AC.estimate(String(q.estimate)); } catch (_) { return back(base + '?status=App', 'The app estimates cannot be read right now. Try again in a minute.', true), true; }
         if (!e || !e.lines.length) return back(base + '?status=App', e ? `${e.number} was made by an older app that did not save its items, so it cannot be turned into a quotation.` : 'That estimate is no longer there.', true), true;

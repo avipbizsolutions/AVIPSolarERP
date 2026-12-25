@@ -96,7 +96,7 @@ function pages(u, q) {
   const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
   const all = menu(u).flatMap((g) => (g.pages || []).map(([h, t]) => [h, t, g.name]))
     .concat(invoiceTabs(u).map(([h, t]) => [h, 'Tax invoices: ' + t, 'Billing']), settingTabs(u).map(([h, t]) => [h, 'Settings: ' + t, 'Settings']))
-    .concat(u.sales ? [['/sales/leads/new', 'New lead', 'Sales'], ['/sales/invoices/new', 'New tax invoice: Projects', 'Billing']] : [], accounts(u) ? [['/accounts/quotes/new', 'New quotation', 'Billing'], ['/accounts/invoices/new', 'New tax invoice: Accounts', 'Billing'], ['/accounts/parties/new', 'New party', 'Billing']] : [], u.admin ? [['/accounts/quotes?status=App', 'App estimates', 'Billing']] : []);
+    .concat(u.sales ? [['/sales/leads/new', 'New lead', 'Sales'], ['/sales/invoices/new', 'New tax invoice: Projects', 'Billing']] : [], accounts(u) ? [['/accounts/quotes/new', 'New quotation', 'Billing'], ['/accounts/invoices/new', 'New tax invoice: Accounts', 'Billing'], ['/accounts/parties/new', 'New party', 'Billing'], ['/accounts/quotes?status=App', 'App estimates', 'Billing']] : []);
   return !words.length ? [] : all.filter(([, t, g]) => words.every((w) => (g + ' ' + t).toLowerCase().includes(w)));
 }
 

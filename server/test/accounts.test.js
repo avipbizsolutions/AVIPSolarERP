@@ -192,7 +192,7 @@ const page = (r, what) => { ok(r, what); const h = String(r.body); assert.ok(h.i
   require('fs').writeFileSync(require('os').tmpdir() + '/acc-masters.xml', (await call(founder, 'GET', `/accounts/tally/masters.xml?from=${A.fyRange(A.today())[0]}&to=${A.today()}&inv=1&pay=1&solar=1`)).body);
   const csv = (await call(founder, 'GET', '/accounts/invoices.csv')).body; assert.ok(csv.split('\r\n').length >= 5 && csv.includes('27AAPFU0939F1ZV'), 'register');
 
-  { // the app's cost estimates in the Quotations list: founders only, each can become a quotation
+  { // the app's cost estimates in the Quotations list, for everyone who uses Accounts: each can become a quotation
     const AC = require('../accounts-circle'), line = (o) => Object.assign({ name: 'Mono 550 Wp', spec: 'Panels · DCR', unit: 'Nos', price: 13750, gst: 5, qty: 10, hsn: '85414300' }, o);
     const log = (o) => Object.assign({ 'Created On': new Date(), 'Quotation No': 'CE-261220-01', 'Surya Saathi Company': 'Ramdhari <Solar>', 'Contact Person': 'Asha', Mobile: '9822222222', GSTIN: '', Items: 'Mono 550 Wp x 10; DC wire x 90', 'Sub Total': 141100, GST: 7730, 'Grand Total': 148830, 'Made By': 'Ravi (AVIP Team)', 'Special Rates': '', 'Device ID': 'd1',
       'Estimate Data (app)': JSON.stringify({ lines: [line(), line({ name: 'DC wire', spec: '', unit: 'Mtr', price: 40, gst: 18, qty: 90, hsn: '' })] }) }, o);
@@ -202,11 +202,15 @@ const page = (r, what) => { ok(r, what); const h = String(r.body); assert.ok(h.i
     r = page(await call(founder, 'GET', '/accounts/quotes'), 'list with estimates'); assert.ok(r.includes('App estimates 2') && r.includes('Ramdhari &lt;Solar&gt;') && !r.includes('<Solar>'));
     r = page(await call(founder, 'GET', '/accounts/quotes?status=App&q=ramdhari&sel=' + es[0].id), 'estimates only'); assert.ok(r.includes('1 app estimate ·') && r.includes('DC wire x 90') && !r.includes('Sunrise') && r.includes('/accounts/quotes/new?estimate=' + es[0].id));
     assert.ok(!page(await call(founder, 'GET', '/accounts/quotes?status=Open'), 'open only').includes('CE-261220-01'));
-    for (const u of [backend]) assert.ok(!/CE-261220|App estimate/.test(page(await call(u, 'GET', '/accounts/quotes?status=App'), 'not for the backend team')));
+    for (const u of [backend, { name: 'Acc', role: 'Accounts', csrf: 't4' }]) {
+      assert.ok(page(await call(u, 'GET', '/accounts/quotes?status=App'), 'estimates for ' + u.name).includes('CE-261220-01'));
+      assert.ok(page(await call(u, 'GET', '/accounts/quotes/new?estimate=' + es[0].id), 'quotation from an estimate, ' + u.name).includes('Filled from app estimate'));
+      assert.ok((await require('../search').find(Object.assign({}, u, { sales: false }), 'ramdhari', null)).some((g) => g.title === 'App estimates'));
+    }
+    assert.strictEqual((await call(nobody, 'GET', '/accounts/quotes?status=App')).code, 403);
     r = page(await call(founder, 'GET', '/accounts/quotes/new?estimate=' + es[0].id), 'quotation from an estimate');
     assert.ok(/name="l0_rate" value="13750"/.test(r) && /name="l1_qty" value="90"/.test(r) && /name="l0_hsn" value="85414300"/.test(r) && r.includes('Filled from app estimate CE-261220-01'), 'items filled');
     assert.ok(/<option value="MTR" selected|<option selected value="MTR"|<option[^>]*selected[^>]*>MTR/.test(r), 'unit of the wire');
-    assert.ok(!page(await call(backend, 'GET', '/accounts/quotes/new?estimate=' + es[0].id), 'backend, new').includes('CE-261220'));
     const fail = await call(founder, 'GET', '/accounts/quotes/new?estimate=' + es[1].id); assert.strictEqual(fail.code, 303);
     const hit = await require('../search').find({ admin: true, name: 'T' }, 'ramdhari', null); assert.ok(hit.some((g) => g.title === 'App estimates' && g.rows[0].name === 'CE-261220-01'));
     AC._setEstimates(null);

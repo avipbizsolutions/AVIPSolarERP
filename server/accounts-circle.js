@@ -109,7 +109,7 @@ async function entries(partyId) {
 let synced = 0;
 async function keepUp() { if (Date.now() - synced < 60000) return; synced = Date.now(); try { await sync(); } catch (e) { console.error('Accounts and Solar Circle:', String(e.message || e).slice(0, 160)); } }
 
-// ---- the cost estimates made in the app, shown in the Quotations list beside the web portal's own (founders only)
+// ---- the cost estimates made in the app, shown in the Quotations list beside the web portal's own
 const crypto = require('crypto');
 const text = (x, n) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim().slice(0, n || 160);
 /** The estimates log as plain rows, newest first. Two phones can give the same number, so the id also has the mobile and the phone. */

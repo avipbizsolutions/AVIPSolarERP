@@ -19,7 +19,7 @@ async function find(user, q, inv) {
       add(title, await A.docs(kind, { q }), base + '?q=' + enc(q), (r) => ({ href: base + '/view?id=' + r.id, name: r.number, sub: r.party.name + ' · ' + r.status, right: inr(r.total) }));
     }
   }
-  if (user.admin) {
+  if (shell.accounts(user)) {
     const AC = require('./accounts-circle');
     add('App estimates', AC.pick((await AC.estimates()).rows, { q }), '/accounts/quotes?status=App&q=' + enc(q), (r) => ({ href: '/accounts/quotes?status=App&q=' + enc(q) + '&sel=' + r.id, name: r.number, sub: [r.name, r.by].filter(Boolean).join(' · '), right: inr(r.total) }));
   }
