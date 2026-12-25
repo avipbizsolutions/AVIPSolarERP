@@ -600,7 +600,7 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
     const [ob] = await db.pool.query(`SELECT COUNT(*) n FROM ${db.T('circle_outbox')}`); assert.ok(ob[0].n >= 5, 'every change waits to be copied into the sheet');
     const rd = await co.read(gasT, ['Surya Saathi', 'Quotations Log', 'Tax Invoices', 'App Settings']);
     assert.ok(v.circlePartnersPage({ user, rows: co.objects(rd['Surya Saathi']), q: '' }).includes('Unblock') && !v.circlePartnersPage({ user, rows: co.objects(rd['Surya Saathi']), q: '' }).includes('PIN (scrambled)'));
-    assert.ok(v.circleEstimatesPage({ rows: co.objects(rd['Quotations Log']), q: 'q-7' }).includes('Q-7') && v.circleInvoicesPage({ rows: co.objects(rd['Tax Invoices']) }).includes('Entered'));
+    assert.ok(require('./accounts-circle').estimatesOf(co.objects(rd['Quotations Log'])).some((e) => e.number === 'Q-7' && e.total === 500 && e.name === 'New Solar') && v.circleInvoicesPage({ rows: co.objects(rd['Tax Invoices']) }).includes('Entered'));
     assert.ok(v.circleInvoicePage({ user, inv: co.objects(rd['Tax Invoices'])[0] }).includes('Signed QR Code') && v.circleSettingsPage({ user, rows: rd['App Settings'] }).includes('invoice_prefix'));
     assert.ok(v.circleHomePage({ partners: co.objects(rd['Surya Saathi']), estimates: co.objects(rd['Quotations Log']), invoices: co.objects(rd['Tax Invoices']), mirror: { waiting: 3 } }).includes('Tax invoices'));
     assert.ok(v.circleMovePage({ user, st: { moved: false, script: false, error: 'x' }, prog: { running: false, error: '' } }).includes('New version') && v.circleMovePage({ user, st: { script: true }, prog: { running: false } }).includes('Move the office now'));

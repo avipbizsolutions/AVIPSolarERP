@@ -30,7 +30,7 @@ function menu(u) {
     { key: 'sales', name: 'Sales', pages: ok([[u.sales && !u.backend, '/sales', 'Overview'], [u.sales, '/sales/leads', 'Leads'], [u.sales, '/sales/visits', 'Site visits'], [u.admin, '/sales/calls', 'Calls'], [u.admin, '/sales/map', 'Team map']]) },
     { key: 'billing', name: 'Billing', pages: ok([[accounts(u), '/accounts', 'Overview'], [accounts(u), '/accounts/quotes', 'Quotations'], [inv.length, inv.length ? inv[0][0] : '', 'Tax invoices'], [accounts(u), '/accounts/payments', 'Payments'],
       [u.admin, '/sales/receipts', 'Cash receipts'], [accounts(u), '/accounts/ewaybills', 'E-way bills'], [u.sales, '/sales/invoices/warranty', 'Warranty packs'], [accounts(u), '/accounts/parties', 'Parties'], [accounts(u), '/accounts/tally', 'Tally export']]) },
-    { key: 'b2b', name: 'B2B dealers', pages: ok([[u.admin, '/circle', 'Overview'], [u.admin, '/circle/partners', 'Partners'], [u.admin, '/circle/estimates', 'Estimates']]) },
+    { key: 'b2b', name: 'B2B dealers', pages: ok([[u.admin, '/circle', 'Overview'], [u.admin, '/circle/partners', 'Partners']]) },
     { key: 'prices', name: 'Prices and stock', pages: ok([[u.admin, '/prices', 'B2B price list'], [u.admin, '/prices/systems', 'Sales systems'], [u.admin, '/prices/stock', 'Stock'], [u.admin, '/prices/photos', 'Product photos'],
       [u.admin, '/prices/hsn', 'HSN codes'], [u.admin, '/prices/history', 'Change history'], [u.admin, '/prices/offer', 'Printable price list']]) },
     { key: 'expense', name: 'Expense', pages: ok([[u.expense, '/expense', 'Overview'], [u.expense, '/expense/claims', 'Claims'], [u.expense, '/expense/advances', 'Advances']]) },
@@ -96,7 +96,7 @@ function pages(u, q) {
   const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
   const all = menu(u).flatMap((g) => (g.pages || []).map(([h, t]) => [h, t, g.name]))
     .concat(invoiceTabs(u).map(([h, t]) => [h, 'Tax invoices: ' + t, 'Billing']), settingTabs(u).map(([h, t]) => [h, 'Settings: ' + t, 'Settings']))
-    .concat(u.sales ? [['/sales/leads/new', 'New lead', 'Sales'], ['/sales/invoices/new', 'New tax invoice: Projects', 'Billing']] : [], accounts(u) ? [['/accounts/quotes/new', 'New quotation', 'Billing'], ['/accounts/invoices/new', 'New tax invoice: Accounts', 'Billing'], ['/accounts/parties/new', 'New party', 'Billing']] : []);
+    .concat(u.sales ? [['/sales/leads/new', 'New lead', 'Sales'], ['/sales/invoices/new', 'New tax invoice: Projects', 'Billing']] : [], accounts(u) ? [['/accounts/quotes/new', 'New quotation', 'Billing'], ['/accounts/invoices/new', 'New tax invoice: Accounts', 'Billing'], ['/accounts/parties/new', 'New party', 'Billing'], ['/accounts/quotes?status=App', 'App estimates', 'Billing']] : []);
   return !words.length ? [] : all.filter(([, t, g]) => words.every((w) => (g + ' ' + t).toLowerCase().includes(w)));
 }
 

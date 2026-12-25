@@ -383,7 +383,7 @@ http.createServer(async (req, res) => {
       try {
         if (p === '/circle') { const t = co.objects; const d = await co.read(gas, ['Surya Saathi', 'Quotations Log', 'Tax Invoices']); return cpage('Solar Circle', v.circleHomePage({ partners: t(d['Surya Saathi']), estimates: t(d['Quotations Log']), invoices: t(d['Tax Invoices']), mirror: await gas.circle.mirrorState(), note, error })); }
         if (p === '/circle/partners') return cpage('Partners', v.circlePartnersPage({ user, rows: co.objects((await co.read(gas, ['Surya Saathi']))['Surya Saathi']), q: clip(q.q, 60), note, error }));
-        if (p === '/circle/estimates') return cpage('Estimates', v.circleEstimatesPage({ rows: co.objects((await co.read(gas, ['Quotations Log']))['Quotations Log']), q: clip(q.q, 60) }));
+        if (p === '/circle/estimates') return go(res, '/accounts/quotes?status=App' + (q.q ? '&q=' + encodeURIComponent(clip(q.q, 60)) : '')); // the estimates are in the Quotations list
         if (p === '/circle/invoices') { const rows = co.objects((await co.read(gas, ['Tax Invoices']))['Tax Invoices']); const one = q.no ? rows.find((r) => String(r['Invoice No']) === String(q.no)) : null; return cpage('Tax invoices', one ? v.circleInvoicePage({ user, inv: one, note, error }) : v.circleInvoicesPage({ rows, note, error })); }
         if (p === '/circle/settings') return cpage('App settings', v.circleSettingsPage({ user, rows: (await co.read(gas, ['App Settings']))['App Settings'], note, error }));
       } catch (e) { return cpage('Solar Circle', `<div class="note bad">${String(e.message || e).replace(/[<>&]/g, '')}</div>`); }
