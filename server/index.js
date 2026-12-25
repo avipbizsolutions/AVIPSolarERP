@@ -815,8 +815,8 @@ http.createServer(async (req, res) => {
           if (!sameSite(req) || !f.csrf || f.csrf !== user.csrf) return wpage('Warranty pack', '<h1>Not saved</h1><div class="note bad">This page was open from an earlier login. Nothing was changed.</div>', 403);
           let pk = f.id ? await W.get(f.id) : null;
           const rows = await invRows();
-          const invNo = clip(pk ? pk.invoiceNo : f.invoiceNo, 40);
-          if (invNo && !rows.some((r) => r.number === invNo)) return wpage('Warranty pack', '<h1>Not saved</h1><div class="note bad">That tax invoice is not one you can open.</div>', 403);
+          const oldNo = clip(pk ? pk.invoiceNo : '', 40), invNo = f.invoiceNo === undefined ? oldNo : clip(f.invoiceNo, 40);
+          if ([oldNo, invNo].some((n) => n && !rows.some((r) => r.number === n))) return wpage('Warranty pack', '<h1>Not saved</h1><div class="note bad">That tax invoice is not one you can open.</div>', 403);
           if (f.id && !pk) return go(res, '/sales/invoices/warranty');
           const lines = (t) => String(t || '').split(/[\n,;]+/).map((l) => l.trim()).filter(Boolean).slice(0, 400).map((l) => {
             const sn = (l.split(/[\s|]+/)[0] || '').toUpperCase().replace(/[^A-Z0-9/-]/g, '');
@@ -827,14 +827,20 @@ http.createServer(async (req, res) => {
           const prod = (k, extra) => Object.assign({ brand: c(k + '_brand', 60), manufacturer: c(k + '_manufacturer', 140), model: c(k + '_model', 80), capacity: c(k + '_capacity', 40),
             productWarranty: c(k + '_productWarranty', 160), serials: lines(f[k + '_serials']) }, extra || {});
           const data = {
-            invoiceNo: invNo, invoiceDate: pk ? pk.invoiceDate : null, system: c('system', 200),
+            invoiceNo: invNo, invoiceDate: pk && invNo === oldNo ? pk.invoiceDate : null, system: c('system', 200),
             customer: { name: c('cu_name'), address: c('cu_address', 300), mobile: c('cu_mobile', 15).replace(/\D/g, '').slice(-10), pin: c('cu_pin', 6).replace(/\D/g, '') },
             scheme: { appNo: c('appNo', 40), dcrNo: c('dcrNo', 40), dcrDate: c('dcrDate', 20) },
             modules: prod('modules', { wp: c('modules_wp', 6), kw: c('modules_kw', 10), tech: c('modules_tech', 30), efficiency: c('modules_efficiency', 8), performanceWarranty: c('modules_performanceWarranty', 160) }),
             inverter: prod('inverter'), battery: prod('battery'),
           };
           if (invNo && !data.invoiceDate) { const r = rows.find((x) => x.number === invNo); if (r) data.invoiceDate = r.date; }
-          if (!data.customer.name) return wpage('Warranty pack', v.warrantyPackPage({ user, pack: Object.assign({ id: pk && pk.id }, data), makers: await W.makers(), files: pk ? W.SLOTS.filter((x) => W.hasFile(pk.id, x)) : [], error: 'Enter the customer name.' }), 409);
+          let error = data.customer.name ? '' : 'Enter the customer name.';
+          if (!error && invNo && invNo !== oldNo) { // a tax invoice goes with one pack
+            const other = await W.byInvoice(invNo);
+            if (other) error = `${invNo} already has a warranty pack (${(other.customer || {}).name || 'no name'}). Edit that one, or pick another tax invoice.`;
+            else if (rows.find((r) => r.number === invNo).cancelled) error = `${invNo} is cancelled. Pick another tax invoice.`;
+          }
+          if (error) return wpage('Warranty pack', v.warrantyPackPage({ user, pack: Object.assign({ id: pk && pk.id }, data), invoices: rows, makers: await W.makers(), files: pk ? W.SLOTS.filter((x) => W.hasFile(pk.id, x)) : [], error }), 409);
           const by = user.name;
           const id = await W.save(pk && pk.id, data, by);
           const notes = [], bad = [];
@@ -884,7 +890,7 @@ http.createServer(async (req, res) => {
             if (!r) return go(res, '/sales/invoices');
             pk = { invoiceNo: r.number, invoiceDate: r.date, system: r.system, customer: { name: r.name, address: r.address, mobile: r.mobile }, scheme: { appNo: r.visitNo && /^NP-/.test(r.visitNo) ? r.visitNo : '' } };
           }
-          return wpage('Warranty pack', v.warrantyPackPage({ user, pack: pk || {}, makers: await W.makers(), files: pk && pk.id ? W.SLOTS.filter((x) => W.hasFile(pk.id, x)) : [], notes: q.saved && pk ? ['Saved.'].concat(pk.lastNotes || []) : [] }));
+          return wpage('Warranty pack', v.warrantyPackPage({ user, pack: pk || {}, invoices: rows, makers: await W.makers(), files: pk && pk.id ? W.SLOTS.filter((x) => W.hasFile(pk.id, x)) : [], notes: q.saved && pk ? ['Saved.'].concat(pk.lastNotes || []) : [] }));
         }
         if (p === '/sales/invoices/warranty/pdf') {
           const pk = await W.get(q.id);

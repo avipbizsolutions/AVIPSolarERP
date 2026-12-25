@@ -392,8 +392,8 @@ const serialLines = (list) => (list || []).map((x) => [x.sn, x.wp ? x.wp + ' Wp'
 
 function warrantyListPage(d) {
   const rows = d.packs.map((r) => `<tr><td><a href="/sales/invoices/warranty/pack?id=${r.id}"><b>${esc(r.customer || '(no name)')}</b></a></td><td>${esc(r.invoice_no || '')}</td><td>${esc(r.updated_by || '')}<br><span class="mut">${esc(dmyhm(r.updated_at))}</span></td>
-<td style="white-space:nowrap"><a href="/sales/invoices/warranty/pdf?id=${r.id}">Download PDF</a> · <a href="/sales/invoices/warranty/pack?id=${r.id}">Open</a></td></tr>`).join('');
-  return `<h1>Warranty packs</h1><p class="sub">One PDF for the customer: the tax invoice, a warranty card for the solar panels, the inverter and the battery, and the DCR and manufacturer certificates as issued. Start from a tax invoice (its <b>Warranty</b> link), or <a href="/sales/invoices/warranty/pack">without one</a>.</p>
+<td style="white-space:nowrap"><a href="/sales/invoices/warranty/pdf?id=${r.id}">Download PDF</a> · <a href="/sales/invoices/warranty/pack?id=${r.id}">Edit</a></td></tr>`).join('');
+  return `<h1>Warranty packs</h1><p class="sub">One PDF for the customer: the tax invoice, a warranty card for the solar panels, the inverter and the battery, and the DCR and manufacturer certificates as issued. Start from a tax invoice (its <b>Warranty</b> link), or <a href="/sales/invoices/warranty/pack">without one</a>. Press <b>Edit</b> to change a saved pack; its PDF is made fresh on every download.</p>
 ${d.saved ? `<div class="note">Saved.</div>` : ''}
 <div class="tw"><table><thead><tr><th>Customer</th><th>Tax invoice</th><th>Last saved</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="mut">No warranty packs yet. Open Tax invoices and press Warranty on an invoice.</td></tr>'}</tbody></table></div>`;
 }
@@ -410,13 +410,18 @@ ${kind === 'Solar panels' ? wIn('Rating per panel (Wp)', 'modules_wp', p.wp) + w
 ${docSlot ? fileRow(docSlot, docNote[0], docNote[1]) : ''}
 <label>Serial numbers, one per line${kind === 'Solar panels' ? ' (filled from the DCR certificate; "| 615 Wp | pallet … | till dd-mm-yyyy" is optional)' : ''}<textarea name="${k}_serials" spellcheck="false">${esc(serialLines(p.serials))}</textarea></label>
 <div class="g">${wIn('Product warranty (optional)', k + '_productWarranty', p.productWarranty, 'placeholder="from Manufacturers if blank"')}${kind === 'Solar panels' ? wIn('Performance warranty (optional)', 'modules_performanceWarranty', p.performanceWarranty, 'placeholder="from Manufacturers if blank"') : ''}</div></fieldset>`;
-  return `${WSTYLE}<h1>Warranty pack${cu.name ? ' · ' + esc(cu.name) : ''}</h1><p class="sub">${pk.invoiceNo ? 'Tax invoice ' + esc(pk.invoiceNo) + ' · ' : ''}<a href="/sales/invoices/warranty">All warranty packs</a></p>
+  // the ERP's tax invoices this pack can go with: the picked one, and every one that is not cancelled
+  const invs = (d.invoices || []).filter((r) => !r.cancelled || r.number === pk.invoiceNo);
+  if (pk.invoiceNo && !invs.some((r) => r.number === pk.invoiceNo)) invs.unshift({ number: pk.invoiceNo });
+  const invSel = `<div><label>Tax invoice from this ERP<select name="invoiceNo" style="width:100%"><option value="">None (upload the PDF below, or leave it out)</option>${invs.map((r) => `<option value="${esc(r.number)}"${r.number === pk.invoiceNo ? ' selected' : ''}>${esc(r.number)}${r.name ? ' · ' + esc(r.name) : ''}${r.cancelled ? ' (cancelled)' : ''}</option>`).join('')}</select></label></div>`;
+  return `${WSTYLE}<h1>${pk.id ? 'Edit warranty pack' : 'New warranty pack'}${cu.name ? ' · ' + esc(cu.name) : ''}</h1><p class="sub">${pk.invoiceNo ? 'Tax invoice ' + esc(pk.invoiceNo) + ' · ' : ''}<a href="/sales/invoices/warranty">All warranty packs</a></p>
 ${d.error ? `<div class="note bad">${esc(d.error)}</div>` : ''}${(d.notes || []).length ? `<div class="note">${d.notes.map(esc).join('<br>')}</div>` : ''}
 ${pk.id ? `<p><a href="/sales/invoices/warranty/pdf?id=${pk.id}" style="display:inline-block;background:#0e6b3a;color:#fff;padding:10px 18px;border-radius:9px;text-decoration:none;font-weight:600">Download the final PDF</a> <span class="mut" style="margin-left:8px">cover, tax invoice, warranty cards, certificates: one file</span></p>` : ''}
-<form class="wf" method="post" action="/sales/invoices/warranty/save" enctype="multipart/form-data" autocomplete="off"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><input type="hidden" name="id" value="${esc(pk.id || '')}"><input type="hidden" name="invoiceNo" value="${esc(pk.invoiceNo || '')}">
+<form class="wf" method="post" action="/sales/invoices/warranty/save" enctype="multipart/form-data" autocomplete="off"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}"><input type="hidden" name="id" value="${esc(pk.id || '')}">
 <fieldset><legend>Customer and tax invoice</legend>
-${pk.invoiceNo ? `<p class="f">The tax invoice <b>${esc(pk.invoiceNo)}</b> from this ERP goes in the PDF${has('invoice') ? ' — <b>but the uploaded invoice below is used instead</b>' : ''}.</p>` : '<p class="f">No ERP tax invoice: upload the invoice PDF below, or start from <a href="/sales/invoices">Tax invoices</a>.</p>'}
-${fileRow('invoice', 'Tax invoice PDF', pk.invoiceNo ? 'only if the invoice was made outside this ERP' : '')}
+<div class="g">${invSel}</div>
+<p class="f">The picked invoice goes in the PDF.${has('invoice') ? ' <b>The uploaded invoice below is used instead of it</b>; tick remove to use the one picked here.' : ''}</p>
+${fileRow('invoice', 'Tax invoice PDF', 'only if the invoice was made outside this ERP')}
 <div class="g">${wIn('Customer name', 'cu_name', cu.name, 'required maxlength="120"')}${wIn('Mobile', 'cu_mobile', cu.mobile, 'maxlength="15"')}${wIn('PIN code', 'cu_pin', cu.pin, 'maxlength="6"')}</div>
 ${wIn('Address', 'cu_address', cu.address, 'maxlength="300"')}
 <div class="g">${wIn('Solar power system', 'system', pk.system, 'maxlength="200" placeholder="3 kW On-grid solar power system"')}${wIn('PM Surya Ghar application no.', 'appNo', sc.appNo, 'maxlength="40"')}${wIn('DCR certificate no.', 'dcrNo', sc.dcrNo, 'maxlength="40"')}${wIn('DCR certificate date', 'dcrDate', sc.dcrDate, 'maxlength="20"')}</div></fieldset>
@@ -428,7 +433,7 @@ ${fileRow('cert3', "Third manufacturer's certificate", '')}</fieldset>
 ${part('modules', 'Solar panels', m, 'Solar panels')}
 ${part('inverter', 'Inverter', iv, 'Inverter', 'invdoc', ['Inverter document PDF', 'its serial numbers are read from it; attached to the PDF'])}
 ${part('battery', 'Battery (leave empty if none)', bt, 'Battery', 'batdoc', ['Battery document PDF', 'its serial numbers are read from it; attached to the PDF'])}
-<p><button class="pbtn" style="font:inherit;font-weight:600;padding:9px 20px">Save and read the documents</button> <span class="mut" style="margin-left:8px">PDF files only, up to 25 MB in all.</span></p></form>
+<p><button class="pbtn" style="font:inherit;font-weight:600;padding:9px 20px">${pk.id ? 'Save changes' : 'Save and read the documents'}</button> <span class="mut" style="margin-left:8px">${pk.id ? 'New documents are read when you save. ' : ''}PDF files only, up to 25 MB in all.</span></p></form>
 <p class="sub" style="max-width:820px">The warranty cards are issued by AVIP as the supplier and installer. They list what was installed and state that the warranty is the manufacturer's: claims go to the manufacturer under its terms, with its contact details from <a href="/sales/invoices/warranty/makers">Manufacturers</a>.</p>`;
 }
 

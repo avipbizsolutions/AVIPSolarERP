@@ -214,7 +214,10 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
       const whole = await W.build(wp, ed.invoice, (r) => require('./invoice-pdf').invoicePdf(r, { name: 'AVIP', address: 'a', contact: 'c', gstin: 'g' }, v.rupeesInWords));
       const { PDFDocument } = require('pdf-lib');
       assert.strictEqual((await PDFDocument.load(whole)).getPageCount(), 4, 'cover, invoice, panel card, inverter card');
-      assert.ok(v.warrantyPackPage({ user: { csrf: 'x' }, pack: wp, makers: await W.makers(), files: [] }).includes('AS2609182B2366'));
+      const wpg = v.warrantyPackPage({ user: { csrf: 'x' }, pack: wp, invoices: [{ number: ed.invoice.number, name: 'A' }, { number: 'X/2', name: 'B' }, { number: 'X/3', name: 'C', cancelled: true }], makers: await W.makers(), files: [] });
+      assert.ok(wpg.includes('AS2609182B2366') && wpg.includes('Edit warranty pack') && wpg.includes(`value="${ed.invoice.number}" selected`) && wpg.includes('X/2') && !wpg.includes('X/3'));
+      assert.ok(v.warrantyListPage({ packs: await W.list() }).includes('>Edit</a>'));
+      await W.save(wid, Object.assign({}, wp, { invoiceNo: '' }), 'Self Test'); assert.ok((await W.get(wid)).invoiceNo === '' && !(await W.byInvoice(ed.invoice.number)), 'the invoice can be taken off a pack');
     }
     a = await askS('visit', { number: 'AVQ-ST-1', visitDate: ex.today(), customer: 'Self Test', mobile: '9000000009', system: '3 kW', kwp: 3, finalPrice: 200000, leadStatus: 'Open', leadId: 'LD-9-AVIP005' }); assert.ok(a.ok, 'visit: ' + a.error);
     a = await askS('file', { number: 'AVQ-ST-1', customer: 'Self Test', name: 'Quotation-AVQ-ST-1.pdf', mime: 'application/pdf', data: Buffer.from('%PDF').toString('base64') }); assert.ok(a.ok, 'file: ' + a.error);
