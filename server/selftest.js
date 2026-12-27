@@ -436,6 +436,18 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
       assert.ok((await pr.discard()).ok); assert.strictEqual(await fr(), '24000.5');
     }
   }
+  { // Installation: a founder deletes a site and brings it back; others only read the list
+    const IS = require('./install-sites');
+    const who = { f: { name: 'Atul', roles: { sales: 'Founder', installation: 'Manager' } }, a: { name: 'Adm', roles: { expense: 'Admin' } }, m: { name: 'Mgr', roles: { sales: 'Manager', installation: 'Manager' } } };
+    const askI = (o) => IS.handle(JSON.stringify(o), { verify: async (app, t) => (app === 'installation' && who[t]) || null });
+    assert.ok(!(await askI({ kind: 'removed', token: 'zz' })).ok && !(await IS.handle('{', {})).ok);
+    assert.ok(/Only a founder/.test((await askI({ kind: 'delete', token: 'm', siteId: 'S261226-001' })).error));
+    let r = await askI({ kind: 'delete', token: 'f', siteId: 'S261226-001', customer: "O'Neil <b>", status: 'Draft' }); assert.ok(r.ok && r.founder && r.removed.length === 1 && r.removed[0].id === 'S261226-001' && r.removed[0].by === 'Atul');
+    assert.strictEqual((await askI({ kind: 'delete', token: 'a', siteId: 'S261226-001' })).removed.length, 1, 'twice is once');
+    r = await askI({ kind: 'removed', token: 'm' }); assert.ok(r.ok && !r.founder && r.removed.length === 1);
+    assert.ok(!(await askI({ kind: 'delete', token: 'f', siteId: '' })).ok && !(await askI({ kind: 'restore', token: 'm', siteId: 'S261226-001' })).ok);
+    assert.strictEqual((await askI({ kind: 'restore', token: 'a', siteId: 'S261226-001' })).removed.length, 0);
+  }
   { // Accounts and the Solar Circle app: the app's B2B customers are parties, and its tax invoices count in their account
     const A = require('./accounts'), AC = require('./accounts-circle'), AV = require('./accounts-views'), n0 = (await A.parties()).length;
     const own=await A.saveParty({kind:'Customer',name:'Kriti Enterprises',state:'10',mobile:'9000000005'},'T');

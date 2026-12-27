@@ -213,6 +213,13 @@ http.createServer(async (req, res) => {
       try { body = await raw(req, 8000); } catch (_) { return send(res, 413, JSON.stringify({ ok: false, error: 'Too large' }), 'application/json'); }
       return send(res, 200, JSON.stringify(await devices.reportDirect(body, gas.auth)), 'application/json');
     }
+    // Installation: the sites a founder deleted
+    if (p === '/api/installation') {
+      if (req.method !== 'POST') return send(res, 200, JSON.stringify({ ok: true }), 'application/json');
+      let body;
+      try { body = await raw(req, 8000); } catch (_) { return send(res, 413, JSON.stringify({ ok: false, error: 'Too large' }), 'application/json'); }
+      return send(res, 200, JSON.stringify(await require('./install-sites').handle(body, gas.auth)), 'application/json');
+    }
     if (p === '/api/auth') {
       if (req.method !== 'POST') return send(res, 200, JSON.stringify({ ok: true, app: 'AVIP Auth' }), 'application/json');
       let body;
