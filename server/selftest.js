@@ -580,6 +580,10 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
       const tcsv = await ci.dirCsv('transporters'), icsv = await ci.dirCsv('installers');
       assert.ok(tcsv.startsWith('"ID","Name","Phone","Base Location"') && tcsv.includes('"Ravi Kumar","9000000012","Bihta","","Tata Ace","BR01AB1234"') && !tcsv.includes('Ravi Tempo') && tcsv.split('\n').length === 4, tcsv);
       assert.ok(icsv.includes('"mir zafar","6200973446","Arwal","All Location"') && icsv.split('\n').length === 3);
+      const dp = require('./directory-pdf'), trs = await ci.dirRows('transporters'), all = dp.groups('transporters', trs);
+      assert.ok(all.length === 2 && all.map((x) => x.name).join() === 'Pickup,Tata Ace' && all[0].list[0].location === 'AIIMS Bhusaula' && all[0].list[0].extra === 'BR01GL6860');
+      assert.ok(dp.groups('transporters', trs, 'tata ace')[0].list[0].name === 'Ravi Kumar' && dp.groups('transporters', trs, 'tata ace').length === 1 && dp.groups('installers', await ci.dirRows('installers'))[0].list[0].name === 'Mir Zafar');
+      assert.ok((await dp.latest('transporters', trs)).slice(0, 5).toString() === '%PDF-' && (await dp.latest('installers', [])).length > 1000);
     }
   }
   { // Bihar Solar Circle's office on this server: the real script in a worker, rows as the move loads them, founders' edits, the app's settings feed

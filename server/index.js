@@ -152,6 +152,16 @@ http.createServer(async (req, res) => {
       try { return send(res, 200, await require('./circle').dirCsv(p.slice(12, -4)), 'text/csv; charset=utf-8', { 'Cache-Control': 'public, max-age=30' }); }
       catch (e) { console.error('Directory list:', e.message); return send(res, 404, 'Not here yet', 'text/plain'); }
     }
+    // the same two lists as a PDF, which the app sends on WhatsApp or by mail; ?type=Pickup keeps one vehicle type
+    if (p === '/api/circle/installers.pdf' || p === '/api/circle/transporters.pdf') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'GET only', 'text/plain');
+      const kind = p.slice(12, -4), ci = require('./circle');
+      try {
+        await ci.dirReady();
+        const b = await require('./directory-pdf').latest(kind, await ci.dirRows(kind), (url.searchParams.get('type') || '').slice(0, 60));
+        return send(res, 200, b, 'application/pdf', { 'Content-Disposition': `inline; filename="AVIP-Solar-${kind === 'installers' ? 'Installers' : 'Transporters'}.pdf"`, 'Cache-Control': 'public, max-age=30', 'X-Content-Type-Options': 'nosniff' });
+      } catch (e) { console.error('Directory PDF:', e.message); return send(res, 404, 'Not here yet', 'text/plain'); }
+    }
     // the B2B price list as a brochure, for dealers (public): always the latest published rates, stock and product photos
     if (p === '/price-list.pdf') {
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'GET only', 'text/plain');
