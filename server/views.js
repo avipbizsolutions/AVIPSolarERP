@@ -142,7 +142,7 @@ main{max-width:none}
 #grid td.calc{padding:9px 10px;text-align:right;color:#5a685f;font-variant-numeric:tabular-nums;white-space:nowrap}
 #grid td.none{padding:18px;color:#5a685f}
 #grid tr.cat td{background:#e2ece6;padding:9px 12px;border-top:1px solid #dbe4de;border-right:0}
-#grid tr.cat div{display:flex;align-items:center;gap:12px;flex-wrap:wrap}#grid tr.cat b{font-size:15px}#grid tr.cat span{font-size:12.5px;color:#5a685f;flex:1}
+#grid tr.cat div{display:flex;align-items:center;gap:12px;flex-wrap:wrap}#grid tr.cat b{font-size:15px}#grid tr.cat span{font-size:12.5px;color:#5a685f;flex:1}#grid tr.cat input.catname{width:min(320px,70vw);font:inherit;font-size:15px;font-weight:600;padding:5px 9px;border:1px solid var(--p);border-radius:8px;background:#fff}
 #grid tr.cat button,#grid td.acts button{font:inherit;font-size:13px;font-weight:600;color:var(--p);background:#fff;border:1px solid #c9d3cc;border-radius:8px;padding:5px 10px;cursor:pointer}
 #grid td.acts{white-space:nowrap;padding:0 8px;border-right:0}#grid td.acts button{margin-right:4px;font-weight:500;padding:4px 8px}#grid td.acts button.del{color:var(--bad)}
 #grid .sw{border:0;cursor:pointer;width:38px;height:22px;border-radius:99px;background:#c5cfc8;position:relative;margin:8px 10px;padding:0}
