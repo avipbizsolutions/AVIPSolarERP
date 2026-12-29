@@ -414,6 +414,20 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
     assert.ok((await pr.publish('Self Test')).ok); its = (await pr.latest()).data.items; assert.ok(its.some((x) => x.pid === 'Panels | P4 | Adani' && x.rate === '24') && !its.some((x) => x.pid === r.item.pid), 'the old ID came back');
     assert.strictEqual(await pr.repair(), 0); assert.strictEqual((await pr.pending()).length, 0);
     assert.strictEqual(pr.appRow({ pack: 'Pallet', rate_basis: 'Per Wp', min_qty: '31', notes: 'Pallet of 27 panels', rate: '1', in_stock: 1 })[13], 'Pallet of 31 panels');
+    { // a category gets another name: its products keep their IDs, its HSN codes and the stock list follow, a discard gives the old name back in its old place
+      const before = await pr.items(), ids = before.map((x) => x.pid).join();
+      await assert.rejects(pr.apply({ op: 'catname', name: 'Panels', to: 'cables' }, 'Self Test'), /already a category/); await assert.rejects(pr.apply({ op: 'catname', name: 'Panels', to: ' ' }, 'Self Test')); await assert.rejects(pr.apply({ op: 'catname', name: 'Nope', to: 'X' }, 'Self Test'));
+      const places = (await pr.cats()).map((c) => c.name);
+      r = await pr.apply({ op: 'catname', name: 'Panels', to: 'Solar Panels' }, 'Self Test'); assert.ok(r.category.name === 'Solar Panels' && r.from === 'Panels');
+      const nw = await pr.items(); assert.ok(nw.map((x) => x.pid).join() === ids && !nw.some((x) => x.category === 'Panels') && (await pr.hsn()).some((h) => h.category === 'Solar Panels' && h.code === '85414300'));
+      assert.ok((await pr.latest()).data.items.some((x) => x.category === 'Panels'), 'partners see it only after the publish');
+      assert.ok((await pr.discard()).ok); assert.deepStrictEqual((await pr.cats()).map((c) => c.name), places); assert.strictEqual((await pr.pending()).length, 0);
+      await db.pool.query('REPLACE INTO selftest_stock_current (pid, category, product, qty) VALUES (?,?,?,1)', [before[0].pid, 'Panels', 'P1']);
+      await pr.apply({ op: 'catname', name: 'Panels', to: 'PANELS' }, 'Self Test'); assert.ok((await pr.publish('Self Test')).ok);
+      const [[sc]] = await db.pool.query('SELECT category FROM selftest_stock_current WHERE pid = ?', [before[0].pid]); assert.strictEqual(sc.category, 'PANELS');
+      await pr.apply({ op: 'catname', name: 'PANELS', to: 'Panels' }, 'Self Test'); assert.ok((await pr.publish('Self Test')).ok); assert.strictEqual(await pr.repair(), 0);
+      await db.pool.query('DELETE FROM selftest_stock_current');
+    }
     { // the brochure: cards by product and brand, a pallet line joins its size, a line without a rate is left out
       const br = require('./brochure'), pubB = await pr.latest();
       const one = (pid, product, spec, rate, pack, min) => ({ pid, category: 'Panels', product, brand: 'Adani', spec, rate, rate_basis: 'Per Wp', gst: '5', min_qty: min || '1', pack: pack || '', in_stock: 1 });

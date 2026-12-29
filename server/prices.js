@@ -164,6 +164,8 @@ async function publish(by) {
   if (p && !ch.length) return { ok: false, error: 'Nothing has changed since the last publish.' };
   await pool.query(`INSERT INTO ${T('price_publish')} (at, by_name, n_changes, changes, data) VALUES (CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+05:30'), ?, ?, ?, ?)`,
     [s(by, 120), ch.length, JSON.stringify(ch).slice(0, 4000000), JSON.stringify(work)]);
+  // the stock list shows the category too
+  for (const c of ch) if (c.kind === 'change' && c.field === 'category') await pool.query(`UPDATE ${T('stock_current')} SET category = ? WHERE pid = ?`, [c.to, c.pid]);
   return { ok: true, changes: ch.length };
 }
 
@@ -171,6 +173,14 @@ async function publish(by) {
 async function discard() {
   const p = await latest();
   if (!p) return { ok: false, error: 'Nothing has been published yet.' };
+  // a category renamed since then gets its name back (and so keeps its place), unless someone has made a new one with the old name
+  const was = new Map((p.data.items || []).map((x) => [x.pid, x.category])), names = new Set(was.values());
+  for (const it of await items()) {
+    const old = was.get(it.pid);
+    if (!old || old === it.category || names.has(it.category)) continue;
+    const have = (await cats()).map((c) => c.name);
+    if (have.includes(it.category) && !have.includes(old)) await renameCat(it.category, old);
+  }
   await load(p.data, '');
   return { ok: true };
 }
@@ -305,7 +315,29 @@ async function apply(op, by) {
     await pool.query(`INSERT INTO ${T('price_cats')} (name, pos, icon, gst, rate_basis, unit) VALUES (?,?,?,?,?,?)`, [name, m.p + 10, 'box', gst, 'Per Unit', 'Pc']);
     return { category: { name, pos: m.p + 10, icon: 'box', gst, rate_basis: 'Per Unit', unit: 'Pc' } };
   }
+  if (kind === 'catname') {
+    const from = s(op.name, 120), to = s(op.to, 120);
+    if (!to) throw new Error('Type the category name.');
+    const [[c]] = await pool.query(`SELECT * FROM ${T('price_cats')} WHERE name = ?`, [from]);
+    if (!c) throw new Error('That category is not in the list any more. Refresh the page.');
+    if (c.name === to) return { category: c, from: c.name };
+    const [[other]] = await pool.query(`SELECT name FROM ${T('price_cats')} WHERE name = ?`, [to]);
+    if (other && other.name !== c.name) throw new Error(`There is already a category "${other.name}".`); // the same name in other capitals is this one
+    await renameCat(c.name, to);
+    return { category: Object.assign({}, c, { name: to }), from: c.name };
+  }
   throw new Error('Unknown change.');
+}
+/** A category's name in the working copy: its own line, its products and its HSN codes. Products keep their IDs, so stock, photos and estimates keep matching. */
+async function renameCat(from, to) {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    await conn.query(`UPDATE ${T('price_cats')} SET name = ? WHERE name = ?`, [to, from]);
+    await conn.query(`UPDATE ${T('price_items')} SET category = ? WHERE category = ?`, [to, from]);
+    await conn.query(`UPDATE ${T('price_hsn')} SET category = ? WHERE category = ?`, [to, from]);
+    await conn.commit();
+  } catch (e) { await conn.rollback(); throw e; } finally { conn.release(); }
 }
 async function one(pid) { const [[r]] = await pool.query(`SELECT * FROM ${T('price_items')} WHERE pid = ?`, [pid]); return r ? { item: clean(r) } : {}; }
 

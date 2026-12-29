@@ -209,6 +209,26 @@
     });
   }
   function removeItem(pid) { post([{ op: 'del', pid: pid }]).then(function (j) { if (!j.ok) return; S.items = S.items.filter(function (x) { return x.pid !== pid; }); render(); }); }
+  // the name turns into a box: Enter or Save keeps it, Esc leaves it as it was
+  function renameCat(c, btn) {
+    var row = btn.parentNode, name = row.querySelector('b'), busy = false;
+    var inp = el('input', { type: 'text', value: c.name, maxlength: '120', 'aria-label': 'New name for ' + c.name, class: 'catname' });
+    function back() { render(); var b = document.querySelector('button[data-cat="' + CSS.escape(c.name) + '"]'); if (b) b.focus(); }
+    function save() {
+      var to = inp.value.trim(); if (busy) return; if (!to || to === c.name) return back();
+      busy = true;
+      post([{ op: 'catname', name: c.name, to: to }]).then(function (j) {
+        busy = false; var r = j.results && j.results[0]; if (!j.ok || !r || !r.category) { inp.focus(); return; }
+        S.items.forEach(function (i) { if (i.category === c.name) i.category = r.category.name; });
+        c.name = r.category.name; back(); say('Saved. Partners see the new name after you publish.');
+      });
+    }
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); save(); } else if (e.key === 'Escape') { e.preventDefault(); back(); } });
+    row.replaceChild(inp, name);
+    row.insertBefore(el('button', { type: 'button', on: { click: back } }, ['Cancel']), btn.nextSibling);
+    row.replaceChild(el('button', { type: 'button', on: { click: save } }, ['Save']), btn);
+    inp.focus(); inp.select();
+  }
   function render() {
     var body = el('tbody'), jump = document.getElementById('jump'); jump.textContent = '';
     S.cats.forEach(function (c, ci) {
@@ -216,7 +236,7 @@
       if ((S.q || S.only) && !shown.length) return;
       jump.appendChild(el('a', { href: '#cat' + ci, text: c.name }));
       body.appendChild(el('tr', { class: 'cat', id: 'cat' + ci }, [el('td', { colspan: '13' }, [el('div', {}, [
-        el('b', { text: c.name }), el('span', { text: rows.length + (rows.length === 1 ? ' product' : ' products') + ' · GST ' + (c.gst || '—') + '% · rate ' + String(c.rate_basis || 'per unit').toLowerCase() }),
+        el('b', { text: c.name }), el('button', { type: 'button', 'data-cat': c.name, title: 'Change the name of this category', 'aria-label': 'Rename ' + c.name, on: { click: function (e) { renameCat(c, e.currentTarget); } } }, ['Rename']), el('span', { text: rows.length + (rows.length === 1 ? ' product' : ' products') + ' · GST ' + (c.gst || '—') + '% · rate ' + String(c.rate_basis || 'per unit').toLowerCase() }),
         el('button', { type: 'button', on: { click: function () { addItem(c.name, '', false); } } }, ['+ Add product'])])])]));
       shown.forEach(function (it) { body.appendChild(rowEl(it)); });
     });
