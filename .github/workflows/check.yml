@@ -49,7 +49,12 @@ jobs:
           echo "== health: $(curl -s -m 8 http://127.0.0.1:$(cat $HOME/.erp-port)/health)"
           echo "== changes waiting for the sheet / sent:"; mysql -h 127.0.0.1 -u "$DBU" "$DBN" -N -e "select sent, count(*), max(seq), max(at) from mirror_outbox group by sent" 2>&1 | head -4
           echo "== claims on the server: $(mysql -h 127.0.0.1 -u "$DBU" "$DBN" -N -e "select concat(count(*), ' rows, newest submitted ', max(submitted_on)) from exp_claims" 2>&1)"
-          echo "== app log (last lines):"; "$HOME/htdocs/erp.avipsolar.in/app/node_modules/.bin/pm2" logs avip-erp --nostream --lines 12 2>/dev/null | tail -14 || true
+          echo "== up since $(uptime -s), now $(date '+%F %T %Z')"; last -x -F reboot shutdown 2>/dev/null | head -4 || true
+          echo "== process manager log:"; grep -vE "New streaming|axon|RPC|BUS" "$HOME/.pm2/pm2.log" 2>/dev/null | tail -25 | cut -c1-200 || true
+          echo "== app log (last lines):"; for f in "$HOME"/.pm2/logs/avip-erp-*.log; do echo "-- $(basename "$f")"; tail -8 "$f" | cut -c1-220; done
+          echo "== start after reboot:"; crontab -l 2>/dev/null | cut -c1-260; ls -la "$HOME/.pm2/dump.pm2" 2>&1 | cut -c1-200; ls "$HOME/.nvm/alias" 2>&1 | tr '\n' ' '; echo
+          sh -c '. "$HOME/.nvm/nvm.sh" >/dev/null 2>&1; echo "node seen by the reboot line: $(command -v node || echo none)"' < /dev/null
+          env -i HOME="$HOME" PATH=/usr/bin:/bin sh -c '. "$HOME/.nvm/nvm.sh" >/dev/null 2>&1; echo "node seen with an empty environment: $(command -v node || echo none)"' < /dev/null || echo "the reboot line stops early: exit $?"
           REMOTE
           } | ssh -i ~/.ssh/k -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 "$USER_NAME@$HOST" bash -s
       - name: Remove the key
