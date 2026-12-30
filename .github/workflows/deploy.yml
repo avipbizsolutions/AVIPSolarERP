@@ -131,10 +131,12 @@ jobs:
           "$PM2" delete avip-erp >/dev/null 2>&1 || true
           "$PM2" start index.js --name avip-erp --time >/dev/null
           "$PM2" save >/dev/null
-          # start again after a server reboot
-          LINE="@reboot . \$HOME/.nvm/nvm.sh >/dev/null 2>&1; $PM2 resurrect >/dev/null 2>&1"
-          ( (crontab -l 2>/dev/null | grep -v 'pm2 resurrect'; echo "$LINE") | crontab - ) && echo "reboot start: set" || echo "::warning::Could not set the start-after-reboot line (crontab not allowed)."
           sleep 3
+          # start again after a server reboot, or whenever it is found stopped (cron has almost no environment: keepalive.sh finds Node itself)
+          dirname "$(command -v node)" > "$HOME/.erp-node"
+          KA="/bin/bash $PWD/keepalive.sh >> $HOME/erp-data/keepalive.log 2>&1"
+          ( (crontab -l 2>/dev/null | grep -v -e 'pm2 resurrect' -e 'keepalive.sh'; echo "@reboot $KA"; echo "*/2 * * * * $KA") | crontab - ) && echo "reboot start: set" || echo "::warning::Could not set the start-after-reboot lines (crontab not allowed)."
+          env -i HOME="$HOME" PATH=/usr/bin:/bin /bin/bash "$PWD/keepalive.sh" < /dev/null && echo "keepalive: ok"
           echo "local health: $(curl -s -m 8 http://127.0.0.1:$PORT/health)"
           if [ -n "$ESK" ]; then sleep 25; echo "after first copy: $(curl -s -m 8 http://127.0.0.1:$PORT/health)"; "$PM2" logs avip-erp --nostream --lines 8 2>/dev/null | grep -i 'failed' | tail -3 || true; fi
           REMOTE
