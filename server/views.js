@@ -7,7 +7,7 @@ const qs = (o) => Object.entries(o).filter(([, v]) => v !== '' && v !== undefine
 
 const CSS = `:root{--p:#0e6b3a;--pl:#e8f3ec;--ink:#17211b;--mut:#5a685f;--line:#dfe6e1;--bg:#f4f7f5;--ok:#1b7f4c;--warn:#a15c00;--bad:#b3261e}
 *{box-sizing:border-box}body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);margin:0;font-size:15px;line-height:1.45}
-.pbtn{display:inline-flex;align-items:center;min-height:42px;padding:0 18px;border-radius:10px;font-weight:600;text-decoration:none;background:var(--p);color:#fff;border:1px solid var(--p)}.pbtn.o{background:#fff;color:var(--p)}
+.pbtn{display:inline-flex;align-items:center;min-height:42px;padding:0 18px;border-radius:22px;font-weight:600;text-decoration:none;background:var(--p);color:#fff;border:1px solid var(--p)}.pbtn.o{background:#fff;color:var(--p)}
 .box{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px}.chip{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:600;white-space:nowrap;margin:1px 4px 1px 0}
 .need{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}.need>b{width:44px;font-size:22px;color:var(--p)}.need>div{flex:1;min-width:220px}
 .urow{border-top:1px solid var(--line)}.urow>summary{display:grid;grid-template-columns:minmax(200px,1.7fr) minmax(110px,.9fr) minmax(300px,2.6fr) minmax(150px,1.2fr) minmax(150px,1.2fr) minmax(120px,.9fr) 64px;gap:10px;align-items:center;padding:12px 16px;cursor:pointer;list-style:none}.urow>summary::-webkit-details-marker{display:none}.urow[open]>summary{background:var(--bg)}
@@ -16,7 +16,7 @@ const CSS = `:root{--p:#0e6b3a;--pl:#e8f3ec;--ink:#17211b;--mut:#5a685f;--line:#
 .opt{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:999px;border:1px solid #b3c0b8;background:#fff;margin:0 8px 8px 0;cursor:pointer}.opt:has(input:checked){border-color:var(--p);background:var(--pl);font-weight:600}
 .num{text-align:right;white-space:nowrap}th.num{text-align:right}a{color:var(--p)}main{max-width:1536px;padding:18px 28px 60px;box-sizing:border-box}h1{font-size:25px;letter-spacing:-.015em;line-height:1.2;margin:4px 0 2px}h2{font-size:16px;margin:26px 0 8px}
 .sub{color:var(--mut);font-size:13px;margin:0 0 14px}.pills{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 16px;align-items:center}
-.pills a{padding:6px 13px;border-radius:999px;background:#fff;border:1px solid var(--line);text-decoration:none;color:var(--ink);font-size:13px}.pills a.on{background:var(--p);color:#fff;border-color:var(--p)}
+.pills a{padding:7px 15px;border-radius:999px;background:#fff;border:1px solid var(--line);text-decoration:none;color:var(--ink);font-size:13px}.pills a.on{background:var(--p);color:#fff;border-color:var(--p)}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px}
 .card small{color:var(--mut);display:block;font-size:12.5px}.card b{font-size:22px;display:block;margin-top:2px;font-variant-numeric:tabular-nums}.card i{font-style:normal;color:var(--mut);font-size:12.5px}
 .tw{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:auto}table{border-collapse:collapse;width:100%;font-size:13.5px}
@@ -30,10 +30,10 @@ input,select,button{font:inherit;padding:7px 10px;border:1px solid #c9d3cc;borde
 .mut{color:var(--mut)}.login{display:grid;place-items:center;min-height:100vh;padding:20px}.login main{background:#fff;border-radius:18px;padding:32px 34px;max-width:380px;width:100%;box-shadow:0 6px 24px rgba(14,60,35,.12)}
 .login h1{color:var(--p)}.login label{display:block;font-size:13px;color:var(--mut);margin:14px 0 4px}.login input{width:100%;font-size:17px}.login button{width:100%;margin-top:20px;font-size:16px;padding:10px}
 .err{color:var(--bad);font-size:14px;margin:12px 0 0}.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:18px}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:14px;overflow:hidden}.kpis>div{background:#fff;padding:14px 18px}.kpis small{display:block;color:var(--mut);font-size:13px}.kpis b{display:block;font-size:23px;letter-spacing:-.01em;font-variant-numeric:tabular-nums;white-space:nowrap}
-.todo{display:flex;align-items:center;gap:14px;padding:11px 18px;border-top:1px solid var(--line);color:var(--ink);text-decoration:none}.todo:hover{background:#f6faf7}.todo>strong{min-width:34px;font-size:19px;font-variant-numeric:tabular-nums}.todo>span{flex:1;min-width:0}.todo b{display:block;font-weight:600}.todo small{color:var(--mut);font-size:13px}.todo em{font-style:normal;font-weight:600;white-space:nowrap}.todo em.go{color:var(--p)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:14px;overflow:hidden}.kpis>div{background:#fff;padding:14px 18px}.kpis small{display:block;color:var(--mut);font-size:13px}.kpis i{font-style:normal;color:var(--mut);font-size:13px}.kpis b{display:block;font-size:23px;letter-spacing:-.01em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.todo{display:flex;align-items:center;gap:14px;padding:11px 18px;border-top:1px solid var(--line);color:var(--ink);text-decoration:none}.todo:hover{background:#f6faf7}.todo>strong{min-width:42px;height:42px;padding:0 6px;border-radius:12px;background:var(--pl);color:var(--pd);display:grid;place-items:center;font-size:18px;font-variant-numeric:tabular-nums}.todo>span{flex:1;min-width:0}.todo b{display:block;font-weight:600}.todo small{color:var(--mut);font-size:13px}.todo em{font-style:normal;font-weight:600;white-space:nowrap}.todo em.go{color:var(--p)}
 .cols{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
-@media(max-width:640px){main{padding:14px 12px 50px}th,td{padding:7px 8px}.kpis{grid-template-columns:1fr 1fr}.kpis>div{padding:10px 14px}.kpis b{font-size:19px}}`;
+@media(max-width:640px){main{padding:14px 12px 50px}th,td{padding:7px 8px}.kpis{grid-template-columns:1fr 1fr}.kpis>div{padding:10px 14px}.kpis b{font-size:19px}.kpis>div:last-child:nth-child(odd){grid-column:span 2}}`;
 
 const head = (title) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${esc(title)} · AVIP Solar ERP</title><style>${CSS}${shell.CSS}</style></head>`;
 
@@ -47,10 +47,10 @@ function layout(o) {
   if (o.live && o.mirror && (o.mirror.error || o.mirror.waiting > 20)) note += `<div class="note">The copy into the Google Sheet is behind (${o.mirror.waiting} change(s) waiting${o.mirror.error ? ': ' + esc(o.mirror.error) : ''}). Nothing is lost: the figures here are right and the sheet catches up by itself.</div>`;
   const foot = o.quiet ? '' : o.live ? (s.good ? `Live data from the ${o.sales ? 'Sales' : 'Expense'} app · updated ${esc(String(s.good.at).slice(11, 16))} on ${esc(dmy(s.good.at))} · ${esc(s.good.message)}` : '')
     : s.good ? `Copied from the ${src} at ${esc(String(s.good.at).slice(11, 16))} on ${esc(dmy(s.good.at))} · ${esc(s.good.message)} · refreshed every 5 minutes · read-only` : '';
-  return head(o.title) + shell.frame({ user: o.user, tab: o.tab, find: o.find, body: `${note}${o.body}<p class="sub" style="margin-top:26px">${foot}</p>` });
+  return head(o.title) + shell.frame({ user: o.user, tab: o.tab, title: o.title, find: o.find, body: `${note}${o.body}<p class="sub" style="margin-top:26px">${foot}</p>` });
 }
 
-const loginPage = (err, mobile) => `${head('Log in')}<body class="login"><main><img src="/logo.png" alt="AVIP Solar" style="height:52px;display:block;margin-bottom:14px"><h1>Log in</h1><p class="sub">Founders, managers and accounts. Use your team app mobile number and PIN.</p>
+const loginPage = (err, mobile) => `${head('Log in')}<body class="login"><main><img src="/logo-web.png" alt="AVIP Solar" style="height:52px;display:block;margin-bottom:14px"><h1>Log in</h1><p class="sub">Founders, managers and accounts. Use your team app mobile number and PIN.</p>
 <form method="post" action="/login" autocomplete="off"><label for="m">Mobile number</label><input id="m" name="mobile" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" required value="${esc(mobile || '')}" autofocus>
 <label for="p">PIN</label><input id="p" name="pin" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" required autocomplete="off">
 <button>Log in</button>${err ? `<p class="err">${esc(err)}</p>` : ''}</form></main></body></html>`;
@@ -497,7 +497,7 @@ function circleMovePage(d) {
   const st = d.st, pr = d.prog;
   const steps = `<ol style="margin:8px 0 0 18px;line-height:1.75"><li>Open the price sheet → Extensions → Apps Script.</li><li>Replace everything in <b>Code.gs</b> with the new script Claude gave you. Save.</li>
 <li>Deploy → Manage deployments → pencil → Version: <b>New version</b> → Deploy.</li><li>Refresh this page. When it says the script is ready, press <b>Move the office now</b>.</li></ol>`;
-  return `<h1>Solar Circle</h1><p class="sub">The Bihar Solar Circle app's office: partners' accounts and PINs, the estimates log, tax invoices and the app's settings. Today it runs on Google; this moves it to this server. The Google Sheet stays as a full copy, updated after every change.</p>
+  return `<h1>B2B</h1><p class="sub">The Bihar Solar Circle app's office: partners' accounts and PINs, the estimates log, tax invoices and the app's settings. Today it runs on Google; this moves it to this server. The Google Sheet stays as a full copy, updated after every change.</p>
 ${badNote(d.error)}${okNote(d.note)}
 ${pr.running ? `<meta http-equiv="refresh" content="8"><div class="note">Moving now… (started by ${esc(pr.by || '')}). This page refreshes by itself.</div>` : ''}
 ${pr.error && !pr.running ? `<div class="note bad"><b>The last try did not finish:</b> ${esc(pr.error)}<br>Nothing was lost: the Google script kept the office. You can try again.</div>` : ''}
@@ -513,7 +513,7 @@ function circleHomePage(d) {
   const due = inv.filter((r) => String(r.Status) !== 'Cancelled').reduce((t, r) => t + (Number(r.Balance) || 0), 0);
   const noIrn = inv.filter((r) => String(r.Status) !== 'Cancelled' && !String(r.IRN || '')).length;
   const m = d.mirror || {};
-  return `<h1>Solar Circle</h1><p class="sub">The Bihar Solar Circle app's office runs on this server. The Google Sheet is kept as a copy${m.waiting ? ` (${m.waiting} change(s) on their way${m.error ? ': ' + esc(m.error) : ''})` : ', up to date'}.</p>${badNote(d.error)}${okNote(d.note)}
+  return `<h1>B2B</h1><p class="sub">The Bihar Solar Circle app's office runs on this server. The Google Sheet is kept as a copy${m.waiting ? ` (${m.waiting} change(s) on their way${m.error ? ': ' + esc(m.error) : ''})` : ', up to date'}.</p>${badNote(d.error)}${okNote(d.note)}
 <div class="tw"><table><tbody>
 <tr><td><a href="/accounts/parties">Logins in the app</a> (in Parties)</td><td class="r"><b>${active}</b></td><td class="mut">${blocked} blocked</td></tr>
 <tr><td><a href="/accounts/quotes?status=App">Estimates</a></td><td class="r"><b>${d.estimates.length}</b></td><td class="mut">${recent} in the last 30 days</td></tr>
@@ -552,7 +552,7 @@ function pricesOfferPage(d) {
   const items = d.data.items || [], cats = [...new Set(items.map((i) => i.category))];
   const money = (x) => (String(x || '') === '' ? '<span class="mut">—</span>' : Number(x).toLocaleString('en-IN', { maximumFractionDigits: 2 }));
   return `<style>@media print{nav,.noprint{display:none!important}body{background:#fff}main{max-width:none;padding:0}.offer table{font-size:11.5px}.offer h2{break-after:avoid}}.offer h2{font-size:16px;margin:18px 0 6px}.offer td,.offer th{padding:5px 8px}</style>
-<div class="offer"><div style="display:flex;flex-wrap:wrap;gap:10px 20px;align-items:flex-start"><div style="flex:1 1 380px"><h1 style="margin:0">AVIP Business Solutions LLP</h1><p class="sub" style="margin-top:4px">B2B Price Offer · last updated ${esc(dmyhm(d.at).slice(0, 11))}</p></div>
+<div class="offer"><div style="display:flex;flex-wrap:wrap;gap:10px 20px;align-items:flex-start"><div style="flex:1 1 380px"><h1 class="keep" style="margin:0">AVIP Business Solutions LLP</h1><p class="sub" style="margin-top:4px">B2B Price Offer · last updated ${esc(dmyhm(d.at).slice(0, 11))}</p></div>
 <p class="noprint" style="text-align:right;margin:0"><a class="pbtn" href="/price-list.pdf" target="_blank" rel="noopener">Download brochure (PDF)</a><br><span class="mut" style="font-size:13px">Link for dealers, always the latest rates and photos:<br><b style="user-select:all">https://erp.avipsolar.in/price-list.pdf</b></span><br><span class="mut" style="font-size:13px">Plain list: press Ctrl + P in the browser.</span></p></div>
 <p style="font-size:13.5px">This is a tentative price list. Certain rates can have a minor change during billing based on procurement prices. A rate not mentioned means not available as of now. Rates are before GST.</p>
 ${cats.map((c) => { const rows = items.filter((i) => i.category === c); const gst = [...new Set(rows.map((r) => r.gst).filter(Boolean))].join(' / ');
@@ -704,7 +704,7 @@ function leadsPage(d) {
 <button class="pbtn o" name="mode" value="all" style="font:inherit;font-weight:600">Assign all ${n > 500 ? 'first 500 of ' + n : n} shown</button>
 <span class="mut" style="font-size:13px">Tick leads in the list, or use the filters above and assign everything shown.</span>
 ${A.canDelete ? `<button class="pbtn o" formaction="/sales/leads/delete" style="font:inherit;font-weight:600;margin-left:auto;color:var(--bad);border-color:#f3c3bf">Delete the ticked leads</button>` : ''}</div>` : '';
-  return `<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center"><h1>Leads</h1><a class="pbtn" href="/sales/leads/new">New lead</a></div><p class="sub">${n} leads${n >= 5000 ? ' (first 5,000)' : ''} · newest change first</p>
+  return `<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;margin-bottom:14px"><h1>Leads</h1><p class="sub" style="margin:0">${n} leads${n >= 5000 ? ' (first 5,000)' : ''} · newest change first</p><a class="pbtn sun" href="/sales/leads/new">New lead</a></div>
 ${d.note ? `<div class="note">${esc(d.note)}.</div>` : ''}${d.bad ? `<div class="note bad">${esc(d.bad)}</div>` : ''}
 <form class="f" method="get" action="/sales/leads"><label>Created from<input type="date" name="from" value="${esc(f.from)}"></label><label>To<input type="date" name="to" value="${esc(f.to)}"></label>
 ${d.pickTeam ? `<label>Team<select name="team"><option value="">Everyone</option><option value="own"${f.scope === 'own' ? ' selected' : ''}>Own team</option><option value="fr"${f.scope === 'fr' ? ' selected' : ''}>Franchisees</option></select></label>` : ''}
@@ -947,17 +947,19 @@ ${d.editable && d.moved && t && t !== '-' && count.all && teams.length > 1 ? `<f
 function homePage(d) {
   const hour = Number(new Date(Date.now() + 5.5 * 3600000).getUTCHours());
   const hello = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-  const day = new Date(Date.now() + 5.5 * 3600000).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
-  const card = (title, inner, link) => `<section class="box" style="padding:0;overflow:hidden"><div style="display:flex;align-items:center;padding:13px 18px 11px"><h2 style="margin:0">${title}</h2>${link ? `<a href="${link}" style="margin-left:auto;font-weight:600">See all</a>` : ''}</div>${inner}</section>`;
-  const row = (href, name, sub, right, first, go) => `<a class="todo" href="${esc(href)}">${first !== undefined ? `<strong>${esc(first)}</strong>` : ''}<span><b${sub ? '' : ' style="font-weight:400"'}>${esc(name)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span><em${go ? ' class="go"' : ''}>${esc(right)}</em></a>`;
-  const side = [d.quotes ? card('Latest quotations', d.quotes.map((r) => row('/accounts/quotes/view?id=' + r.id, r.number, r.party, r.total)).join('') || '<div class="todo mut">No quotations yet.</div>', '/accounts/quotes') : '',
-    d.money.length ? card('Money', d.money.map(([href, t, a]) => row(href, t, '', a)).join('')) : ''].filter(Boolean).join('');
-  return `<div style="display:flex;flex-wrap:wrap;gap:12px 20px;justify-content:space-between;align-items:center;margin-bottom:16px">
-<div><h1 style="margin:0">${hello}, ${esc(String(d.user.name).split(' ')[0])}</h1><div class="mut">${esc(day)}</div></div>
-<div style="display:flex;flex-wrap:wrap;gap:8px">${d.quick.map(([h, t], i) => `<a class="pbtn${i === d.quick.length - 1 ? '' : ' o'}" href="${h}">${esc(t)}</a>`).join('')}</div></div>
-${d.kpis.length ? `<h2 style="margin:0 0 8px">This month</h2><div class="kpis" style="margin-bottom:18px">${d.kpis.map(([a, t]) => `<div><small>${esc(t)}</small><b>${esc(a)}</b></div>`).join('')}</div>` : ''}
-<div class="cols"><div style="flex:3 1 420px;min-width:0">${card('To do today', d.needs.map((x) => row(x.href, x.what, x.sub, x.act + ' ›', x.n, true)).join('') || '<div class="todo mut">Nothing is waiting for you.</div>')}</div>
-${side ? `<div style="flex:2 1 340px;min-width:0;display:flex;flex-direction:column;gap:18px">${side}</div>` : ''}</div>`;
+  const card = (title, inner, link, name) => `<section class="box" style="padding:0;overflow:hidden"><div style="display:flex;align-items:center;padding:13px 18px 11px"><h2 style="margin:0">${title}</h2>${link ? `<a href="${link}" style="margin-left:auto;font-weight:600;text-decoration:none">${name || 'See all'} ›</a>` : ''}</div>${inner}</section>`;
+  const row = (href, name, sub, right, first, go, sec) => `<a class="todo" href="${esc(href)}"${sec ? ` style="${shell.vars(sec)}"` : ''}>${first !== undefined ? `<strong>${esc(first)}</strong>` : ''}<span><b${sub ? '' : ' style="font-weight:400"'}>${esc(name)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${typeof right === 'object' ? `<span class="tag ${right.kind}" style="flex:none">${esc(right.tag)}</span>` : `<em${go ? ' class="go"' : ''}>${esc(right)}</em>`}</a>`;
+  const col = (list, css) => (list.filter(Boolean).length ? `<div style="${css};min-width:0;display:flex;flex-direction:column;gap:18px">${list.filter(Boolean).join('')}</div>` : '');
+  const money = d.money.length ? card('Money', d.money.map(([href, t, a]) => row(href, t, '', a)).join('')) : '';
+  const stock = d.stock ? card('Stock level', d.stock.rows.map((r) => row('/prices/stock', r.name, r.sub, { tag: r.tag, kind: r.kind })).join('')
+    + row('/prices/stock', d.stock.out ? `${d.stock.out} product${d.stock.out === 1 ? '' : 's'} out of stock` : 'Nothing is out of stock', d.stock.took, ''), '/prices/stock', 'Full stock') : '';
+  const quotes = d.quotes ? card('Recent quotations', d.quotes.map((r) => row('/accounts/quotes/view?id=' + r.id, r.party, r.number, r.total)).join('') || '<div class="todo mut">No quotations yet.</div>', '/accounts/quotes') : '';
+  return `<h1>${hello}, ${esc(String(d.user.name).split(' ')[0])}</h1><div style="display:flex;flex-wrap:wrap;gap:10px 20px;justify-content:space-between;align-items:center;margin-bottom:16px">
+<div class="pills" style="margin:0">${[['today', 'Today'], ['week', 'This week'], ['month', 'This month']].map(([k, t]) => `<a href="/${k === 'month' ? '' : '?p=' + k}"${d.per.key === k ? ' class="on" aria-current="true"' : ''}>${t}</a>`).join('')}</div>
+<div style="display:flex;flex-wrap:wrap;gap:8px">${d.quick.map(([h, t], i) => `<a class="pbtn ${i ? 'o' : 'sun'}" href="${h}">${esc(t)}</a>`).join('')}</div></div>
+${d.kpis.length ? `<div class="kpis" style="margin-bottom:18px">${d.kpis.map(([a, t, n]) => `<div><small>${esc(t)}</small><b>${esc(a)}</b>${n ? `<i>${esc(n)}</i>` : ''}</div>`).join('')}</div>` : ''}
+<div class="cols">${col([card("Today's work", d.needs.map((x) => row(x.href, x.what, x.sub, x.act + ' ›', x.n, true, x.sec)).join('') || '<div class="todo mut">Nothing is waiting for you.</div>'), stock || quotes ? money : ''], 'flex:3 1 420px')}
+${col([stock, quotes, stock || quotes ? '' : money], 'flex:2 1 340px')}</div>`;
 }
 
 // ---- new lead

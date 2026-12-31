@@ -237,6 +237,7 @@ http.createServer(async (req, res) => {
       return send(res, 200, await gas.auth.post(body, !req.headers['x-forwarded-for']), 'application/json');
     }
 
+    if (p === '/logo-web.png' && req.method === 'GET') return send(res, 200, require('fs').readFileSync(require('path').join(__dirname, 'static', 'logo-web.png')), 'image/png', { 'Cache-Control': 'public, max-age=86400' });
     if (p === '/logo.png' && req.method === 'GET') return send(res, 200, require('fs').readFileSync(require('path').join(__dirname, 'fonts', 'avip-logo.png')), 'image/png', { 'Cache-Control': 'public, max-age=86400' });
 
     if (p === '/login' && req.method === 'POST') {
@@ -396,15 +397,15 @@ http.createServer(async (req, res) => {
       }
       if (!(await co.moved())) {
         if (p !== '/circle') return go(res, '/circle');
-        return cpage('Solar Circle', v.circleMovePage({ user, prog: await co.progress(), st: (await co.progress()).running ? { moved: false, script: true } : await co.status(gas), key: await require('./circle').key(), note, error }));
+        return cpage('B2B', v.circleMovePage({ user, prog: await co.progress(), st: (await co.progress()).running ? { moved: false, script: true } : await co.status(gas), key: await require('./circle').key(), note, error }));
       }
       try {
-        if (p === '/circle') { const t = co.objects; const d = await co.read(gas, ['Surya Saathi', 'Quotations Log', 'Tax Invoices']); return cpage('Solar Circle', v.circleHomePage({ partners: t(d['Surya Saathi']), estimates: t(d['Quotations Log']), invoices: t(d['Tax Invoices']), mirror: await gas.circle.mirrorState(), note, error })); }
+        if (p === '/circle') { const t = co.objects; const d = await co.read(gas, ['Surya Saathi', 'Quotations Log', 'Tax Invoices']); return cpage('B2B', v.circleHomePage({ partners: t(d['Surya Saathi']), estimates: t(d['Quotations Log']), invoices: t(d['Tax Invoices']), mirror: await gas.circle.mirrorState(), note, error })); }
         if (p === '/circle/partners') return go(res, '/accounts/parties' + (q.q ? '?q=' + encodeURIComponent(clip(q.q, 60)) : '')); // the partners are in the Parties list
         if (p === '/circle/estimates') return go(res, '/accounts/quotes?status=App' + (q.q ? '&q=' + encodeURIComponent(clip(q.q, 60)) : '')); // the estimates are in the Quotations list
         if (p === '/circle/invoices') { const rows = co.objects((await co.read(gas, ['Tax Invoices']))['Tax Invoices']); const one = q.no ? rows.find((r) => String(r['Invoice No']) === String(q.no)) : null; return cpage('Tax invoices', one ? v.circleInvoicePage({ user, inv: one, note, error }) : v.circleInvoicesPage({ rows, note, error })); }
         if (p === '/circle/settings') return cpage('App settings', v.circleSettingsPage({ user, rows: (await co.read(gas, ['App Settings']))['App Settings'], note, error }));
-      } catch (e) { return cpage('Solar Circle', `<div class="note bad">${String(e.message || e).replace(/[<>&]/g, '')}</div>`); }
+      } catch (e) { return cpage('B2B', `<div class="note bad">${String(e.message || e).replace(/[<>&]/g, '')}</div>`); }
       return send(res, 404, 'Not found', 'text/plain');
     }
 
@@ -1065,7 +1066,7 @@ http.createServer(async (req, res) => {
     if (p === '/') {
       const meU = user.sales ? await salesUser() : {};
       const inv = (op) => (user.sales && gas.sales.isMaster() ? gas.sales.admin({ type: 'invoice', op, user: meU }) : Promise.resolve({ ok: false }));
-      const d = await home.data(user, gas, inv);
+      const d = await home.data(user, gas, inv, q.p);
       return send(res, 200, v.layout({ tab: '/', title: 'Home', user, connected: true, sync: { good: null }, quiet: true, body: v.homePage(Object.assign({ user }, d)) }));
     }
     if (!user.expense) return send(res, 403, 'The Expense pages are for founders, managers and accounts.', 'text/plain');
