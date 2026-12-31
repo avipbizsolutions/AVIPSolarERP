@@ -119,7 +119,7 @@ async function data(user, gas, inv, p) {
     out.quotes = (await A.docs('quote')).slice(0, 5).map((r) => ({ id: r.id, number: r.number, party: r.party.name, total: money(r.total) }));
     out.money.push(['/accounts/quotes', 'Open quotations', money(o.quotes.s)], ['/accounts/parties', 'To receive from parties', money(o.receivable)]);
   }
-  out.quick = [].concat(user.sales ? [['/sales/leads/new', 'New lead'], ['/sales/quote', 'Price-list quotation']] : [], accounts(user) ? [['/accounts/quotes/new', 'New quotation']] : [], user.sales ? [['/sales/invoices/new', 'New tax invoice']] : []);
+  out.quick = [].concat(user.sales ? [['/sales/leads/new', 'New lead'], ['/sales/quote', 'Price-list quotation']] : [], accounts(user) ? [['/accounts/quotes/new', 'New quotation']] : [], user.sales ? [['/sales/invoices/new', 'New tax invoice']] : [], ['Member', 'Approver', 'Accounts', 'Admin'].includes(user.role) ? [['/expense/mine/new', 'New expense claim']] : []);
   return out;
 }
 const money = (v) => '₹' + Math.round(n(v)).toLocaleString('en-IN');
