@@ -146,7 +146,7 @@ async function parties(o) {
     FROM ${T('acc_parties')} p ORDER BY p.name`);
   for (const r of rows) r.balance = rs(paise(r.opening) + paise(r.billed) - paise(r.got) + paise(r.paid));
   const q = String(o.q || '').toLowerCase();
-  return rows.filter((r) => (!o.kind || r.kind === o.kind || (r.kind === 'Both' && o.kind !== 'Franchisee')) && (!q || [r.name, r.gstin, r.mobile, r.place].join(' ').toLowerCase().includes(q)));
+  return rows.filter((r) => (!o.kind || r.kind === o.kind || (r.kind === 'Both' && o.kind !== 'Franchisee')) && (!q || [r.name, r.gstin, r.mobile, r.place, o.words ? o.words(r.id) : ''].join(' ').toLowerCase().includes(q)));
 }
 async function party(id) { const [[r]] = await pool.query(`SELECT * FROM ${T('acc_parties')} WHERE id = ?`, [Number(id) || 0]); return r || null; }
 async function saveParty(f, by) {
@@ -158,6 +158,7 @@ async function saveParty(f, by) {
   const [[dup]] = await pool.query(`SELECT id FROM ${T('acc_parties')} WHERE name = ? AND id <> ?`, [p.name, id]);
   if (dup) throw new Error(`A party named "${p.name}" already exists. Use a slightly different name (for example add the town), because Tally needs each name once.`);
   const cols = ['kind', 'name', 'gstin', 'mobile', 'email', 'address', 'place', 'pincode', 'state', 'opening', 'notes'];
+  if (f.app_form) { cols.push('app_hide'); p.app_hide = f.app_show ? 0 : 1; } // the tick box "Show in the app"
   if (id) {
     const [r] = await pool.query(`UPDATE ${T('acc_parties')} SET ${cols.map((c) => c + ' = ?').join(', ')}, updated_by = ?, updated_at = NOW() WHERE id = ?`, [...cols.map((c) => p[c]), by, id]);
     if (!r.affectedRows) throw new Error('This party is not in the list.');

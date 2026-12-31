@@ -111,6 +111,7 @@ const ADDED = [
     for (const it of d.items || []) if (it.rate_fr === undefined) it.rate_fr = String(it.rate == null ? '' : it.rate);
     await pool.query(`UPDATE ${T('price_publish')} SET data = ? WHERE id = ?`, [JSON.stringify(d), p.id]);
   }],
+  ['acc_parties', 'app_hide', 'TINYINT NOT NULL DEFAULT 0'], // 1 = not offered in the app's B2B list, though it has a GSTIN
   ['app_devices', 'shell', "VARCHAR(20) NOT NULL DEFAULT ''"], // 'solar' when the report came from a section of the one AVIP Solar app
 ];
 async function migrate() {

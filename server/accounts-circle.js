@@ -15,7 +15,9 @@ const amt = (x) => { const n = Number(String(x == null ? '' : x).replace(/[₹,\
 /** The app's customers and tax invoices as plain rows, from the two tabs of the Solar Circle office. */
 function shape(saathis, invoices) {
   const customers = (saathis || []).map((r) => ({ name: String(r['Surya Saathi Company'] || r['Contact Person'] || '').replace(/\s+/g, ' ').trim().slice(0, 160), contact: String(r['Contact Person'] || '').trim(),
-    mobile: mob(r.Mobile), gstin: gst(r['GST No']), place: String(r.City || '').replace(/\s+/g, ' ').trim().slice(0, 80) })).filter((c) => c.name.length >= 2);
+    mobile: mob(r.Mobile), gstin: gst(r['GST No']), place: String(r.City || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+    address: String(r.Address || '').trim().slice(0, 300), registered: r['Registered On'], lastLogin: r['Last Login'], logins: Number(r.Logins) || 0, version: String(r['App Version'] || ''),
+    blocked: /blocked/i.test(r.Status), resetPin: r['Reset PIN'] === true || /^true$/i.test(String(r['Reset PIN'])) })).filter((c) => c.name.length >= 2);
   const inv = (invoices || []).filter((r) => String(r['Invoice No'] || '') && String(r.Status || '') !== 'Cancelled').map((r) => ({ no: String(r['Invoice No']), date: day(r['Invoice Date']),
     name: String(r.Customer || '').replace(/\s+/g, ' ').trim().slice(0, 160), contact: String(r.Contact || '').trim(), mobile: mob(r.Mobile), gstin: gst(r.GSTIN), total: amt(r['Invoice Total']), got: amt(r['Amount Received']) }));
   return { customers, invoices: inv };
@@ -23,10 +25,10 @@ function shape(saathis, invoices) {
 
 // read at most once a minute; if the office cannot be read, Accounts goes on with what it has
 let kept = null;
-async function read() {
+async function read(from) {
   if (kept && Date.now() - kept.at < 60000) return kept.data;
   try {
-    const co = require('./circle-office'), gas = require('./gas');
+    const co = require('./circle-office'), gas = from || require('./gas');
     if (!(await co.moved())) return null;
     const d = await co.read(gas, ['Surya Saathi', 'Tax Invoices']);
     kept = { at: Date.now(), data: shape(co.objects(d['Surya Saathi'] || []), co.objects(d['Tax Invoices'] || [])) };
@@ -71,6 +73,14 @@ async function sync(data) {
     } catch (e) { console.error('Accounts party from the app:', c.name, String(e.message || e).slice(0, 120)); }
   }
   return added;
+}
+
+/** The app logins (Surya Saathi accounts) of each party: Map(party id -> [customer]). */
+async function logins() {
+  const out = new Map(), data = await read(); if (!data) return out;
+  const [all] = await pool.query(`SELECT id, name, gstin, mobile FROM ${T('acc_parties')}`), find = finder(all);
+  for (const c of data.customers) { const p = find(c); if (!c.mobile || !p || (p.gstin && c.gstin && p.gstin !== c.gstin)) continue; if (!out.has(p.id)) out.set(p.id, []); out.get(p.id).push(c); }
+  return out;
 }
 
 /** The app's invoices of each party: Map(party id -> [invoice]). */
@@ -150,4 +160,7 @@ async function estimate(id) {
     qty: amt(l.qty), unit: A.unitOf(l.unit), rate: Math.round(amt(l.price) * 100) / 100, disc: '', gst: A.RATES.includes(Number(l.gst)) ? Number(l.gst) : 18 })) });
 }
 
-module.exports = { estimatesOf, estimates, estimate, pick, partyOf, _setEstimates: (rows) => { keptE = rows ? { at: Date.now(), rows } : null; }, shape, sync, keepUp, addTo, entries, read, finder, _set: (data) => { kept = data ? { at: Date.now(), data } : null; } };
+/** The app's customers just changed: read them again at the next look. */
+const forget = () => { kept = null; synced = 0; };
+
+module.exports = { logins, forget, estimatesOf, estimates, estimate, pick, partyOf, _setEstimates: (rows) => { keptE = rows ? { at: Date.now(), rows } : null; }, shape, sync, keepUp, addTo, entries, read, finder, _set: (data) => { kept = data ? { at: Date.now(), data } : null; } };

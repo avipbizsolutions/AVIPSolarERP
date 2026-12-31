@@ -331,7 +331,7 @@ async function deleteVisit(m) {
 }
 
 /** A founder's change from the dashboard: cells of one row, found by the value in one column (only the tabs and columns the dashboard offers). */
-const EDITABLE = { 'Surya Saathi': ['Status', 'Reset PIN', 'Surya Saathi Company', 'Contact Person', 'GST No', 'City', 'Address'],
+const EDITABLE = { 'Surya Saathi': ['Status', 'Reset PIN', 'Surya Saathi Company', 'Contact Person', 'Mobile', 'GST No', 'City', 'Address'],
   'Tax Invoices': ['IRN', 'Ack No', 'Ack Date', 'Signed QR Code'], 'App Settings': ['Value'] };
 async function circleEdit(m) {
   const sh = sheets[m.tab], cols = EDITABLE[m.tab];

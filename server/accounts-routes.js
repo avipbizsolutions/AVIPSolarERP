@@ -80,8 +80,10 @@ async function handle(c) {
       }
       if (p === '/accounts/parties/save') {
         let id;
-        try { id = await A.saveParty(f, by); } catch (e) { page(f.id ? 'Edit party' : 'New party', AV.partyFormPage({ user, p: Object.assign({}, f, { id: Number(f.id) || 0 }), error: e.message }), 409); return true; }
-        back('/accounts/parties/view?id=' + id, 'Party saved.'); return true;
+        const CP = require('./circle-parties'), was = f.id ? await CP.before(f.id) : null;
+        try { if (was) CP.check(was, f); id = await A.saveParty(f, by); } catch (e) { page(f.id ? 'Edit party' : 'New party', AV.partyFormPage({ user, p: Object.assign({}, f, { id: Number(f.id) || 0 }), error: e.message }), 409); return true; }
+        const said = was ? await CP.push(was, id) : '';
+        back('/accounts/parties/view?id=' + id, 'Party saved.' + (said ? ' ' + said : '')); return true;
       }
       for (const kind of ['quote', 'invoice']) {
         const base = AV.KIND[kind].base;
@@ -151,7 +153,9 @@ async function handle(c) {
 
   if (p === '/accounts/parties' || p === '/accounts/parties.csv') {
     const AC = require('./accounts-circle'); await AC.sync(); // the app's B2B customers are parties too, even ones added a moment ago
-    const rows = await AC.addTo(await A.parties({ q: clip(q.q, 60), kind: ['Customer', 'Franchisee', 'Supplier'].includes(q.kind) ? q.kind : '' }));
+    const app = await AC.logins(), words = (id) => (app.get(id) || []).map((c) => c.contact + ' ' + c.mobile).join(' ');
+    const rows = await AC.addTo(await A.parties({ q: clip(q.q, 60), kind: ['Customer', 'Franchisee', 'Supplier'].includes(q.kind) ? q.kind : '', words }));
+    for (const r of rows) r.logins = app.get(r.id) || [];
     if (p.endsWith('.csv')) { csvOut(AV.partiesCsv(rows), `parties-${A.today()}.csv`); return true; }
     page('Parties', AV.partiesPage({ rows, q: clip(q.q, 60), kind: q.kind || '', note, error })); return true;
   }
@@ -160,7 +164,7 @@ async function handle(c) {
   if (p === '/accounts/parties/view' || p === '/accounts/parties/statement.csv') {
     const st = await A.statement(q.id, range.from, range.to, await require('./accounts-circle').entries(q.id)); if (!st) return go(res, '/accounts/parties'), true;
     if (p.endsWith('.csv')) { csvOut(AV.statementCsv(st), `statement-${st.party.name.replace(/[^\w]+/g, '-')}.csv`); return true; }
-    page(st.party.name, AV.statementPage({ st, from: range.from, to: range.to, note, error })); return true;
+    page(st.party.name, AV.statementPage({ user, st, logins: (await require('./accounts-circle').logins()).get(st.party.id) || [], from: range.from, to: range.to, note, error })); return true;
   }
 
   for (const kind of ['quote', 'invoice']) {
