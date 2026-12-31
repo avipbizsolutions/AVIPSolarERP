@@ -42,7 +42,7 @@ async function stock() {
 async function data(user, gas, inv, p) {
   const per = period(p);
   const out = { needs: [], kpis: [], quotes: null, money: [], stock: null, per };
-  let late = 0, wait = 0;
+  let late = 0, wait = 0, toDo = 0;
   const when = { today: 'today', week: 'this week', month: 'this month' }[per.key];
   const range = [per.from + ' 00:00:00', per.to + ' 23:59:59'];
   if (user.expense) {
@@ -86,6 +86,16 @@ async function data(user, gas, inv, p) {
       if (n(rw.c)) out.needs.push({ n: n(rw.c), what: `Cash receipt${n(rw.c) === 1 ? '' : 's'} made in the last 7 days`, sub: money(rw.amt) + ' in total', act: 'Open receipts', href: '/sales/receipts' });
     }
   }
+  if (user.install) {
+    try { // the sites, as the app's Home counts them; Home does not wait long for the sheet
+      const I = require('./installation'), d = await I.soon(user, 1500);
+      if (d) {
+        const x = I.summary(d.list, ex.today()), add = (k, one, many, sub, act, f) => { if (k) out.needs.push({ n: k, what: k === 1 ? one : many, sub, sec: 'install', act, href: '/installation?f=' + f }); };
+        if (user.install === 'Manager') { out.install = x; toDo = x.verify + x.qc; add(x.verify, 'Site to verify', 'Sites to verify', 'Material and dates before dispatch', 'Verify', 'verify'); add(x.qc, 'Site waiting for QC', 'Sites waiting for QC', 'Submitted by the installation team', 'Check', 'qc'); }
+        if (user.install === 'Sales') add(x.back, 'Site sent back to you', 'Sites sent back to you', 'Correct it and send it again', 'Open', 'action');
+      }
+    } catch (e) { console.error('Home installation:', String(e.message || e).slice(0, 120)); }
+  }
   if (user.admin) {
     try { // the B2B tax invoices made in the app, as its Home counts them
       const b = await require('./accounts-circle').read(gas), list = b ? b.invoices.filter((x) => x.date >= per.from && x.date <= per.to) : null;
@@ -95,7 +105,7 @@ async function data(user, gas, inv, p) {
     let dir = null;
     try { dir = await devices.access(gas, user, 'directory'); } catch (_) {}
     const t = await devices.table(gas, dir), st = devices.summary(t);
-    setWaiting({ sales: late, expense: wait, team: st.attention });
+    setWaiting({ sales: late, expense: wait, install: toDo, team: st.attention });
     if (st.attention) out.needs.push({ n: st.attention, what: `${st.attention === 1 ? 'Person has' : 'People have'} a phone to check`, sub: [st.old ? `${st.old} waiting for the app update` : '', st.off ? `${st.off} with a permission switched off` : ''].filter(Boolean).join(' · '), act: 'See phones', href: '/users?f=attention' });
   }
   if (accounts(user)) {

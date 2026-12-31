@@ -18,6 +18,7 @@ const syncSales = require('./sync-sales');
 const devices = require('./devices');
 const push = require('./push');
 const home = require('./home');
+const install = require('./installation');
 const bridge = require('./gas/bridge');
 
 const PORT = Number(process.env.PORT) || 3210;
@@ -48,7 +49,8 @@ async function health() {
   return out;
 }
 
-const SEC = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
+// Referrer-Policy must not be 'no-referrer': newer browsers then send our own forms with "Origin: null" and sameSite refuses them, even the login
+const SEC = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin',
   'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   'Strict-Transport-Security': 'max-age=15552000' };
 const send = (res, code, body, type, extra) => { res.writeHead(code, Object.assign({ 'Content-Type': type || 'text/html; charset=utf-8' }, SEC, extra || {})); res.end(body); };
@@ -252,6 +254,7 @@ http.createServer(async (req, res) => {
     const user = await auth.current(req);
     if (p === '/login') return user ? go(res, '/') : send(res, 200, v.loginPage());
     if (!user) return go(res, '/login');
+    user.install = await install.role(user); // '' = no Installation pages
     if (p === '/logout' && req.method === 'POST') {
       const f = await form(req);
       if (!sameSite(req) || f.csrf !== user.csrf) return send(res, 403, 'Not allowed', 'text/plain');
@@ -283,6 +286,8 @@ http.createServer(async (req, res) => {
       console.log(new Date().toISOString(), 'receipt deleted', no, 'by', user.name);
       return go(res, '/sales/receipts?removed=' + encodeURIComponent(no));
     }
+    // Installation: the app's sites, asked from its office script (own forms and form-token checks)
+    if (p === '/installation' || p.startsWith('/installation/')) return await require('./installation-routes').handle({ req, res, p, q, user, send, go, raw, sameSite, v, ask: bridge.ask });
     // Accounts: parties, quotations, tax invoices, payments, e-way bills, Tally export (its own forms and form-token checks)
     if (p === '/accounts' || p.startsWith('/accounts/')) {
       const solarInvoices = user.admin && gas.sales.isMaster() ? async () => {
@@ -1203,6 +1208,7 @@ http.createServer(async (req, res) => {
   if (!ready) return;
   try { const n = await require('./prices').repair(); if (n) console.log(new Date().toISOString(), 'price list:', n, 'lines got back their earlier ID'); } catch (e) { console.error('price repair:', e.message); }
   let busy = false;
+  install.use(gas.auth);
   gas.boot();
   const pull = async () => { if (busy || gas.expense.isMaster()) return; busy = true; try { const r = await sync.pullExpense(); if (r.connected && !r.ok) console.error('expense copy failed:', r.error); } finally { busy = false; } };
   setTimeout(pull, 4000); setInterval(pull, 5 * 60000);

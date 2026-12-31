@@ -3,3 +3,4 @@ node_modules/
 server/gas/expense/
 node_modules/
 server/gas/circle/
+server/gas/install/

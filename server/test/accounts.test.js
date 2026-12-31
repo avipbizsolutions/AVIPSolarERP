@@ -104,6 +104,7 @@ const page = (r, what) => { ok(r, what); const h = String(r.body); assert.ok(h.i
     const names = (x) => sh.menu(x).map((g) => g.name).join();
     assert.strictEqual(names(u.founder), 'Home,Sales,Expense,B2B,Billing,Prices,Team,Settings');
     assert.strictEqual(names(u.manager), 'Home,Sales,Expense,Billing'); assert.strictEqual(names(u.accounts), 'Home,Expense,Billing,Settings'); assert.strictEqual(names(u.backend), 'Home,Sales,Billing,Settings');
+    assert.strictEqual(names(Object.assign({ install: 'Manager' }, u.founder)), 'Home,Sales,Expense,Installation,B2B,Billing,Prices,Team,Settings');
     assert.strictEqual(sh.menu(u.manager)[3].pages.map((x) => x[1]).join(), 'Tax invoices,Warranty packs');
     const at = (t, x) => sh.place(t, x || u.founder);
     { // the ribbon takes the page's heading and the section's colour; a printed sheet's own heading stays; phones get the bar

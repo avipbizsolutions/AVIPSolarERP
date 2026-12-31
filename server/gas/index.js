@@ -151,6 +151,7 @@ const crypto = require('crypto');
 const INTERNAL = crypto.randomBytes(32).toString('hex'); // lets this server's own office scripts ask the login service; never leaves the machine
 let authKey = '';
 const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+const passes = new Map();
 const auth = {
   isMaster: () => authApp.isMaster(), isLoaded: () => authApp.isLoaded(), mirrorState: authApp.mirrorState,
   /** A login question from an office script: this server's own (internal key) or one still on Google (the login service's key). */
@@ -173,10 +174,20 @@ const auth = {
     if (!r.ok) throw new Error(r.error || 'Login failed.');
     return r;
   },
+  /** The Installation role of a person logged in on the web ('' = none) and a login for its office script; asked again every 5 minutes, or at once after a change of access. */
+  async installPass(id) {
+    const had = passes.get(id); if (had && Date.now() - had.at < 5 * 60000) return had.p;
+    const r = await authApp.admin({ type: 'installPass', userId: String(id || '') });
+    if (!r.ok) { if (had && Date.now() - had.at < 3600000) return had.p; throw new Error(r.error || 'The login service did not answer.'); }
+    if (passes.size > 500) passes.clear();
+    const p = { role: r.role, token: r.token || '' }; passes.set(id, { at: Date.now(), p });
+    return p;
+  },
   /** A founder's action on the Users page. Afterwards every office script forgets what it remembered, so the change counts at once. */
   async admin(kind, body) {
     const r = await authApp.admin({ type: 'authAdmin', kind, body });
     if (!r.ok) throw new Error(r.error || 'Not available right now.');
+    if (r.wrote) passes.clear();
     if (r.wrote) for (const a of [expense, sales, circle]) a.tell({ type: 'clearCache' });
     return r.result;
   },
