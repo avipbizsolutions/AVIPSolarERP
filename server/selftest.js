@@ -674,6 +674,42 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
       await A.saveParty(Object.assign({}, await A.party(fr), { app_form: '1', app_show: '1' }), 'T'); assert.strictEqual(await names(), 'Old Traders Gaya|Web Franchisee');
       await db.setting('circle_master', ''); AC._set(null); void su;
     }
+    { // quotations made in the app are quotations of Accounts, both ways
+      const AQ = require('./app-quotes'), CP = require('./circle-parties'), AC = require('./accounts-circle'), A = require('./accounts'), AV = require('./accounts-views');
+      await db.setting('circle_master', 'server'); await A.saveSettings({ state: '10' }, 'T').catch(() => {});
+      const gasQ = { circle: { admin: (m) => kc.send(m), post: async (b) => (await kc.send({ type: 'post', body: b })).text } };
+      const app = async (o) => { const x = JSON.parse(await CP.post(gasQ, JSON.stringify(Object.assign({ key: CKEY, token: 't' }, o)))); await AQ.sync(gasQ); return x; };
+      const quotes = async () => (await A.docs('quote', {})).filter((q) => q.app_key), one = async (no) => (await quotes()).find((q) => q.number === no);
+      const L = (o) => Object.assign({ key: 'k1', productId: 'p1', name: 'Mono 550 Wp', spec: 'DCR', unit: 'Nos', price: 13750, gst: 5, qty: 10, wp: 550, minQty: 1, icon: 'panel', special: false, hsn: '85414300' }, o);
+      const est = (no, o, lines) => Object.assign({ kind: 'estimate', number: no, company: 'Quote Traders', contact: 'Asha', mobile: '9866666666', gst: '', installId: 'ph1', items: 'Mono 550 Wp DCR x 10; DC wire  x 90', subTotal: 141100, gstAmount: 7523, grandTotal: 148623,
+        doc: JSON.stringify({ number: no, buyer: { company: 'Quote Traders', contact: 'Asha', mobile: '9866666666' }, madeBy: 'Ravi', grandTotal: 148623, lines: lines || [L(), L({ key: 'k2', productId: 'p2', name: 'DC wire', spec: '', unit: 'Mtr', price: 40, gst: 18, qty: 90, hsn: '' })] }) }, o);
+      await db.pool.query(`DELETE FROM ${db.T('acc_docs')}`); await AQ.sync(gasQ);
+      let q = await one('Q-7'); assert.ok(q && q.total === 500 && q.lines.length === 1 && q.lines[0].asQuoted && q.status === 'Open' && q.created_by === 'Surya Saathi', JSON.stringify(q)); // an old one, without its item rates
+      assert.ok((await app(est('CE-1'))).ok); q = await one('CE-1');
+      assert.ok(q.party.name === 'Quote Traders' && q.lines.length === 2 && q.lines[0].desc === 'Mono 550 Wp DCR' && q.lines[1].unit === 'MTR' && Number(q.taxable) === 141100 && Number(q.total) === 148623 && Number(q.cgst) === Number(q.sgst) && !q.b2b, JSON.stringify(q));
+      assert.ok((await A.party(q.party_id)).app_hide === 1, 'a customer only on a quotation does not enter the app list');
+      const n = (await quotes()).length; await AQ.sync(gasQ); await app(est('CE-1')); assert.strictEqual((await quotes()).length, n, 'sent again, still one');
+      assert.ok((await app(est('CE-1', { installId: 'ph2', company: 'Other Buyer', mobile: '9877777777' }))).ok); assert.ok((await one('CE-1/2')).party.name === 'Other Buyer', 'the same number from another phone');
+      // revised in the app: the same quotation changes
+      assert.ok((await app(est('CE-1', { revised: true, grandTotal: 72188, subTotal: 68750, gstAmount: 3437.5 }, [L({ qty: 5 })]))).ok); let q2 = await one('CE-1'); assert.ok(q2.id === q.id && q2.lines.length === 1 && Number(q2.total) === 72188, JSON.stringify(q2));
+      // edited on the web: the app gets it, and the next look does not take it back
+      const form = { n: '2', party_id: q.party_id, p_name: 'Quote Traders', p_mobile: '9866666666', p_state: '10', btype: 'B2C', date: q2.date, ref: 'x'.repeat(12) + '1', l0_desc: 'Mono 550 Wp DCR', l0_hsn: '85414300', l0_qty: '4', l0_unit: 'NOS', l0_rate: '13750', l0_disc: '10', l0_gst: '5', l1_desc: 'Fitting', l1_hsn: '9954', l1_qty: '1', l1_unit: 'NOS', l1_rate: '1000', l1_gst: '18' };
+      await A.editDoc(q.id, form, 'Atul'); assert.strictEqual(await AQ.push(q.id, gasQ), '');
+      let row = co.objects((await co.read(gasQ, ['Quotations Log'], false))['Quotations Log']).find((r) => r['Quotation No'] === 'CE-1' && r['Device ID'] === 'ph1'), dj = JSON.parse(row['Estimate Data (app)']);
+      assert.ok(Number(row['Grand Total']) === 53155 && /edited by Atul$/.test(row['Made By']) && dj.lines[0].productId === 'p1' && dj.lines[0].price === 12375 && dj.lines[0].special === true && dj.lines[1].productId === null && dj.grandTotal === 53155 && dj.buyer.contact === 'Asha', JSON.stringify(row));
+      await AQ.sync(gasQ); q2 = await one('CE-1'); assert.ok(q2.id === q.id && q2.lines[0].disc === 10 && Number(q2.total) === 53155, 'the web edit stays');
+      // a tax invoice made in the app; cancelled; then one made on the web stops a second one from the app
+      const bill = (o) => Object.assign({ kind: 'invoiceCreate', mobile: '9866666666', company: 'Quote Traders', estimateNo: 'CE-1', total: 53155, received: 0 }, o);
+      let c1 = await app(bill({ requestId: 'RQ1' })); assert.ok(c1.ok, JSON.stringify(c1)); q2 = await one('CE-1'); assert.ok(q2.status === 'Converted' && q2.converted_to === c1.number);
+      const cx = await app({ kind: 'invoiceCancel', number: c1.number, reason: 'test' }); assert.ok(cx.ok, JSON.stringify(cx)); assert.strictEqual((await one('CE-1')).status, 'Open');
+      const iv = await A.createDoc('invoice', Object.assign({}, form, { from_quote: q.id, ref: 'y'.repeat(12) }), 'Atul'); q2 = await one('CE-1'); assert.strictEqual(q2.status, 'Converted'); void iv;
+      c1 = await app(bill({ requestId: 'RQ2' })); assert.ok(!c1.ok && /already tax invoice/.test(c1.error), JSON.stringify(c1));
+      await app(est('CE-1', { revised: true, grandTotal: 1 })); assert.ok(Number((await one('CE-1')).total) === 53155, 'an invoiced quotation stays as invoiced');
+      assert.ok(AV.quotesPage({ all: await quotes(), rows: await quotes(), f: {} }).includes('CE-1/2'));
+      // a dealer deletes the account in the app: their own quotations go
+      assert.ok((await app({ kind: 'delete', mobile: '9877777777', installId: 'ph2' })).ok); assert.ok(!(await one('CE-1/2')) && (await one('CE-1')) && (await one('Q-7')));
+      await db.setting('circle_master', '');
+    }
     assert.ok(require('./accounts-circle').estimatesOf(co.objects(rd['Quotations Log'])).some((e) => e.number === 'Q-7' && e.total === 500 && e.name === 'New Solar') && v.circleInvoicesPage({ rows: co.objects(rd['Tax Invoices']) }).includes('Entered'));
     assert.ok(v.circleInvoicePage({ user, inv: co.objects(rd['Tax Invoices'])[0] }).includes('Signed QR Code') && v.circleSettingsPage({ user, rows: rd['App Settings'] }).includes('invoice_prefix'));
     assert.ok(v.circleHomePage({ partners: co.objects(rd['Surya Saathi']), estimates: co.objects(rd['Quotations Log']), invoices: co.objects(rd['Tax Invoices']), mirror: { waiting: 3 } }).includes('Tax invoices'));

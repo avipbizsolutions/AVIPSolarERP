@@ -140,6 +140,7 @@ async function handle(m) {
     return { ok: true, tabs: out };
   }
   if (CIRCLE && m.type === 'circleEdit') return circleEdit(m);
+  if (CIRCLE && m.type === 'circleQuote') return circleQuote(m);
   if (m.type === 'export' && SALES) {
     // with each person's Sales App Role, so the dashboard can keep the franchisees apart
     let people = null;
@@ -345,6 +346,19 @@ async function circleEdit(m) {
     if (c < 0 || !cols.includes(col)) return { ok: false, error: 'That cannot be changed here.' };
     sh.set(at + 1, c + 1, v);
   }
+  if (!changed()) return { ok: true, wrote: false };
+  try { await save(); ctx._clearCache(); } catch (e) { console.error('save failed:', e.message); try { await loadAll(); } catch (_) { ctx = null; } return { ok: false, error: 'Could not save. Try again in a minute.' }; }
+  return { ok: true, wrote: true };
+}
+
+/** A quotation changed on the web portal: the cells of its row, found by number, customer mobile and phone (as the app's own edits are). */
+const QUOTE_SET = ['Surya Saathi Company', 'Contact Person', 'Mobile', 'GSTIN', 'Items', 'Sub Total', 'GST', 'Grand Total', 'Made By', 'Special Rates', 'Estimate Data (app)'];
+async function circleQuote(m) {
+  const sh = sheets['Quotations Log']; if (!sh || !sh.data.length) return { ok: false, error: 'Not available.' };
+  const H = sh.data[0].map((h) => String(h).trim()), c = (h) => H.indexOf(h), l10 = (v) => String(v === undefined || v === null ? '' : v).replace(/\D/g, '').slice(-10);
+  let at = -1; sh.data.forEach((r, i) => { if (i > 0 && String(r[c('Quotation No')]) === String(m.number) && l10(r[c('Mobile')]) === l10(m.mobile) && String(r[c('Device ID')] === undefined ? '' : r[c('Device ID')]) === String(m.device)) at = i; });
+  if (at < 0) return { ok: false, error: 'That quotation is not there any more.' };
+  for (const [col, v] of Object.entries(m.set || {})) { if (c(col) < 0 || !QUOTE_SET.includes(col)) return { ok: false, error: 'That cannot be changed here.' }; sh.set(at + 1, c(col) + 1, v); }
   if (!changed()) return { ok: true, wrote: false };
   try { await save(); ctx._clearCache(); } catch (e) { console.error('save failed:', e.message); try { await loadAll(); } catch (_) { ctx = null; } return { ok: false, error: 'Could not save. Try again in a minute.' }; }
   return { ok: true, wrote: true };
