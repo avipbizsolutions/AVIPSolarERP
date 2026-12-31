@@ -7,6 +7,7 @@ const path = require('path');
 const rt = require('./runtime');
 const bridges = require('./bridge');
 const { pool, T } = require('../db');
+const acts = require('../sales-acts');
 
 const APP = workerData.app || 'expense';            // 'expense' | 'sales' | 'circle' | 'auth' (the login service itself)
 const SALES = APP === 'sales', AUTH = APP === 'auth', CIRCLE = APP === 'circle';
@@ -235,6 +236,14 @@ async function handle(m) {
       else throw new Error('unknown');
     } catch (e) { journal.length = 0; if (changed()) { try { await loadAll(); } catch (_) { ctx = null; } } return { ok: false, error: String((e && e.message) || e) }; }
     if (changed()) { try { await save(); } catch (e) { console.error('save failed:', e.message); try { await loadAll(); } catch (_) { ctx = null; } return { ok: false, error: 'Could not save. Try again in a minute.' }; } }
+    return Object.assign({ ok: true, wrote: true }, out);
+  }
+  if (m.type === 'work' && SALES) { // the Sales pages of the web: a lead's next step, a quotation, a cash receipt (sales-acts.js)
+    let out;
+    try { out = acts.run({ ctx, sheets }, m); }
+    catch (e) { journal.length = 0; if (changed()) { try { await loadAll(); } catch (_) { ctx = null; } } return { ok: false, error: String((e && e.message) || e) }; }
+    if (!changed()) return Object.assign({ ok: true }, out);
+    try { await save(); } catch (e) { console.error('save failed:', e.message); try { await loadAll(); } catch (_) { ctx = null; } return { ok: false, error: 'Could not save. Try again in a minute.' }; }
     return Object.assign({ ok: true, wrote: true }, out);
   }
   if (m.type === 'invoice' && SALES) {

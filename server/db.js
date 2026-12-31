@@ -89,6 +89,8 @@ const TABLES = {
     address TEXT, district VARCHAR(120), funding VARCHAR(60), system_type VARCHAR(60), system_name VARCHAR(200), kwp DECIMAL(8,2) NULL, list_price DECIMAL(12,2) NULL, discount DECIMAL(12,2) NULL, final_price DECIMAL(12,2) NULL,
     lead_status VARCHAR(40), next_followup DATE NULL, followup_note TEXT, calls INT NULL, last_call TEXT, has_quote TINYINT NOT NULL DEFAULT 0, has_report TINYINT NOT NULL DEFAULT 0, site_notes TEXT,
     KEY (visit_date), KEY (executive), KEY (lead_status)`,
+  // quotations made on the web: what was filled in, so that the details can be changed and the PDF made again (the office list itself is in the visit log)
+  sales_webquotes: `number VARCHAR(40) PRIMARY KEY, ref VARCHAR(40) NOT NULL, by_name VARCHAR(120) NOT NULL DEFAULT '', by_mobile VARCHAR(20) NOT NULL DEFAULT '', data MEDIUMTEXT NOT NULL, file_id VARCHAR(90) NOT NULL DEFAULT '', updated DATETIME NULL, UNIQUE KEY (ref)`,
   sales_followups: `id BIGINT AUTO_INCREMENT PRIMARY KEY, received DATETIME NULL, call_time VARCHAR(60), visit_no VARCHAR(60), executive VARCHAR(120), customer VARCHAR(160), result VARCHAR(120), note TEXT,
     next_followup DATE NULL, lead_status VARCHAR(40), KEY (visit_no), KEY (received)`,
 };

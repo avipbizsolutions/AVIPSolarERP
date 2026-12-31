@@ -679,7 +679,7 @@ function salesPage(d) {
 <div class="card"><small>Follow-up calls logged</small><b>${o.calls}</b><i>in the period</i></div></div>
 <h2>Waiting today</h2><div class="cards">
 <div class="card"><small>Follow-ups due</small><b class="${o.due.n ? 'late' : ''}">${o.due.n}</b><i><a href="/sales/visits?status=Due">${o.due.overdue} overdue</a></i></div>
-<div class="card"><small>Leads with a missed next action</small><b class="${o.lateActions ? 'late' : ''}">${o.lateActions}</b><i><a href="/sales/leads?stage=Open">open leads</a></i></div>
+<div class="card"><small>Leads with a missed next action</small><b class="${o.lateActions ? 'late' : ''}">${o.lateActions}</b><i><a href="/sales/leads?stage=Call">to call now</a></i></div>
 <div class="card"><small>Open leads in the pipeline</small><b>${open}</b><i>${st('Booked')} booked · ${st('Lost')} lost, all time</i></div></div>
 ${d.fr ? franchiseBlock(d, perQ) : ''}
 <div class="grid2"><div><h2>By sales executive</h2><div class="tw"><table><thead><tr><th>Executive</th><th class="n">New leads</th><th class="n">Visits</th><th class="n">Converted</th><th class="n">Value won</th><th class="n">Calls</th><th class="n">Due today</th><th class="n">Open leads</th></tr></thead><tbody>
@@ -694,28 +694,28 @@ ${o.source.map((r) => `<tr><td>${esc(r.source)}</td><td class="n">${r.n}</td><td
 }
 
 function leadsPage(d) {
-  const f = d.f, t = d.today + ' 00:00:00', A = d.assign, n = d.rows.length;
+  const f = d.f, A = d.assign, n = d.rows.length, C = d.counts || {}, W = require('./sales-work-views');
   const hid = (o) => Object.entries(o).filter(([, x]) => x).map(([k, x]) => `<input type="hidden" name="${k}" value="${esc(x)}">`).join('');
-  const bar = A ? `<div class="box" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0;padding:12px 16px">
-<input type="hidden" name="csrf" value="${esc(A.csrf)}">${hid({ from: f.from, to: f.to, team: d.pickTeam && f.scope !== 'all' ? f.scope : '', stage: f.stage, exec: f.exec, source: f.source, q: f.q })}
-<label for="to_person" style="font-weight:600">Give leads to</label>
-<select class="fin" id="to_person" name="to_person" style="width:auto;min-width:220px"><option value="">Choose a person</option>${A.team.map((p) => `<option value="${esc(p.mobile)}">${esc(p.name)}${p.role === 'Franchisee' ? ' (Franchisee)' : ''}</option>`).join('')}</select>
-<button class="pbtn" name="mode" value="ticked" style="font:inherit;font-weight:600">Assign the ticked leads</button>
-<button class="pbtn o" name="mode" value="all" style="font:inherit;font-weight:600">Assign all ${n > 500 ? 'first 500 of ' + n : n} shown</button>
-<span class="mut" style="font-size:13px">Tick leads in the list, or use the filters above and assign everything shown.</span>
-${A.canDelete ? `<button class="pbtn o" formaction="/sales/leads/delete" style="font:inherit;font-weight:600;margin-left:auto;color:var(--bad);border-color:#f3c3bf">Delete the ticked leads</button>` : ''}</div>` : '';
-  return `<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;margin-bottom:14px"><h1>Leads</h1><p class="sub" style="margin:0">${n} leads${n >= 5000 ? ' (first 5,000)' : ''} · newest change first</p><a class="pbtn sun" href="/sales/leads/new">New lead</a></div>
-${d.note ? `<div class="note">${esc(d.note)}.</div>` : ''}${d.bad ? `<div class="note bad">${esc(d.bad)}</div>` : ''}
-<form class="f" method="get" action="/sales/leads"><label>Created from<input type="date" name="from" value="${esc(f.from)}"></label><label>To<input type="date" name="to" value="${esc(f.to)}"></label>
+  const team = d.pickTeam && f.scope !== 'all' ? f.scope : '', keep = { team, exec: d.backend ? '' : f.exec, source: f.source, q: f.q, from: f.from, to: f.to }, more = [f.from, f.to, team, d.backend ? '' : f.exec, f.source].filter(Boolean).length;
+  const now = d.today + new Date(Date.now() + 5.5 * 3600000).toISOString().slice(10, 19).replace('T', ' ');
+  const pill = (k, t) => `<a${(f.stage || 'All') === k ? ' class="on" aria-current="page"' : ''} href="/sales/leads?${qs(Object.assign({ stage: k }, keep))}">${t}${C[k] ? ' ' + C[k] : ''}</a>`;
+  const bar = A ? `<details class="tools"><summary>Give ${A.canDelete ? 'or delete ' : ''}several leads</summary><div>
+<input type="hidden" name="csrf" value="${esc(A.csrf)}">${hid({ from: f.from, to: f.to, team, stage: f.stage, exec: f.exec, source: f.source, q: f.q })}
+<label for="to_person" class="lbl">Give leads to</label><select class="fin" id="to_person" name="to_person"><option value="">Choose a person</option>${A.team.map((p) => `<option value="${esc(p.mobile)}">${esc(p.name)}${p.role === 'Franchisee' ? ' (Franchisee)' : ''}</option>`).join('')}</select>
+<div class="go"><button class="pbtn" name="mode" value="ticked">Give the ticked leads</button><button class="pbtn o" name="mode" value="all">Give all ${n > 500 ? 'first 500 of ' + n : n} shown</button>${A.canDelete ? '<button class="pbtn red" formaction="/sales/leads/delete">Delete the ticked leads</button>' : ''}</div></div></details>` : '';
+  const LCSS = `<style>.tools{background:#fff;border:1px solid var(--line);border-radius:14px;margin-bottom:14px}.tools summary{padding:12px 18px;cursor:pointer;font-weight:600;min-height:20px}.tools>div{padding:2px 18px 18px}.filt{margin:0}.filt>div form.f{margin:0}.two>.pick>.box+.box{margin-top:16px}.pick .box{margin-top:0}.list .tk{width:26px;padding-right:0}.list .tk input{width:20px;height:20px;accent-color:var(--p);display:block}@media(max-width:640px){.pills{flex-wrap:nowrap;overflow-x:auto;margin-left:-14px;margin-right:-14px;padding:0 14px 4px}.pills a{white-space:nowrap}.ibar .pills{flex-basis:100%}}</style>`;
+  return `${W.CSS}${LCSS}<h1>Leads</h1>${d.note ? `<div class="note" role="status" style="background:#e1f3e8;border-color:#b5dcc4">${esc(d.note)}.</div>` : ''}${d.bad ? `<div class="note bad">${esc(d.bad)}</div>` : ''}
+<div class="${d.picked ? 'has' : ''}"><div class="ibar"><div class="pills">${pill('Open', 'Open')}${pill('Call', 'To call now')}${d.STAGES.map((s) => pill(s, esc(s))).join('')}${pill('All', 'All')}</div><a class="pbtn sun act" href="/sales/leads/new">New lead</a></div>
+<div class="two${d.picked ? ' one' : ''}"><div class="list">
+<details class="tools filt"${more || f.q ? ' open' : ''}><summary>Search and filters${more ? ` (${more} on)` : ''}</summary><div><form class="f" method="get" action="/sales/leads">${hid({ stage: f.stage || 'All' })}<label>Search<input name="q" value="${esc(f.q)}" placeholder="name, mobile, area"></label><label>Added from<input type="date" name="from" value="${esc(f.from)}"></label><label>To<input type="date" name="to" value="${esc(f.to)}"></label>
 ${d.pickTeam ? `<label>Team<select name="team"><option value="">Everyone</option><option value="own"${f.scope === 'own' ? ' selected' : ''}>Own team</option><option value="fr"${f.scope === 'fr' ? ' selected' : ''}>Franchisees</option></select></label>` : ''}
-<label>Stage${selBox('stage', ['Open'].concat(d.STAGES), f.stage, 'Any')}</label><label>Executive${selBox('exec', ['(not assigned)'].concat(d.ch.execs.filter((x) => x !== '(not assigned)')), f.exec, 'Everyone')}</label><label>Source${selBox('source', d.ch.sources, f.source, 'Any')}</label>
-<label>Search<input name="q" value="${esc(f.q)}" placeholder="name, mobile, area"></label><button>Show</button><a class="btn o" href="/sales/leads.csv?${qs(Object.assign({}, f, { scope: '', team: d.pickTeam && f.scope !== 'all' ? f.scope : '' }))}">Download CSV</a></form>
-${A ? '<form method="post" action="/sales/leads/assign">' : ''}${bar}
-<div class="tw"><table><thead><tr>${A ? '<th><span style="position:absolute;left:-9999px">Tick</span></th>' : ''}<th>Created</th><th>Customer</th><th>Area</th><th>Source</th><th>Stage</th><th>Executive</th><th>Next action</th><th>Notes</th></tr></thead><tbody>
-${d.rows.map((r) => `<tr>${A ? `<td><input type="checkbox" name="id" value="${esc(r.lead_id)}" aria-label="Tick ${esc(r.customer)}" style="width:20px;height:20px;accent-color:var(--p)"></td>` : ''}<td style="white-space:nowrap">${esc(dmy(r.created))}</td><td>${esc(r.customer)}<br><span class="mut">${esc(r.mobile)}</span></td><td>${esc(r.area)}${r.monthly_bill ? '<br><span class="mut">Bill ' + esc(r.monthly_bill) + '</span>' : ''}</td>
-<td>${esc(r.source)}${r.referred_by ? '<br><span class="mut">' + esc(r.referred_by) + '</span>' : ''}</td><td><span class="tag ${esc(String(r.stage).split(' ')[0])}">${esc(r.stage)}</span>${r.lost_reason ? '<br><span class="mut">' + esc(r.lost_reason) + '</span>' : ''}</td><td>${r.executive ? esc(r.executive) : '<span class="mut">Not assigned</span>'}${r.franchise ? '<br><span class="tag">Franchisee</span>' : ''}</td>
-<td>${esc(r.next_action)}${r.next_action_at ? `<br><span class="${d.OPEN.includes(r.stage) && r.next_action_at < t ? 'late' : 'mut'}">${esc(hm(r.next_action_at))}</span>` : ''}</td><td>${esc(String(r.notes || '').slice(0, 160))}</td></tr>`).join('') || `<tr><td colspan="${A ? 9 : 8}" class="mut">No leads match.</td></tr>`}
-</tbody></table></div>${A ? '</form>' : ''}`;
+${d.backend ? '' : `<label>Executive${selBox('exec', ['(not assigned)'].concat(d.ch.execs.filter((x) => x !== '(not assigned)')), f.exec, 'Everyone')}</label>`}<label>Source${selBox('source', d.ch.sources, f.source, 'Any')}</label>
+<button>Show</button><a class="btn o" href="/sales/leads.csv?${qs(Object.assign({}, f, { scope: '', team }))}">Download CSV</a></form></div></details>
+${A ? '<form method="post" action="/sales/leads/assign">' : ''}<div style="height:14px"></div>${bar}
+<div class="box" style="padding:0;overflow:hidden;margin:0"><table><thead><tr>${A ? '<th class="tk"><span style="position:absolute;left:-9999px">Tick</span></th>' : ''}<th>Customer</th><th>Stage</th><th class="sm">Executive</th><th>Next step</th></tr></thead><tbody>
+${d.rows.map((r) => { const [next, late] = (d.nextStep || W.nextStep)(r, now), href = `/sales/leads?${qs(Object.assign({ stage: f.stage || 'All' }, keep, { id: r.lead_id }))}`; return `<tr${r.lead_id === d.sel ? ' class="on"' : ''}>${A ? `<td class="tk"><input type="checkbox" name="id" value="${esc(r.lead_id)}" aria-label="Tick ${esc(r.customer)}"></td>` : ''}<td><a href="${esc(href)}">${esc(r.customer)}</a><small>${esc([r.area, r.monthly_bill && W.rupees(r.monthly_bill) + ' a month'].filter(Boolean).join(' · '))}</small></td>
+<td><span class="tag ${esc(String(r.stage).split(' ')[0])}">${esc(r.stage)}</span></td><td class="sm">${r.executive ? esc(r.executive) : '<span class="mut">Not assigned</span>'}${r.franchise ? '<br><span class="tag">Franchisee</span>' : ''}</td><td${late ? ' class="late"' : ''}>${esc(next)}</td></tr>`; }).join('') || `<tr><td colspan="5" class="mut">No leads here.</td></tr>`}
+</tbody></table></div>${n >= 5000 ? '<p class="sub">The first 5,000 are shown.</p>' : ''}${A ? '</form>' : ''}</div>${n || d.picked ? d.pick || '' : ''}</div></div>`;
 }
 
 function assignConfirmPage(d) {
@@ -742,7 +742,7 @@ ${can.length ? `<form method="post" action="/sales/leads/delete" style="margin-t
 
 function visitsPage(d) {
   const f = d.f, total = d.rows.reduce((a, r) => a + Number(r.final_price || 0), 0);
-  return `<h1>Site visits and quotations</h1><p class="sub">${d.rows.length} entries · ${inr(total)} quoted${f.status === 'Due' ? ' · follow-up due today or earlier, oldest first' : ''}</p>
+  return `<h1>Site visits and quotations</h1><p style="float:right;margin:0"><a class="pbtn sun" href="/sales/quote">New quotation</a></p><p class="sub">${d.rows.length} entries · ${inr(total)} quoted${f.status === 'Due' ? ' · follow-up due today or earlier, oldest first' : ''}</p>
 <form class="f" method="get" action="/sales/visits"><label>Visit from<input type="date" name="from" value="${esc(f.from)}"></label><label>To<input type="date" name="to" value="${esc(f.to)}"></label>
 ${d.pickTeam ? `<label>Team<select name="team"><option value="">Everyone</option><option value="own"${f.scope === 'own' ? ' selected' : ''}>Own team</option><option value="fr"${f.scope === 'fr' ? ' selected' : ''}>Franchisees</option></select></label>` : ''}
 <label>Kind<select name="kind"><option value="">All</option><option value="visit"${f.kind === 'visit' ? ' selected' : ''}>Site visits</option><option value="quote"${f.kind === 'quote' ? ' selected' : ''}>Price-list quotations</option></select></label>
@@ -750,7 +750,7 @@ ${d.pickTeam ? `<label>Team<select name="team"><option value="">Everyone</option
 <label>Search<input name="q" value="${esc(f.q)}" placeholder="name, mobile, place"></label><button>Show</button><a class="btn o" href="/sales/visits.csv?${qs(Object.assign({}, f, { scope: '', team: d.pickTeam && f.scope !== 'all' ? f.scope : '' }))}">Download CSV</a></form>
 ${d.removed ? `<div class="note">Visit ${esc(d.removed)} was removed. It is listed in the "Deleted Visits" tab of the visit log sheet.</div>` : ''}
 <div class="tw"><table><thead><tr><th>Visit</th><th>Customer</th><th>Place</th><th>System</th><th class="n">Final price</th><th>Status</th><th>Executive</th><th>Next follow-up</th><th>Papers</th>${d.admin ? '<th></th>' : ''}</tr></thead><tbody>
-${d.rows.map((r) => `<tr><td style="white-space:nowrap">${esc(dmy(r.visit_date))}<br><span class="mut">${esc(r.visit_no)}</span></td><td>${esc(r.customer)}<br><span class="mut">${esc(r.whatsapp)}</span></td><td>${esc(r.district)}<br><span class="mut">${esc(String(r.address || '').slice(0, 80))}</span></td>
+${d.rows.map((r) => `<tr><td style="white-space:nowrap">${esc(dmy(r.visit_date))}<br>${/^AVQ-W-/.test(r.visit_no) ? `<a href="/sales/quote/view?${qs({ no: r.visit_no })}">${esc(r.visit_no)}</a>` : `<span class="mut">${esc(r.visit_no)}</span>`}</td><td>${esc(r.customer)}<br><span class="mut">${esc(r.whatsapp)}</span></td><td>${esc(r.district)}<br><span class="mut">${esc(String(r.address || '').slice(0, 80))}</span></td>
 <td>${esc(r.system_name)}<br><span class="mut">${r.kwp === null ? '' : r.kwp + ' kWp · '}${esc(r.system_type)}${r.funding ? ' · ' + esc(r.funding) : ''}</span></td><td class="n">${r.final_price === null ? '' : inr(r.final_price)}${Number(r.discount) ? '<br><span class="mut">disc. ' + inr(r.discount) + '</span>' : ''}</td>
 <td><span class="tag ${esc(r.lead_status)}">${esc(r.lead_status)}</span>${r.quick ? '<br><span class="tag">Quote only</span>' : ''}</td><td>${esc(r.executive)}${r.franchise ? '<br><span class="tag">Franchisee</span>' : ''}</td><td>${r.next_followup ? `<span class="${r.lead_status === 'Open' && r.next_followup <= d.today ? 'late' : ''}">${esc(dmy(r.next_followup))}</span>` : ''}${r.followup_note ? '<br><span class="mut">' + esc(String(r.followup_note).slice(0, 100)) + '</span>' : ''}${r.calls ? '<br><span class="mut">' + r.calls + ' call(s)</span>' : ''}</td>
 <td>${[r.quote_url ? `<a href="${esc(r.quote_url)}" target="_blank" rel="noopener">Quotation</a>` : r.has_quote ? 'Quotation' : '', r.report_url ? `<a href="${esc(r.report_url)}" target="_blank" rel="noopener">Report</a>` : r.has_report ? 'Report' : ''].filter(Boolean).join(' · ')}</td>${d.admin ? `<td><a href="/sales/visits/delete?${qs({ no: r.visit_no })}" style="color:var(--bad)">Remove</a></td>` : ''}</tr>`).join('') || '<tr><td colspan="10" class="mut">No visits match.</td></tr>'}
@@ -788,15 +788,15 @@ function rupeesInWords(amount) {
 
 function receiptsPage(d) {
   const f = d.f, total = d.rows.reduce((a, r) => a + Number(r.amount || 0), 0);
-  return `<h1>Cash receipts</h1><p class="sub">${d.rows.length} receipts · ${inr(total)} · made in the Sales app by franchisees, managers and the backend team · only founders see this page</p>
+  return `<h1>Cash receipts</h1><div class="ibar" style="display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;margin-bottom:14px"><p class="sub" style="margin:0">${d.rows.length} receipt${d.rows.length === 1 ? '' : 's'} · ${inr(total)} · ${d.all === false ? 'the receipts you made' : 'every receipt made in the app or here; managers and the backend team see only their own'}</p>${d.canMake ? '<a class="pbtn sun" href="/sales/receipts/new">New cash receipt</a>' : ''}</div>${d.made || ''}
 ${d.removed ? `<div class="note">Receipt ${esc(d.removed)} was deleted. It is listed in the "Deleted Receipts" tab of the visit log sheet.</div>` : ''}
 <form class="f" method="get" action="/sales/receipts"><label>From<input type="date" name="from" value="${esc(f.from)}"></label><label>To<input type="date" name="to" value="${esc(f.to)}"></label>
-<label>Received by${selBox('by', d.people, f.by, 'Everyone')}</label><label>Search<input name="q" value="${esc(f.q)}" placeholder="customer, mobile, receipt no."></label><button>Show</button>
+${d.all === false ? '' : `<label>Received by${selBox('by', d.people, f.by, 'Everyone')}</label>`}<label>Search<input name="q" value="${esc(f.q)}" placeholder="customer, mobile, receipt no."></label><button>Show</button>
 <a class="btn o" href="/sales/receipts.csv?${qs(f)}">Download CSV</a></form>
 <div class="tw"><table><thead><tr><th>Date</th><th>Receipt no.</th><th>Customer</th><th class="n">Amount</th><th>Towards</th><th>Received by</th><th>Remarks</th><th></th></tr></thead><tbody>
 ${d.rows.map((r) => `<tr><td style="white-space:nowrap">${esc(hm(r.at))}</td><td><a href="/sales/receipts/view?${qs({ no: r.receipt_no })}" target="_blank" rel="noopener">${esc(r.receipt_no)}</a></td><td>${esc(r.customer)}<br><span class="mut">${esc(r.mobile)}</span></td>
 <td class="n"><b>${inr(r.amount)}</b></td><td>${esc(r.towards)}${r.visit_no ? '<br><span class="mut">' + esc(r.visit_no) + '</span>' : ''}</td><td>${esc(r.received_by)}<br><span class="mut">${esc(r.receiver_role)}</span></td><td>${esc(String(r.remarks || '').slice(0, 120))}</td>
-<td>${d.canDelete ? `<a href="/sales/receipts/delete?${qs({ no: r.receipt_no })}" style="color:var(--bad)">Delete</a>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="mut">No receipts match.</td></tr>'}
+<td style="white-space:nowrap"><a href="/sales/receipts/pdf?${qs({ no: r.receipt_no })}" target="_blank" rel="noopener">PDF</a>${d.canDelete ? ` · <a href="/sales/receipts/delete?${qs({ no: r.receipt_no })}" style="color:var(--bad)">Delete</a>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="mut">No receipts match.</td></tr>'}
 </tbody></table></div>`;
 }
 
@@ -826,7 +826,7 @@ function receiptPrintPage(r, co) {
 <table style="font-size:14px"><tbody><tr><th style="background:none;width:200px">Received towards</th><td>${esc(r.towards || '-')}</td></tr><tr><th style="background:none">Quotation / visit no.</th><td>${esc(r.visit_no || '-')}</td></tr>
 <tr><th style="background:none">Payment mode</th><td>Cash</td></tr><tr><th style="background:none">Received by</th><td>${esc(r.received_by)} (${esc(r.receiver_role)}) ${esc(r.receiver_mobile)}</td></tr>${r.remarks ? `<tr><th style="background:none">Remarks</th><td>${esc(r.remarks)}</td></tr>` : ''}</tbody></table>
 <div style="display:flex;justify-content:space-between;margin-top:70px;font-size:13px"><div style="border-top:1px solid #333;padding-top:6px;width:40%">Customer's signature</div><div style="border-top:1px solid #333;padding-top:6px;width:40%">For ${esc(co.name)}<br>Received by: ${esc(r.received_by)}</div></div>
-<p class="mut" style="font-size:12px;margin-top:22px">Office copy printed from the AVIP Solar ERP. The customer's copy is the PDF made in the Sales app.</p></main></body></html>`;
+<p class="mut" style="font-size:12px;margin-top:22px">Office copy printed from the AVIP Solar ERP. The customer's copy is the PDF.</p></main></body></html>`;
 }
 const receiptsCsv = (rows) => csvOf([['receipt_no', 'Receipt No'], ['at', 'Date'], ['customer', 'Customer'], ['mobile', 'Mobile'], ['address', 'Address'], ['amount', 'Amount'], ['towards', 'Towards'], ['visit_no', 'Visit No'],
   ['remarks', 'Remarks'], ['received_by', 'Received By'], ['receiver_mobile', 'Receiver Mobile'], ['receiver_role', 'Receiver Role']], rows);
