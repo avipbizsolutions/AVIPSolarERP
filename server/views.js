@@ -953,12 +953,13 @@ function homePage(d) {
   const money = d.money.length ? card('Money', d.money.map(([href, t, a]) => row(href, t, '', a)).join('')) : '';
   const stock = d.stock ? card('Stock level', d.stock.rows.map((r) => row('/prices/stock', r.name, r.sub, { tag: r.tag, kind: r.kind })).join('')
     + row('/prices/stock', d.stock.out ? `${d.stock.out} product${d.stock.out === 1 ? '' : 's'} out of stock` : 'Nothing is out of stock', d.stock.took, ''), '/prices/stock', 'Full stock') : '';
+  const inst = d.install ? card('Installation', require('./installation-views').homeBlock(d.install), '/installation?f=all', 'All sites') : '';
   const quotes = d.quotes ? card('Recent quotations', d.quotes.map((r) => row('/accounts/quotes/view?id=' + r.id, r.party, r.number, r.total)).join('') || '<div class="todo mut">No quotations yet.</div>', '/accounts/quotes') : '';
   return `<h1>${hello}, ${esc(String(d.user.name).split(' ')[0])}</h1><div style="display:flex;flex-wrap:wrap;gap:10px 20px;justify-content:space-between;align-items:center;margin-bottom:16px">
 <div class="pills" style="margin:0">${[['today', 'Today'], ['week', 'This week'], ['month', 'This month']].map(([k, t]) => `<a href="/${k === 'month' ? '' : '?p=' + k}"${d.per.key === k ? ' class="on" aria-current="true"' : ''}>${t}</a>`).join('')}</div>
 <div style="display:flex;flex-wrap:wrap;gap:8px">${d.quick.map(([h, t], i) => `<a class="pbtn ${i ? 'o' : 'sun'}" href="${h}">${esc(t)}</a>`).join('')}</div></div>
 ${d.kpis.length ? `<div class="kpis" style="margin-bottom:18px">${d.kpis.map(([a, t, n]) => `<div><small>${esc(t)}</small><b>${esc(a)}</b>${n ? `<i>${esc(n)}</i>` : ''}</div>`).join('')}</div>` : ''}
-<div class="cols">${col([card("Today's work", d.needs.map((x) => row(x.href, x.what, x.sub, x.act + ' ›', x.n, true, x.sec)).join('') || '<div class="todo mut">Nothing is waiting for you.</div>'), stock || quotes ? money : ''], 'flex:3 1 420px')}
+<div class="cols">${col([card("Today's work", d.needs.map((x) => row(x.href, x.what, x.sub, x.act + ' ›', x.n, true, x.sec)).join('') || '<div class="todo mut">Nothing is waiting for you.</div>'), inst, stock || quotes ? money : ''], 'flex:3 1 420px')}
 ${col([stock, quotes, stock || quotes ? '' : money], 'flex:2 1 340px')}</div>`;
 }
 

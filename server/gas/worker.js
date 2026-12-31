@@ -120,6 +120,12 @@ async function handle(m) {
   if (m.type === 'clearCache') { ctx._clearCache(); return { ok: true }; } // access was changed on the dashboard: forget remembered logins and people lists
   if (AUTH) {
     if (m.type === 'export') { const u = sheets['Users']; return { people: u ? Math.max(0, u.data.length - 1) : 0 }; }
+    if (m.type === 'installPass') { // the Installation office script is still on Google: a login of a few hours for a person who is logged in on the web and has a role there
+      const u = ctx.readUsers().list.find((x) => x.id === String(m.userId || ''));
+      if (!u || !u.id || !u.active || !u.roles.installation) return { ok: true, role: '' };
+      const exp = Math.floor(Date.now() / 1000) + 3 * 3600;
+      return { ok: true, role: String(u.roles.installation), token: `${u.id}.installation.${exp.toString(36)}.${ctx.sign(u, 'installation', exp)}` };
+    }
     if (m.type === 'authAdmin') { // a founder's action from the dashboard: the script's own rule does it and keeps the Access Log
       if (!['directory', 'setAccess', 'addUser', 'editUser', 'resetPin', 'deleteUser'].includes(m.kind)) return { ok: false, error: 'unknown kind' };
       let result;

@@ -13,6 +13,14 @@ async function removed() {
   return rows.map((r) => ({ id: r.site_id, by: r.removed_by, at: new Date(r.removed_at).getTime() }));
 }
 
+/** A founder deletes a site or brings it back ('delete' | 'restore'). */
+async function change(kind, id, customer, status, by) {
+  if (!/^[\w-]{3,40}$/.test(id)) throw new Error('Which site?');
+  if (kind === 'delete') await pool.query(`INSERT IGNORE INTO ${T('install_removed')} (site_id, customer, status, removed_by, removed_at) VALUES (?, ?, ?, ?, NOW())`, [id, text(customer), text(status, 60), text(by)]);
+  else await pool.query(`DELETE FROM ${T('install_removed')} WHERE site_id = ?`, [id]);
+  console.log(new Date().toISOString(), 'installation site', id, kind === 'delete' ? 'deleted' : 'restored', 'by', text(by));
+}
+
 /** The app's message: { kind: 'removed' | 'delete' | 'restore', token, siteId, customer, status }. The answer always carries the list as it now is. */
 async function handle(body, auth) {
   let d; try { d = JSON.parse(body); } catch (_) { return { ok: false, error: 'Bad message' }; }
@@ -22,12 +30,10 @@ async function handle(body, auth) {
     if (d.kind === 'delete' || d.kind === 'restore') {
       if (!isFounder(u)) return { ok: false, error: 'Only a founder can delete a site.' };
       const id = text(d.siteId, 40); if (!/^[\w-]{3,40}$/.test(id)) return { ok: false, error: 'Which site?' };
-      if (d.kind === 'delete') await pool.query(`INSERT IGNORE INTO ${T('install_removed')} (site_id, customer, status, removed_by, removed_at) VALUES (?, ?, ?, ?, NOW())`, [id, text(d.customer), text(d.status, 60), text(u.name)]);
-      else await pool.query(`DELETE FROM ${T('install_removed')} WHERE site_id = ?`, [id]);
-      console.log(new Date().toISOString(), 'installation site', id, d.kind === 'delete' ? 'deleted' : 'restored', 'by', text(u.name));
+      await change(d.kind, id, d.customer, d.status, u.name);
     } else if (d.kind !== 'removed') return { ok: false, error: 'unknown kind' };
     return { ok: true, founder: isFounder(u), removed: await removed() };
   } catch (e) { console.error('installation sites:', e.message); return { ok: false, error: 'The office server is busy. Try again in a minute.' }; }
 }
 
-module.exports = { handle, removed, isFounder };
+module.exports = { handle, change, removed, isFounder };

@@ -8,6 +8,7 @@ const ICON = {
   sales: '<path d="M4 4h8l8 8-8 8-8-8z"/><circle cx="8.5" cy="8.5" r="1.3"/>',
   people: '<circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6M16 5.5a3.5 3.5 0 010 6M18 14.5c1.9.9 3 2.9 3 5.5"/>',
   billing: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9.5 8h5M9.5 12h5"/>',
+  install: '<path d="M20.500 7.500a5 5 0 01-6.700 5.200L7.300 19.200a1.800 1.800 0 01-2.500-2.500l6.500-6.500a5 5 0 015.200-6.700l-2.700 2.700.5 3 3 .5z"/>', plus: '<path d="M12 5v14M5 12h14"/>', phone: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>',
   b2b: '<path d="M3 5h3l2 10h9l2-7H7"/><circle cx="9" cy="19" r="1.4"/><circle cx="16" cy="19" r="1.4"/>',
   prices: '<path d="M4 7h16v13H4zM4 7l2-3h12l2 3M10 12h4"/>',
   expense: '<path d="M7 5h10M7 9h10M7 5c7 0 7 8 0 8l7 7"/>', wallet: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M15 15h3"/>',
@@ -31,6 +32,7 @@ function menu(u) {
     { key: 'home', name: 'Home', href: '/' },
     { key: 'sales', name: 'Sales', pages: ok([[u.sales && !u.backend, '/sales', 'Overview'], [u.sales, '/sales/leads', 'Leads'], [u.sales, '/sales/visits', 'Site visits'], [u.admin, '/sales/receipts', 'Cash receipts'], [u.admin, '/sales/calls', 'Calls'], [u.admin, '/sales/map', 'Team map']]) },
     { key: 'expense', name: 'Expense', pages: ok([[u.expense, '/expense', 'Overview'], [u.expense, '/expense/claims', 'Claims'], [u.expense, '/expense/advances', 'Advances']]) },
+    { key: 'install', name: 'Installation', pages: ok([[u.install, '/installation', 'Sites'], [['Sales', 'Manager'].includes(u.install), '/installation/new', 'New site']]) },
     { key: 'b2b', name: 'B2B', pages: ok([[u.admin, '/circle', 'Overview'], [u.admin, '/prices/stock', 'Stock']]) },
     { key: 'billing', office: 1, name: 'Billing', pages: ok([[accounts(u), '/accounts', 'Overview'], [accounts(u), '/accounts/quotes', 'Quotations'], [inv.length, inv.length ? inv[0][0] : '', 'Tax invoices'], [accounts(u), '/accounts/payments', 'Payments'],
       [accounts(u), '/accounts/ewaybills', 'E-way bills'], [u.sales, '/sales/invoices/warranty', 'Warranty packs'], [accounts(u), '/accounts/parties', 'Parties'], [accounts(u), '/accounts/tally', 'Tally export']]) },
@@ -79,12 +81,12 @@ const items = (u, at) => {
 };
 
 // the bar at the bottom of a phone, like the app's: Home, then the sections (on Home) or the open section's own pages, then More
-const FACE = { '/sales/leads': 'people', '/sales/visits': 'pin', '/accounts/quotes': 'page', '/expense/claims': 'expense', '/expense/advances': 'wallet', '/prices/stock': 'prices', '/users': 'team' };
+const FACE = { '/installation': 'install', '/installation/new': 'plus', '/sales/leads': 'people', '/sales/visits': 'pin', '/accounts/quotes': 'page', '/expense/claims': 'expense', '/expense/advances': 'wallet', '/prices/stock': 'prices', '/users': 'team' };
 const BRIEF = { 'B2B price list': 'Price list', 'Sales systems': 'Systems', 'Product photos': 'Photos', 'Phones to check': 'Phones', 'Warranty packs': 'Warranty' };
 function bar(u, at) {
   const g = groupOf(u, at), inside = g.pages && g.pages.length > 1;
   const list = inside ? g.pages.slice(0, 3).map(([h, t]) => [h, BRIEF[t] || t, FACE[h] || (t === 'Overview' ? 'grid' : g.key), h === at])
-    : menu(u).filter((x) => x.pages).slice(0, 3).map((x) => [x.pages[0][0], x.name, x.key, x === g || x.key === g.key]);
+    : menu(u).filter((x) => x.pages).slice(0, 4).map((x) => [x.pages[0][0], x.key === 'install' ? 'Install' : x.name, x.key, x === g || x.key === g.key]);
   return [['/', 'Home', 'home', at === '/']].concat(list).map(([h, t, i, on]) => `<a href="${esc(h)}"${on ? ' class="on" aria-current="page"' : ''}>${icon(i, 23)}<span>${t}</span></a>`).join('');
 }
 
@@ -136,4 +138,4 @@ function pages(u, q) {
   return !words.length ? [] : all.filter(([, t, g]) => words.every((w) => (g + ' ' + t).toLowerCase().includes(w)));
 }
 
-module.exports = { CSS, frame, menu, place, pages, accounts, setWaiting, vars };
+module.exports = { icon, CSS, frame, menu, place, pages, accounts, setWaiting, vars };

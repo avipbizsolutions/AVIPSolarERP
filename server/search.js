@@ -28,6 +28,12 @@ async function find(user, q, inv) {
     add('Leads', await sl.leads(Object.assign({ q, scope }, user.backend ? { exec: user.name } : {})), '/sales/leads?q=' + enc(q), (r) => ({ href: '/sales/leads?q=' + enc(r.mobile || r.customer), name: r.customer, sub: [r.mobile, r.area, r.stage, r.executive].filter(Boolean).join(' · ') }));
     add('Site visits', await sl.visits({ q, scope }), '/sales/visits?q=' + enc(q), (r) => ({ href: '/sales/visits?q=' + enc(r.visit_no), name: r.customer, sub: [r.visit_no, r.whatsapp, r.system_name].filter(Boolean).join(' · ') }));
   }
+  if (user.install) {
+    try {
+      const I = require('./installation'), d = await I.soon(user, 1500);
+      if (d) add('Installation sites', d.list.filter((s) => [s['Customer Name'], s.Mobile, s['Site ID'], s['CA No.'], s['PM Surya Ghar App No.']].some((t) => String(t || '').toLowerCase().includes(low))), '/installation?f=all&q=' + enc(q), (s) => ({ href: '/installation/site?id=' + enc(I.idOf(s)), name: s['Customer Name'], sub: [I.idOf(s), s.Mobile, s.District, I.label(s.Status)].filter(Boolean).join(' · ') }));
+    } catch (_) {}
+  }
   return out;
 }
 

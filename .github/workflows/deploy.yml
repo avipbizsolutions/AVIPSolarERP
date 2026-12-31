@@ -58,6 +58,13 @@ jobs:
           for f in Code.gs AuthClient.gs ErpBridge.gs; do curl -fsSL "$S/apps-script/$f" -o "server/gas/sales/$f"; done
           grep -q 'function erpBridge_' server/gas/sales/ErpBridge.gs && grep -q 'function saveVisit' server/gas/sales/Code.gs
           echo "office scripts fetched: expense $(sha1sum < server/gas/expense/Code.gs | cut -c1-8), sales $(sha1sum < server/gas/sales/Code.gs | cut -c1-8)"
+          # the Installation app's office script stays on Google: its address and app key, from its own repository (without them the web shows no Installation)
+          I=https://raw.githubusercontent.com/avipbizsolutions/AVIPSolarInstallCheck/main
+          IEP=$(curl -fsSL "$I/config.json" | grep -o 'https://script.google.com/macros/s/[A-Za-z0-9_-]*/exec' | head -1 || true)
+          IAK=$(curl -fsSL "$I/apps-script/Code.gs" | sed -n "s/^const SHARED_KEY = '\([^']*\)';.*/\1/p" | head -1 || true)
+          [ -n "$IEP" ] && [ -n "$IAK" ] || echo "::warning::Could not read the Installation app address: the web shows no Installation pages."
+          mkdir -p server/gas/install; curl -fsSL "$I/apps-script/Code.gs" -o server/gas/install/Code.gs || true   # only for the test below
+          echo "INS_EP=$IEP" >> "$GITHUB_ENV"; echo "INS_AK=$IAK" >> "$GITHUB_ENV"
           # Bihar Solar Circle's office script: after its move the same code runs on this server
           C=https://raw.githubusercontent.com/avipbizsolutions/AVIPEstimateMaker/main
           mkdir -p server/gas/circle
@@ -85,7 +92,7 @@ jobs:
             EXP_SYNC=$(printf '%s' "$EXP_SYNC" | tr -d '[:space:]'); SAL_SYNC=$(printf '%s' "$SAL_SYNC" | tr -d '[:space:]')
             # the Firebase key for push notifications travels as one line of base64 and becomes a file only the site user can read
             FCMK=$(printf '%s' "$FCM" | base64 -w0)
-            printf 'export DBP=%q DBN=%q DBU=%q SITE=%q VER=%q EEP=%q EAK=%q ESK=%q ACTION=%q SEP=%q SAK=%q SSK=%q FCMK=%q\n' "$DB_PASSWORD" "$DB_NAME" "$DB_USER" "$SITE" "${GITHUB_SHA::7}" "$EXP_EP" "$EXP_AK" "$EXP_SYNC" "$ACTION" "$SAL_EP" "$SAL_AK" "$SAL_SYNC" "$FCMK"
+            printf 'export DBP=%q DBN=%q DBU=%q SITE=%q VER=%q EEP=%q EAK=%q ESK=%q ACTION=%q SEP=%q SAK=%q SSK=%q FCMK=%q IEP=%q IAK=%q\n' "$DB_PASSWORD" "$DB_NAME" "$DB_USER" "$SITE" "${GITHUB_SHA::7}" "$EXP_EP" "$EXP_AK" "$EXP_SYNC" "$ACTION" "$SAL_EP" "$SAL_AK" "$SAL_SYNC" "$FCMK" "$INS_EP" "$INS_AK"
             cat <<'REMOTE'
           set -e
           export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" >/dev/null 2>&1
@@ -105,7 +112,7 @@ jobs:
           fi
           PORT=$(cat "$HOME/.erp-port"); echo "app port: $PORT"
           umask 077
-          printf 'PORT=%s\nDB_NAME=%s\nDB_USER=%s\nDB_PASSWORD=%s\nAPP_VERSION=%s\nEXPENSE_ENDPOINT=%s\nEXPENSE_APP_KEY=%s\nEXPENSE_SYNC_KEY=%s\nSALES_ENDPOINT=%s\nSALES_APP_KEY=%s\nSALES_SYNC_KEY=%s\n' "$PORT" "$DBN" "$DBU" "$DBP" "$VER" "$EEP" "$EAK" "$ESK" "$SEP" "$SAK" "$SSK" > .env
+          printf 'PORT=%s\nDB_NAME=%s\nDB_USER=%s\nDB_PASSWORD=%s\nAPP_VERSION=%s\nEXPENSE_ENDPOINT=%s\nEXPENSE_APP_KEY=%s\nEXPENSE_SYNC_KEY=%s\nSALES_ENDPOINT=%s\nSALES_APP_KEY=%s\nSALES_SYNC_KEY=%s\nINSTALL_ENDPOINT=%s\nINSTALL_APP_KEY=%s\n' "$PORT" "$DBN" "$DBU" "$DBP" "$VER" "$EEP" "$EAK" "$ESK" "$SEP" "$SAK" "$SSK" "$IEP" "$IAK" > .env
           [ -n "$ESK" ] && echo "expense sync key: set" || echo "::warning::EXPENSE_SYNC_KEY is not set: the dashboard will open but stay empty."
           mkdir -p "$HOME/erp-data/expense-photos" "$HOME/erp-data/sales-files"
           if [ -n "$FCMK" ]; then
@@ -117,6 +124,7 @@ jobs:
           node selftest.js
           node test/accounts.test.js
           node test/apps.test.js
+          node test/installation.test.js || echo "::warning::The Installation pages failed their test against the office script."
           node rehearse.js || true
           node rehearse-sales.js || true
           node cutover-auth.js check || true
