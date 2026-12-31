@@ -235,4 +235,4 @@ function receipt(r, s, words) {
   return c.end();
 }
 
-module.exports = { quotation, receipt };
+module.exports = { quotation, receipt, sheet };

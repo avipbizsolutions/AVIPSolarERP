@@ -24,7 +24,7 @@ async function importExpense(data) {
   const advs = objects(data.advances).filter((a) => s(a['Advance ID']) !== '');
   const reqs = objects(data.requests).filter((r) => s(r['Request ID']) !== '');
   const people = (data.people || []).filter((p) => s(p.id) !== '');
-  const raw = (o) => { const c = Object.assign({}, o); delete c['GPS Route']; return JSON.stringify(c); }; // the route stays in the sheet for now (large)
+  const raw = (o) => { const c = Object.assign({}, o); c['GPS Route'] = /;/.test(s(c['GPS Route'])) ? 'recorded' : ''; return JSON.stringify(c); }; // the route itself stays with the office script (large); the map page asks for it
 
   const conn = await pool.getConnection();
   try {

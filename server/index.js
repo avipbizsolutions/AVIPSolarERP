@@ -295,6 +295,8 @@ http.createServer(async (req, res) => {
     };
     const swork = require('./sales-work-routes');
     if (swork.MINE.includes(p)) return await swork.handle({ req, res, p, q, user, send, go, raw, sameSite, v, gas, push, sync, me: user.sales ? await salesUser() : {} });
+    const ework = require('./expense-work-routes');
+    if (ework.MINE.includes(p)) return await ework.handle({ req, res, p, q, user, send, go, raw, sameSite, v, gas, push });
     // Installation: the app's sites, asked from its office script (own forms and form-token checks)
     if (p === '/installation' || p.startsWith('/installation/')) return await require('./installation-routes').handle({ req, res, p, q, user, send, go, raw, sameSite, v, ask: bridge.ask });
     // Accounts: parties, quotations, tax invoices, payments, e-way bills, Tally export (its own forms and form-token checks)

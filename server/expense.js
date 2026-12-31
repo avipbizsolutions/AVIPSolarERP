@@ -63,7 +63,8 @@ async function overview(per) {
 
 const CLAIM_COLS = `claim_id, date, member, emp_id, team, category, description, site, district, km, amount, pay_mode, paid_by, status, approved_by, approved_on, reimbursed_on, reimbursed_via, pay_ref, remarks, bike, via, gps_km, has_bill,
   submitted_on, CASE WHEN COALESCE(NULLIF(status,''),'Pending') = 'Pending' AND submitted_on IS NOT NULL THEN GREATEST(0, TIMESTAMPDIFF(DAY, submitted_on, CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+05:30'))) END wait_days,
-  CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(raw, '$."Bill Read (₹)"')), '') AS DECIMAL(12,2)) bill_read`;
+  CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(raw, '$."Bill Read (₹)"')), '') AS DECIMAL(12,2)) bill_read,
+  COALESCE(JSON_UNQUOTE(JSON_EXTRACT(raw, '$."GPS Route"')) = 'recorded', 0) has_route`;
 async function claims(per, f) {
   const where = ['(date BETWEEN ? AND ?' + (per.key === 'all' ? ' OR date IS NULL)' : ')')], args = [per.from, per.to];
   if (f.member) { where.push('member = ?'); args.push(f.member); }
@@ -72,6 +73,11 @@ async function claims(per, f) {
   if (f.paidBy) { where.push('paid_by = ?'); args.push(f.paidBy); }
   if (f.q) { where.push('(description LIKE ? OR site LIKE ? OR district LIKE ? OR claim_id LIKE ? OR remarks LIKE ?)'); const like = '%' + f.q.replace(/[\\%_]/g, '\\$&') + '%'; args.push(like, like, like, like, like); }
   const [rows] = await pool.query(`SELECT ${CLAIM_COLS} FROM ${T('exp_claims')} WHERE ${where.join(' AND ')} ORDER BY date DESC, sheet_row DESC LIMIT 5000`, args);
+  return rows;
+}
+/** Every claim of one person in a period: by the employee id, or by the name for old rows without one. */
+async function personClaims(per, p) {
+  const [rows] = await pool.query(`SELECT ${CLAIM_COLS} FROM ${T('exp_claims')} WHERE (date BETWEEN ? AND ?${per.key === 'all' ? ' OR date IS NULL' : ''}) AND ${p.id ? "(emp_id = ? OR (COALESCE(emp_id,'') = '' AND member = ?))" : 'member = ?'} ORDER BY date DESC, sheet_row DESC LIMIT 5000`, [per.from, per.to].concat(p.id ? [p.id, p.name] : [p.name]));
   return rows;
 }
 async function claimChoices() {
@@ -85,4 +91,4 @@ async function advances() {
   return { given, reqs };
 }
 
-module.exports = { period, balances, overview, claims, claimChoices, advances, today, norm };
+module.exports = { period, balances, overview, claims, personClaims, claimChoices, advances, today, norm };

@@ -281,6 +281,22 @@ async function handle(m) {
     if (changed()) { try { await save(); } catch (e) { console.error('save failed:', e.message); try { await loadAll(); } catch (_) { ctx = null; } return { ok: false, error: 'Could not save. Try again in a minute.' }; } return { ok: true, wrote: true, result: out }; }
     return { ok: true, result: out };
   }
+  if (m.type === 'work' && APP === 'expense') {
+    // a person's own Expense work on the web: the app's own requests, answered by the same functions, for the person logged in here
+    const fn = { home: 'home', submit: 'submitClaim', delete: 'deleteClaim', ask: 'requestAdvance', route: 'claimRoute' }[m.op];
+    let out;
+    try {
+      const p = ctx.authUsers_('expense').find((x) => String(x.id) === String(m.userId));
+      if (!fn || !p) throw new Error('You do not have a role in the Expense app.');
+      ctx.webClaim_(p, 'check', { claimId: '' }); // forgets what the script remembered of the sheet for the request before
+      const login = ctx.authUser_;
+      ctx.authUser_ = () => p; // only for this one call, which nothing can come between
+      try { out = ctx[fn](m.body || {}); } finally { ctx.authUser_ = login; }
+    } catch (e) { journal.length = 0; if (changed()) { try { await loadAll(); } catch (_) { ctx = null; } } return { ok: false, error: String((e && e.message) || e) }; }
+    if (!changed()) return { ok: true, result: out };
+    try { await save(); } catch (e) { console.error('save failed:', e.message); try { await loadAll(); } catch (_) { ctx = null; } return { ok: false, error: 'Could not save. Try again in a minute.' }; }
+    return { ok: true, wrote: true, result: out };
+  }
   if (m.type === 'claim' && !SALES && !AUTH) {
     // an approver decides a claim on the dashboard: the office script's own rule does it, exactly as from the app
     // (who may decide which claim, a reason for a rejection, what to correct when it is sent back)
