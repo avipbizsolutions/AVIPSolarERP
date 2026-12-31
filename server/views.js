@@ -301,7 +301,7 @@ ${d.rows.map((r) => `<tr><td style="white-space:nowrap">${esc(dmyhm(r.at))}</td>
 function pricesHsnPage(d) {
   const rows = d.rows.concat([{}, {}, {}]);
   const opt = (cur) => `<option value="">Choose</option>` + d.cats.map((c) => `<option${c === cur ? ' selected' : ''}>${esc(c)}</option>`).join('') + (cur && !d.cats.includes(cur) ? `<option selected>${esc(cur)}</option>` : '');
-  return `<h1>HSN codes</h1><p class="sub">The HSN/SAC code printed on estimates and tax invoices. One line per category; add a second line with a word (e.g. "Battery") when some products of a category have another code. They go live with the next publish.</p>
+  return `<h1>HSN codes</h1><p class="sub">The HSN/SAC code printed on quotations and tax invoices. One line per category; add a second line with a word (e.g. "Battery") when some products of a category have another code. They go live with the next publish.</p>
 ${d.error ? `<div class="note bad">${esc(d.error)}</div>` : ''}${d.note ? `<div class="note" style="background:#e1f3e8;border-color:#b5dcc4">${esc(d.note)}</div>` : ''}
 <form method="post" action="/prices/hsn"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}">
 <div class="tw"><table><thead><tr><th>Category</th><th>Only when the product name contains (optional)</th><th>HSN / SAC</th><th>Note</th></tr></thead><tbody>
@@ -497,7 +497,7 @@ function circleMovePage(d) {
   const st = d.st, pr = d.prog;
   const steps = `<ol style="margin:8px 0 0 18px;line-height:1.75"><li>Open the price sheet → Extensions → Apps Script.</li><li>Replace everything in <b>Code.gs</b> with the new script Claude gave you. Save.</li>
 <li>Deploy → Manage deployments → pencil → Version: <b>New version</b> → Deploy.</li><li>Refresh this page. When it says the script is ready, press <b>Move the office now</b>.</li></ol>`;
-  return `<h1>B2B</h1><p class="sub">The Bihar Solar Circle app's office: partners' accounts and PINs, the estimates log, tax invoices and the app's settings. Today it runs on Google; this moves it to this server. The Google Sheet stays as a full copy, updated after every change.</p>
+  return `<h1>B2B</h1><p class="sub">The Bihar Solar Circle app's office: partners' accounts and PINs, the quotations log, tax invoices and the app's settings. Today it runs on Google; this moves it to this server. The Google Sheet stays as a full copy, updated after every change.</p>
 ${badNote(d.error)}${okNote(d.note)}
 ${pr.running ? `<meta http-equiv="refresh" content="8"><div class="note">Moving now… (started by ${esc(pr.by || '')}). This page refreshes by itself.</div>` : ''}
 ${pr.error && !pr.running ? `<div class="note bad"><b>The last try did not finish:</b> ${esc(pr.error)}<br>Nothing was lost: the Google script kept the office. You can try again.</div>` : ''}
@@ -516,7 +516,7 @@ function circleHomePage(d) {
   return `<h1>B2B</h1><p class="sub">The Bihar Solar Circle app's office runs on this server. The Google Sheet is kept as a copy${m.waiting ? ` (${m.waiting} change(s) on their way${m.error ? ': ' + esc(m.error) : ''})` : ', up to date'}.</p>${badNote(d.error)}${okNote(d.note)}
 <div class="tw"><table><tbody>
 <tr><td><a href="/accounts/parties">Logins in the app</a> (in Parties)</td><td class="r"><b>${active}</b></td><td class="mut">${blocked} blocked</td></tr>
-<tr><td><a href="/accounts/quotes?status=App">Estimates</a></td><td class="r"><b>${d.estimates.length}</b></td><td class="mut">${recent} in the last 30 days</td></tr>
+<tr><td><a href="/accounts/quotes">Quotations made in the app</a></td><td class="r"><b>${d.estimates.length}</b></td><td class="mut">${recent} in the last 30 days</td></tr>
 <tr><td><a href="/circle/invoices">Tax invoices</a></td><td class="r"><b>${inv.length}</b></td><td class="mut">${inr(due)} to be received · ${noIrn} without an IRN</td></tr>
 </tbody></table></div>`;
 }

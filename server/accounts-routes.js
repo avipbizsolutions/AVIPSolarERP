@@ -58,7 +58,7 @@ async function handle(c) {
   const can = rights(user);
   if (!can.use) { send(res, 403, 'The Accounts pages are for founders, accounts and the backend team.', 'text/plain'); return true; }
   const s = await A.settings();
-  if (req.method === 'GET') await require('./accounts-circle').keepUp();
+  if (req.method === 'GET') { await require('./accounts-circle').keepUp(); await require('./app-quotes').keepUp(); }
   const page = (title, body, code, js) => send(res, code || 200, v.layout({ tab: p, title, body, user, quiet: true, connected: true, sync: null, live: true }), undefined, js ? JS_CSP : undefined);
   const clip = (x, n) => String(x || '').slice(0, n || 100);
   const note = clip(q.note, 300), error = clip(q.bad, 300);
@@ -107,7 +107,8 @@ async function handle(c) {
           try { id = editing ? await A.editDoc(f.id, f, by) : await A.createDoc(kind, f, by); } catch (e) { await again(e.message); return true; }
           const d = await A.doc(id);
           console.log(new Date().toISOString(), 'accounts', kind, editing ? 'edited' : 'made', d.number, 'by', by);
-          back(base + '/view?id=' + id, `${AV.KIND[kind].One} ${d.number} ${editing ? 'changed' : 'saved'}.`); return true;
+          const said = editing && kind === 'quote' ? await require('./app-quotes').push(id) : '';
+          back(base + '/view?id=' + id, `${AV.KIND[kind].One} ${d.number} ${editing ? 'changed' : 'saved'}.${said ? ' ' + said : ''}`); return true;
         }
         if (p === base + '/cancel') {
           if (!can.manage) throw new Error('Only founders and accounts can cancel.');
@@ -170,16 +171,11 @@ async function handle(c) {
   for (const kind of ['quote', 'invoice']) {
     const K = AV.KIND[kind], base = K.base;
     if (p === base || (kind === 'invoice' && p === '/accounts/invoices.csv')) {
-      const fl = { from: range.from || (p.endsWith('.csv') ? fyFrom : ''), to: range.to, status: clip(q.status, 12), q: clip(q.q, 60) };
+      const fl = { from: range.from || (p.endsWith('.csv') ? fyFrom : ''), to: range.to, status: q.status === 'App' ? '' : clip(q.status, 12), q: clip(q.q, 60) }; // App: an old link
       const all = await A.docs(kind, kind === 'quote' ? Object.assign({}, fl, { status: '' }) : fl), rows = kind === 'quote' && fl.status ? all.filter((r) => r.status === fl.status) : all;
       if (p.endsWith('.csv')) { csvOut(A.registerCsv(rows), `invoice-register-${fl.from || 'all'}-to-${fl.to || A.today()}.csv`); return true; }
       if (kind === 'quote') {
-        // the cost estimates made in the app stand in the same list, for everyone who uses Accounts
-        const AC = require('./accounts-circle'), got = await AC.estimates(), app = AC.pick(got.rows, fl);
-        const both = (list) => list.concat(app.slice(0, 500)).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-        const shown = fl.status === 'App' ? app.slice(0, 500) : fl.status ? rows : both(rows);
-        const sel = shown.find((r) => String(r.id) === String(q.sel)) || shown[0], party = sel && sel.app ? AC.partyOf(sel, await A.parties()) : null;
-        page(K.many, AV.quotesPage({ all, rows: shown, app: { n: app.length, total: app.reduce((a, r) => a + r.total, 0), failed: got.failed }, party, f: fl, sel: clip(q.sel, 20), note, error })); return true;
+        page(K.many, AV.quotesPage({ all, rows, f: fl, sel: clip(q.sel, 20), note, error })); return true;
       }
       page(K.many, AV.docsPage(kind, { rows, f: fl, note, error })); return true;
     }
@@ -195,14 +191,6 @@ async function handle(c) {
         if (d) Object.assign(f, formOf(d), q.quote && d.kind === 'quote' ? { from_quote: d.id, terms: undefined } : {}, kind !== d.kind ? { terms: undefined, valid_till: '' } : {});
         if (kind === 'quote') f.valid_till = '';
         if (d && q.copy && d.kind === kind) copied = `Copied from ${d.number}. Check it and save; it is saved under a new number and ${d.number} stays as it is.`;
-      } else if (kind === 'quote' && q.estimate) {
-        const AC = require('./accounts-circle'); let e = null;
-        try { e = await AC.estimate(String(q.estimate)); } catch (_) { return back(base + '?status=App', 'The app estimates cannot be read right now. Try again in a minute.', true), true; }
-        if (!e || !e.lines.length) return back(base + '?status=App', e ? `${e.number} was made by an older app that did not save its items, so it cannot be turned into a quotation.` : 'That estimate is no longer there.', true), true;
-        const r = AC.partyOf(e, await A.parties());
-        Object.assign(f, r ? partyValues(r) : { p_name: e.name, p_gstin: e.gstin, p_mobile: e.mobile, p_state: e.gstin ? e.gstin.slice(0, 2) : s.state }, { lines: e.lines, inclusive: '0' });
-        f.btype = f.p_gstin ? 'B2B' : 'B2C';
-        copied = `Filled from app estimate ${e.number} (₹${Math.round(e.total).toLocaleString('en-IN')}) with the rates given there. Check it and save; it gets its own quotation number and the estimate stays as it is.`;
       } else if (q.party) {
         const r = await A.party(q.party);
         if (r) Object.assign(f, partyValues(r));
