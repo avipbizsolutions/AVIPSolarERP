@@ -25,7 +25,7 @@ async function find(user, q, inv) {
     try { const r = await inv('list'); if (r.ok) list = (r.list.invoices || []).filter((x) => [x.number, x.name, x.mobile, x.gstin].some((t) => String(t || '').toLowerCase().includes(low))); } catch (_) {}
     add('Tax invoices: Projects', list, '', (r) => ({ href: '/sales/invoices/view?no=' + enc(r.number), name: r.number, sub: r.name + (r.cancelled ? ' · Cancelled' : ''), right: inr(r.total) }));
     // the backend team sees only the leads assigned to it, as on the Leads page
-    add('Leads', await sl.leads(Object.assign({ q, scope }, user.backend ? { exec: user.name } : {})), '/sales/leads?q=' + enc(q), (r) => ({ href: '/sales/leads?q=' + enc(r.mobile || r.customer), name: r.customer, sub: [r.mobile, r.area, r.stage, r.executive].filter(Boolean).join(' · ') }));
+    add('Leads', await sl.leads(Object.assign({ q, scope }, user.backend ? { exec: user.name } : {})), '/sales/leads?q=' + enc(q), (r) => ({ href: '/sales/leads/view?id=' + enc(r.lead_id), name: r.customer, sub: [r.mobile, r.area, r.stage, r.executive].filter(Boolean).join(' · ') }));
     add('Site visits', await sl.visits({ q, scope }), '/sales/visits?q=' + enc(q), (r) => ({ href: '/sales/visits?q=' + enc(r.visit_no), name: r.customer, sub: [r.visit_no, r.whatsapp, r.system_name].filter(Boolean).join(' · ') }));
   }
   if (user.install) {

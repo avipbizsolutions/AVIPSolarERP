@@ -270,6 +270,7 @@ http.createServer(async (req, res) => {
       if (!r.ok) return send(res, 409, v.layout({ tab: '/sales/visits', title: 'Remove visit', user, sales: true, connected: true, sync: await sync.lastSync('sales'), live: true,
         body: `<h1>Not removed</h1><div class="note bad">${v.esc(r.error || 'Something went wrong.')}</div><p><a class="btn o" href="/sales/visits">Back to site visits</a></p>` }));
       await db.pool.query(`DELETE FROM ${db.T('sales_visits')} WHERE visit_no = ?`, [no]).catch(() => {});
+      await db.pool.query(`DELETE FROM ${db.T('sales_webquotes')} WHERE number = ?`, [no]).catch(() => {});
       console.log(new Date().toISOString(), 'visit removed', no, 'by', user.name);
       return go(res, '/sales/visits?removed=' + encodeURIComponent(no));
     }
@@ -286,6 +287,14 @@ http.createServer(async (req, res) => {
       console.log(new Date().toISOString(), 'receipt deleted', no, 'by', user.name);
       return go(res, '/sales/receipts?removed=' + encodeURIComponent(no));
     }
+    // the logged-in person as the Sales office script knows them (older logins did not keep the mobile number)
+    const salesUser = async () => {
+      let mobile = user.mobile || '';
+      if (!mobile) { try { const r = await gas.sales.admin({ type: 'roster', app: 'sales' }); mobile = String(((r.people || []).find((x) => x.id === user.id) || {}).mobile || '').replace(/\D/g, '').slice(-10); } catch (_) {} }
+      return { name: user.name, mobile, role: user.salesRole, roles: { sales: user.salesRole, expense: user.role } };
+    };
+    const swork = require('./sales-work-routes');
+    if (swork.MINE.includes(p)) return await swork.handle({ req, res, p, q, user, send, go, raw, sameSite, v, gas, push, sync, me: user.sales ? await salesUser() : {} });
     // Installation: the app's sites, asked from its office script (own forms and form-token checks)
     if (p === '/installation' || p.startsWith('/installation/')) return await require('./installation-routes').handle({ req, res, p, q, user, send, go, raw, sameSite, v, ask: bridge.ask });
     // Accounts: parties, quotations, tax invoices, payments, e-way bills, Tally export (its own forms and form-token checks)
@@ -319,12 +328,6 @@ http.createServer(async (req, res) => {
       return send(res, 200, fs.readFileSync(gas.photos.file(id)), /^image\/(jpeg|png|webp)$/.test(mime) ? mime : 'application/octet-stream', { 'Cache-Control': 'private, max-age=3600' });
     }
     // founders: every person, the apps they may use, what their phone last reported; and the changes a founder makes to access
-    // the logged-in person as the Sales office script knows them (older logins did not keep the mobile number)
-    const salesUser = async () => {
-      let mobile = user.mobile || '';
-      if (!mobile) { try { const r = await gas.sales.admin({ type: 'roster', app: 'sales' }); mobile = String(((r.people || []).find((x) => x.id === user.id) || {}).mobile || '').replace(/\D/g, '').slice(-10); } catch (_) {} }
-      return { name: user.name, mobile, role: user.salesRole, roles: { sales: user.salesRole, expense: user.role } };
-    };
 
     // Calls (founders): the Sales app's calls with the leads' customers (staff and franchisees told in writing)
     if (p === '/sales/calls') {
@@ -705,7 +708,7 @@ http.createServer(async (req, res) => {
       const day = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(x) ? x : '');
       const scope = user.admin ? (['own', 'fr'].includes(g('team')) ? g('team') : 'all') : user.salesScope;
       const lf = { from: day(g('from')), to: day(g('to')), stage: g('stage'), exec: g('exec'), source: g('source'), q: g('q'), scope };
-      const backTo = '/sales/leads?' + new URLSearchParams(Object.entries({ from: lf.from, to: lf.to, team: user.admin && scope !== 'all' ? scope : '', stage: lf.stage, exec: lf.exec, source: lf.source, q: lf.q }).filter(([, x]) => x)).toString();
+      const backTo = '/sales/leads?' + new URLSearchParams(Object.entries({ from: lf.from, to: lf.to, team: user.admin && scope !== 'all' ? scope : '', stage: lf.stage || 'All', exec: lf.exec, source: lf.source, q: lf.q }).filter(([, x]) => x)).toString();
       const back = (msg, bad) => go(res, backTo + (backTo.endsWith('?') ? '' : '&') + (bad ? 'bad=' : 'note=') + encodeURIComponent(String(msg).slice(0, 400)));
       const to = g('to_person');
       if (!to) return back('Choose who gets the leads.', true);
@@ -741,7 +744,7 @@ http.createServer(async (req, res) => {
       if (!sameSite(req) || !g('csrf') || g('csrf') !== user.csrf) return dpage('<h1>Not deleted</h1><div class="note bad">This page was open from an earlier login. Nothing was changed.</div><p><a href="/sales/leads">Back to leads</a></p>', 403);
       const day = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(x) ? x : '');
       const keep = { from: day(g('from')), to: day(g('to')), team: ['own', 'fr'].includes(g('team')) ? g('team') : '', stage: g('stage'), exec: g('exec'), source: g('source'), q: g('q') };
-      const backTo = '/sales/leads?' + new URLSearchParams(Object.entries(keep).filter(([, x]) => x)).toString();
+      const backTo = '/sales/leads?' + new URLSearchParams(Object.entries(Object.assign({}, keep, { stage: keep.stage || 'All' })).filter(([, x]) => x)).toString();
       const back = (msg, bad) => go(res, backTo + (backTo.endsWith('?') ? '' : '&') + (bad ? 'bad=' : 'note=') + encodeURIComponent(String(msg).slice(0, 400)));
       const ids = [...new Set(fp.getAll('id').map((x) => clip(x, 60)).filter(Boolean))].slice(0, 500);
       if (!ids.length) return back('Tick the leads to delete first.', true);
@@ -796,7 +799,7 @@ http.createServer(async (req, res) => {
         notes: clip(f.notes, 500), stage: 'New', exec: to ? to.name : '', execMobile: to ? to.mobile : '', nextAt, nextNote: nextAt ? 'Call the customer' : '', history } });
       if (!r.ok) return show({ f, error: r.error || 'Could not save the lead.' }, 409);
       push.notify('sales');
-      return go(res, f.then === 'more' ? '/sales/leads/new?saved=' + encodeURIComponent(name) : '/sales/leads?added=' + encodeURIComponent(name));
+      return go(res, f.then === 'more' ? '/sales/leads/new?saved=' + encodeURIComponent(name) : user.backend ? '/sales/leads?added=' + encodeURIComponent(name) : `/sales/leads/view?id=${encodeURIComponent(id)}&m=added`);
     }
 
     // tax invoices: made by founders, managers and the backend team; founders see all of them and can cancel one
@@ -1027,25 +1030,34 @@ http.createServer(async (req, res) => {
       if (p === '/sales/leads' || p === '/sales/leads.csv') {
         const lf = { from: isDay(q.from), to: isDay(q.to), stage: clip(q.stage, 40), exec: clip(q.exec, 120), source: clip(q.source, 80), q: clip(q.q, 80), scope };
         if (user.backend) lf.exec = user.name; // the backend team sees only the leads assigned to it, as in the app
+        // the page opens on the open leads; a search, a day range or a choice of its own shows what was asked for
+        if (p === '/sales/leads') lf.stage = lf.stage === 'All' ? '' : lf.stage || (lf.q || lf.from || lf.to || q.added ? '' : 'Open');
         const rows = await sl.leads(lf);
         if (p.endsWith('.csv')) return send(res, 200, v.leadsCsv(rows), 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="avip-leads-${ex.today()}.csv"` });
-        let assign = null; // founders and managers can give leads to people from this list
-        if (!user.backend && gas.sales.isMaster()) { try { const t = await gas.sales.admin({ type: 'lead', op: 'team', user: await salesUser() }); if (t.ok) assign = { team: t.team, csrf: user.csrf, canDelete: user.admin }; } catch (_) {} }
-        return spage('Leads', v.leadsPage({ f: lf, rows, ch: await sl.choices(scope), STAGES: sl.STAGES, OPEN: sl.OPEN, today: ex.today(), pickTeam: user.admin, assign, note: clip(q.note, 400), bad: clip(q.bad, 400) }));
+        let assign = null, pick = ''; // founders and managers can give leads to people from this list
+        const me = await salesUser(), keep = Object.assign({}, lf, { scope: '', team: user.admin && scope !== 'all' ? scope : '', stage: lf.stage || 'All', exec: user.backend ? '' : lf.exec });
+        const back = '/sales/leads?' + new URLSearchParams(Object.entries(keep).filter(([, x]) => x)), sel = clip(q.id, 60) || (rows[0] && rows[0].lead_id);
+        if (!user.backend && gas.sales.isMaster()) { try { const t = await gas.sales.admin({ type: 'lead', op: 'team', user: me }); if (t.ok) assign = { team: t.team, csrf: user.csrf, canDelete: user.admin }; } catch (_) {} }
+        if (sel && gas.sales.isMaster()) pick = await swork.pick({ gas, me, user, id: sel, back, m: clip(q.m, 20) });
+        return spage('Leads', v.leadsPage({ f: lf, rows, ch: await sl.choices(scope), STAGES: sl.STAGES, OPEN: sl.OPEN, today: ex.today(), pickTeam: user.admin, assign, note: clip(q.note, 400) || (q.added ? `${clip(q.added, 100)} is added` : ''), bad: clip(q.bad, 400),
+          counts: await sl.stageCounts(lf), pick, sel, picked: !!q.id, back, backend: user.backend, nextStep: require('./sales-work-views').nextStep }));
       }
       if (p.startsWith('/sales/receipts')) {
-        if (!user.admin) return send(res, 403, 'Cash receipts are for the founders.', 'text/plain');
+        // founders see every receipt; a manager and the backend team those they made themselves, as in the app
+        if (!user.admin && !swork.canReceipt(user)) return send(res, 403, 'Cash receipts are for founders, sales managers and the backend team.', 'text/plain');
+        const mine = user.admin ? '' : String((await salesUser()).mobile || '-').replace(/\D/g, '').slice(-10) || '-';
         if (p === '/sales/receipts/view' || p === '/sales/receipts/delete') {
           const row = await sl.receipt(clip(q.no, 60));
-          if (!row) return go(res, '/sales/receipts');
+          if (!row || (mine && row.receiver_mobile !== mine)) return go(res, '/sales/receipts');
+          if (p.endsWith('/delete') && !user.admin) return send(res, 403, 'Only founders can delete a receipt.', 'text/plain');
           if (p.endsWith('/delete')) return gas.sales.isMaster() ? spage('Delete receipt', v.deleteReceiptPage({ row, user })) : send(res, 409, 'Not available while the sheet is the master.', 'text/plain');
           return send(res, 200, v.receiptPrintPage(row, { name: 'AVIP Business Solutions LLP', address: 'AIIMS - Naubatpur New Nahar Road, Patna - 801109, Bihar', contact: '+91 92881 76289 · support@avipsolar.in · avipsolar.in', gstin: '10ABNFA7064N1Z7' }));
         }
-        const rf = { from: isDay(q.from), to: isDay(q.to), by: clip(q.by, 120), q: clip(q.q, 80) };
-        const data = await sl.receipts(rf);
+        const rf = { from: isDay(q.from), to: isDay(q.to), by: clip(q.by, 120), q: clip(q.q, 80), mine };
+        const data = await sl.receipts(rf), made = q.made ? data.rows.find((r) => r.receipt_no === q.made) : null;
         if (p === '/sales/receipts.csv') return send(res, 200, v.receiptsCsv(data.rows), 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="avip-cash-receipts-${ex.today()}.csv"` });
         if (p !== '/sales/receipts') return send(res, 404, 'Not found', 'text/plain');
-        return spage('Cash receipts', v.receiptsPage({ f: rf, rows: data.rows, people: data.people, canDelete: gas.sales.isMaster(), removed: clip(q.removed, 60) }));
+        return spage('Cash receipts', v.receiptsPage({ f: rf, rows: data.rows, people: data.people, canDelete: user.admin && gas.sales.isMaster(), canMake: swork.canReceipt(user) && gas.sales.isMaster(), all: user.admin, made: made ? require('./sales-work-views').receiptMade(made) : '', removed: clip(q.removed, 60) }));
       }
       if (p === '/sales/visits/delete') {
         if (!user.admin) return send(res, 403, 'Only founders can remove a visit.', 'text/plain');

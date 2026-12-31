@@ -38,16 +38,28 @@ async function overview(per, scope) {
 }
 
 const like = (q) => '%' + q.replace(/[\\%_]/g, '\\$&') + '%';
-async function leads(f) {
+/** The conditions of a leads list; the stage is left out for the counts above the list. */
+function leadWhere(f, noStage) {
   const where = ['1=1' + scopeSql(f.scope)], args = [];
-  if (f.stage === 'Open') { where.push('stage IN (?)'); args.push(OPEN); } else if (f.stage) { where.push('stage = ?'); args.push(f.stage); }
+  if (noStage) { /* every stage */ } else if (f.stage === 'Call') { where.push('stage IN (?) AND ((next_action_at IS NOT NULL AND next_action_at <= ?) OR (stage = ? AND next_action_at IS NULL))'); args.push(OPEN, today() + ' 23:59:59', 'New'); } else if (f.stage === 'Open') { where.push('stage IN (?)'); args.push(OPEN); } else if (f.stage) { where.push('stage = ?'); args.push(f.stage); }
   if (f.exec === '(not assigned)') where.push("(executive IS NULL OR executive = '')"); else if (f.exec) { where.push('executive = ?'); args.push(f.exec); }
   if (f.source) { where.push('source = ?'); args.push(f.source); }
   if (f.from) { where.push('created >= ?'); args.push(f.from + ' 00:00:00'); }
   if (f.to) { where.push('created <= ?'); args.push(f.to + ' 23:59:59'); }
   if (f.q) { where.push('(customer LIKE ? OR mobile LIKE ? OR area LIKE ? OR notes LIKE ? OR lead_id LIKE ?)'); const l = like(f.q); args.push(l, l, l, l, l); }
-  const [rows] = await pool.query(`SELECT * FROM ${T('sales_leads')} WHERE ${where.join(' AND ')} ORDER BY COALESCE(updated, created) DESC LIMIT 5000`, args);
+  return [where.join(' AND '), args];
+}
+async function leads(f) {
+  const [where, args] = leadWhere(f);
+  const [rows] = await pool.query(`SELECT * FROM ${T('sales_leads')} WHERE ${where} ORDER BY ${f.stage === 'Call' ? 'COALESCE(next_action_at, created) ASC' : 'COALESCE(updated, created) DESC'} LIMIT 5000`, args);
   return rows;
+}
+/** How many leads of the same list stand at each stage, all together, and how many wait for a call today. */
+async function stageCounts(f) {
+  const [where, args] = leadWhere(f, true), [rows] = await pool.query(`SELECT stage, COUNT(*) n FROM ${T('sales_leads')} WHERE ${where} GROUP BY stage`, args), out = { All: 0, Open: 0 };
+  for (const r of rows) { out[r.stage] = Number(r.n); out.All += Number(r.n); if (OPEN.includes(r.stage)) out.Open += Number(r.n); }
+  const [w2, a2] = leadWhere(Object.assign({}, f, { stage: 'Call' })), [[c]] = await pool.query(`SELECT COUNT(*) n FROM ${T('sales_leads')} WHERE ${w2}`, a2); out.Call = Number(c.n);
+  return out;
 }
 async function visits(f) {
   const where = ['1=1' + scopeSql(f.scope)], args = [];
@@ -67,11 +79,12 @@ async function choices(scope) {
   return { execs: e.map((x) => x.v), sources: s.map((x) => x.v) };
 }
 
-/** Cash receipts (founders). */
+/** Cash receipts: all of them, or with f.mine those one person made. */
 async function receipts(f) {
   const where = ['1=1'], args = [];
   if (f.from) { where.push('at >= ?'); args.push(f.from + ' 00:00:00'); }
   if (f.to) { where.push('at <= ?'); args.push(f.to + ' 23:59:59'); }
+  if (f.mine) { where.push('receiver_mobile = ?'); args.push(f.mine); }
   if (f.by) { where.push('received_by = ?'); args.push(f.by); }
   if (f.q) { where.push('(customer LIKE ? OR mobile LIKE ? OR receipt_no LIKE ? OR visit_no LIKE ?)'); const l = like(f.q); args.push(l, l, l, l); }
   const [rows] = await pool.query(`SELECT * FROM ${T('sales_receipts')} WHERE ${where.join(' AND ')} ORDER BY at DESC, sheet_row DESC LIMIT 5000`, args);
@@ -80,4 +93,4 @@ async function receipts(f) {
 }
 async function receipt(no) { const [[r]] = await pool.query(`SELECT * FROM ${T('sales_receipts')} WHERE receipt_no = ?`, [no]); return r || null; }
 
-module.exports = { overview, leads, visits, choices, receipts, receipt, STAGES, OPEN };
+module.exports = { overview, leads, stageCounts, visits, choices, receipts, receipt, STAGES, OPEN };

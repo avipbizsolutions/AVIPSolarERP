@@ -30,7 +30,7 @@ function menu(u) {
   const inv = invoiceTabs(u), set = settingTabs(u);
   return [
     { key: 'home', name: 'Home', href: '/' },
-    { key: 'sales', name: 'Sales', pages: ok([[u.sales && !u.backend, '/sales', 'Overview'], [u.sales, '/sales/leads', 'Leads'], [u.sales, '/sales/visits', 'Site visits'], [u.admin, '/sales/receipts', 'Cash receipts'], [u.admin, '/sales/calls', 'Calls'], [u.admin, '/sales/map', 'Team map']]) },
+    { key: 'sales', name: 'Sales', pages: ok([[u.sales && !u.backend, '/sales', 'Overview'], [u.sales, '/sales/leads', 'Leads'], [u.sales, '/sales/visits', 'Site visits'], [u.sales, '/sales/quote', 'Quotations'], [u.admin || ['Manager', 'Backend Team'].includes(u.salesRole), '/sales/receipts', 'Cash receipts'], [u.admin, '/sales/calls', 'Calls'], [u.admin, '/sales/map', 'Team map']]) },
     { key: 'expense', name: 'Expense', pages: ok([[u.expense, '/expense', 'Overview'], [u.expense, '/expense/claims', 'Claims'], [u.expense, '/expense/advances', 'Advances']]) },
     { key: 'install', name: 'Installation', pages: ok([[u.install, '/installation', 'Sites'], [['Sales', 'Manager'].includes(u.install), '/installation/new', 'New site']]) },
     { key: 'b2b', name: 'B2B', pages: ok([[u.admin, '/circle', 'Overview'], [u.admin, '/prices/stock', 'Stock']]) },
@@ -81,7 +81,7 @@ const items = (u, at) => {
 };
 
 // the bar at the bottom of a phone, like the app's: Home, then the sections (on Home) or the open section's own pages, then More
-const FACE = { '/installation': 'install', '/installation/new': 'plus', '/sales/leads': 'people', '/sales/visits': 'pin', '/accounts/quotes': 'page', '/expense/claims': 'expense', '/expense/advances': 'wallet', '/prices/stock': 'prices', '/users': 'team' };
+const FACE = { '/installation': 'install', '/installation/new': 'plus', '/sales/leads': 'people', '/sales/visits': 'pin', '/sales/quote': 'page', '/sales/receipts': 'wallet', '/accounts/quotes': 'page', '/expense/claims': 'expense', '/expense/advances': 'wallet', '/prices/stock': 'prices', '/users': 'team' };
 const BRIEF = { 'B2B price list': 'Price list', 'Sales systems': 'Systems', 'Product photos': 'Photos', 'Phones to check': 'Phones', 'Warranty packs': 'Warranty' };
 function bar(u, at) {
   const g = groupOf(u, at), inside = g.pages && g.pages.length > 1;

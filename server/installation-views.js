@@ -172,4 +172,4 @@ function homeBlock(x) {
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 14px">${x.parts.map((p) => `<span style="display:flex;gap:8px;align-items:center;white-space:nowrap"><i style="width:11px;height:11px;border-radius:4px;flex:none;background:${p[2]}"></i><span class="mut">${p[0]}</span><b>${p[1]}</b></span>`).join('')}</div></div>`;
 }
 
-module.exports = { listPage, sitePage, formPage, materialsPage, savingPage, downPage, homeBlock };
+module.exports = { CSS, sure, dl, listPage, sitePage, formPage, materialsPage, savingPage, downPage, homeBlock };
