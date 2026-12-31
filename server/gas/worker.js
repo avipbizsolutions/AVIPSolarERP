@@ -147,6 +147,17 @@ async function handle(m) {
     return { ok: true, tabs: out };
   }
   if (CIRCLE && m.type === 'circleEdit') return circleEdit(m);
+  if (CIRCLE && m.type === 'circleInvoice') { // payment or cancelling of a tax invoice from the web: the office script's own functions and rules, for the person logged in here (looked up by the server)
+    const fn = { pay: 'invoicePayment', cancel: 'invoiceCancel' }[m.op], u = m.user || {}; let out;
+    try {
+      if (!fn || !u.name || !u.circle) throw new Error('Not allowed.');
+      const asked = ctx.teamUser; ctx.teamUser = () => Object.assign({}, u); // only for this one call, which nothing can come between
+      try { out = ctx[fn](ctx.SpreadsheetApp.getActiveSpreadsheet(), m.body || {}); } finally { ctx.teamUser = asked; }
+    } catch (e) { journal.length = 0; if (changed()) { try { await loadAll(); } catch (_) { ctx = null; } } return { ok: false, error: String((e && e.message) || e) }; }
+    if (!out.ok || !changed()) return { ok: !!out.ok, error: out.error };
+    try { await save(); ctx._clearCache(); } catch (e) { console.error('save failed:', e.message); try { await loadAll(); } catch (_) { ctx = null; } return { ok: false, error: 'Could not save. Try again in a minute.' }; }
+    return { ok: true, wrote: true };
+  }
   if (CIRCLE && m.type === 'circleQuote') return circleQuote(m);
   if (m.type === 'export' && SALES) {
     // with each person's Sales App Role, so the dashboard can keep the franchisees apart

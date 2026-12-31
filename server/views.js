@@ -340,14 +340,14 @@ ${c.items.map((i) => `<tr><td>${esc(i.category)}</td><td>${esc(i.name)}</td><td>
 ${cats.map((c, i) => `.stk:has(#cat${i}:checked) tbody tr:not(.c${i})`).join(',')}{display:none}</style>
 <fieldset class="cats" aria-label="Category">${catBtn(-1, 'All', rows.length)}${cats.map((c, i) => catBtn(i, c, rows.filter((r) => String(r.category || '') === c).length)).join('')}</fieldset>`;
   return `<style>.chip{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12.5px;font-weight:600}.chip.bad{background:#fde7e5;color:#b3261e}.chip.warn{background:#fff1d6;color:#8a5a00}.minl{width:90px;text-align:right}</style>
-<h1>Stock</h1><p class="sub">What is in the godown (${esc(d.godown)}), as counted in the Bihar Solar Circle app. ${rows.length} products · ${out} out · ${low} below the minimum level. Counting is done in the app; here you set the minimum levels and read the counts.</p>
+<h1>Minimum levels</h1><p style="margin:0 0 8px"><a href="/b2b/stock">‹ Stock</a></p><p class="sub">What is in the godown (${esc(d.godown)}), as counted in the Bihar Solar Circle app. ${rows.length} products · ${out} out · ${low} below the minimum level. Here you set the minimum levels.</p>
 ${d.error ? `<div class="note bad">${esc(d.error)}</div>` : ''}${ok(d.note)}
 ${rows.length ? `<form class="stk" method="post" action="/prices/stock/min"><input type="hidden" name="csrf" value="${esc(d.user.csrf)}">
 ${catBar}
 <div class="tw"><table><thead><tr><th>Category</th><th>Product</th><th>Unit</th><th class="r">Quantity</th><th class="r">Minimum level</th><th></th><th>Last counted</th><th>By</th><th>Note</th></tr></thead><tbody>
 ${rows.map((r, i) => `<tr class="c${cats.indexOf(String(r.category || ''))}"><td>${esc(r.category)}</td><td>${esc(r.product)}</td><td>${esc(r.unit)}</td><td class="r"><b>${qtyOf(r.qty)}</b></td><td class="r"><input type="hidden" name="pid_${i}" value="${esc(r.pid)}"><input class="minl" name="min_${i}" value="${r.min_level === null ? '' : esc(Number(r.min_level))}" inputmode="decimal" maxlength="12" aria-label="Minimum level for ${esc(r.product)}"></td><td>${state(r)}</td><td>${esc(istWhen(r.last_counted))}</td><td>${esc(r.by_name)}</td><td>${esc(r.note)}</td></tr>`).join('')}
 </tbody></table></div><input type="hidden" name="n" value="${rows.length}">
-<p style="margin-top:14px"><button class="pbtn" style="font:inherit;font-weight:600">Save minimum levels</button> <span class="mut">A product shows "Low" in the app when its quantity is below this. Leave empty for none.</span></p></form>` : '<p class="mut">No stock has been counted yet. Start a count in the app.</p>'}
+<p style="margin-top:14px"><button class="pbtn" style="font:inherit;font-weight:600">Save minimum levels</button> <span class="mut">A product shows "Low" in the app when its quantity is below this. Leave empty for none.</span></p></form>` : '<p class="mut">No stock has been counted yet. Start a count on the Stock page.</p>'}
 <h2 style="margin-top:28px;font-size:17px">Past counts</h2>
 ${d.history.length ? `<div class="tw"><table><thead><tr><th>Count</th><th>When</th><th>Counted by</th><th class="r">Products</th><th class="r">Changed</th></tr></thead><tbody>
 ${d.history.map((h) => `<tr><td><a href="/prices/stock?count=${encodeURIComponent(h.id)}">${esc(h.id)}</a></td><td>${esc(istWhen(h.date))}</td><td>${esc(h.by)}</td><td class="r">${h.items}</td><td class="r">${h.changed}</td></tr>`).join('')}
@@ -531,12 +531,12 @@ function circleInvoicePage(d) {
   const r = d.inv;
   return `<h1>Tax invoice ${esc(r['Invoice No'])}</h1><p class="sub">${esc(istOf(r['Invoice Date']))} · ${esc(r.Customer)} · ${inr(r['Invoice Total'])} · ${esc(r.Status || 'Issued')} · <a href="/circle/invoices">All invoices</a></p>${badNote(d.error)}${okNote(d.note)}
 ${String(r.Status) === 'Cancelled' ? `<div class="note">Cancelled: ${esc(r['Cancel Reason'])}</div>` : ''}
-<form method="post" action="/circle/invoice" style="max-width:720px;display:grid;gap:12px">${csrfIn(d.user)}<input type="hidden" name="no" value="${esc(r['Invoice No'])}">
+${d.money || ''}${d.irn === false ? '' : `<form method="post" action="/circle/invoice" style="max-width:720px;display:grid;gap:12px">${csrfIn(d.user)}<input type="hidden" name="no" value="${esc(r['Invoice No'])}">
 <label>IRN<br><input name="irn" value="${esc(r.IRN)}" maxlength="64" style="width:100%;font-family:monospace"></label>
 <label>Ack No<br><input name="ack" value="${esc(r['Ack No'])}" maxlength="40" style="width:260px"></label>
 <label>Ack Date (as on the portal)<br><input name="ackdate" value="${esc(istOf(r['Ack Date']))}" maxlength="40" style="width:260px"></label>
 <label>Signed QR Code<br><textarea name="qr" rows="5" maxlength="4000" style="width:100%;font-family:monospace;font-size:12px">${esc(r['Signed QR Code'])}</textarea></label>
-<p><button class="pbtn" style="font:inherit;font-weight:600">Save</button></p></form>`;
+<p><button class="pbtn" style="font:inherit;font-weight:600">Save</button></p></form>`}`;
 }
 function circleSettingsPage(d) {
   const rows = d.rows.slice(1).map((r) => ({ k: String(r[0] == null ? '' : r[0]).trim(), v: r[1] instanceof Date ? r[1].toISOString().slice(0, 10) : String(r[1] == null ? '' : r[1]), what: String(r[2] == null ? '' : r[2]) })).filter((r) => r.k);
@@ -951,8 +951,8 @@ function homePage(d) {
   const row = (href, name, sub, right, first, go, sec) => `<a class="todo" href="${esc(href)}"${sec ? ` style="${shell.vars(sec)}"` : ''}>${first !== undefined ? `<strong>${esc(first)}</strong>` : ''}<span><b${sub ? '' : ' style="font-weight:400"'}>${esc(name)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${typeof right === 'object' ? `<span class="tag ${right.kind}" style="flex:none">${esc(right.tag)}</span>` : `<em${go ? ' class="go"' : ''}>${esc(right)}</em>`}</a>`;
   const col = (list, css) => (list.filter(Boolean).length ? `<div style="${css};min-width:0;display:flex;flex-direction:column;gap:18px">${list.filter(Boolean).join('')}</div>` : '');
   const money = d.money.length ? card('Money', d.money.map(([href, t, a]) => row(href, t, '', a)).join('')) : '';
-  const stock = d.stock ? card('Stock level', d.stock.rows.map((r) => row('/prices/stock', r.name, r.sub, { tag: r.tag, kind: r.kind })).join('')
-    + row('/prices/stock', d.stock.out ? `${d.stock.out} product${d.stock.out === 1 ? '' : 's'} out of stock` : 'Nothing is out of stock', d.stock.took, ''), '/prices/stock', 'Full stock') : '';
+  const stock = d.stock ? card('Stock level', d.stock.rows.map((r) => row('/b2b/stock', r.name, r.sub, { tag: r.tag, kind: r.kind })).join('')
+    + row('/b2b/stock', d.stock.out ? `${d.stock.out} product${d.stock.out === 1 ? '' : 's'} out of stock` : 'Nothing is out of stock', d.stock.took, ''), '/b2b/stock', 'Full stock') : '';
   const inst = d.install ? card('Installation', require('./installation-views').homeBlock(d.install), '/installation?f=all', 'All sites') : '';
   const quotes = d.quotes ? card('Recent quotations', d.quotes.map((r) => row('/accounts/quotes/view?id=' + r.id, r.party, r.number, r.total)).join('') || '<div class="todo mut">No quotations yet.</div>', '/accounts/quotes') : '';
   return `<h1>${hello}, ${esc(String(d.user.name).split(' ')[0])}</h1><div style="display:flex;flex-wrap:wrap;gap:10px 20px;justify-content:space-between;align-items:center;margin-bottom:16px">
