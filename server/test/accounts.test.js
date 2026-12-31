@@ -102,10 +102,17 @@ const page = (r, what) => { ok(r, what); const h = String(r.body); assert.ok(h.i
     const sh = require('../shell'), sr = require('../search');
     const u = { founder: { admin: true, sales: true, expense: true }, manager: { sales: true, expense: true }, accounts: { role: 'Accounts', expense: true }, backend: { backend: true, sales: true } };
     const names = (x) => sh.menu(x).map((g) => g.name).join();
-    assert.strictEqual(names(u.founder), 'Home,Sales,Billing,B2B dealers,Prices and stock,Expense,Team,Settings');
-    assert.strictEqual(names(u.manager), 'Home,Sales,Billing,Expense'); assert.strictEqual(names(u.accounts), 'Home,Billing,Expense,Settings'); assert.strictEqual(names(u.backend), 'Home,Sales,Billing,Settings');
-    assert.strictEqual(sh.menu(u.manager)[2].pages.map((x) => x[1]).join(), 'Tax invoices,Warranty packs');
+    assert.strictEqual(names(u.founder), 'Home,Sales,Expense,B2B,Billing,Prices,Team,Settings');
+    assert.strictEqual(names(u.manager), 'Home,Sales,Expense,Billing'); assert.strictEqual(names(u.accounts), 'Home,Expense,Billing,Settings'); assert.strictEqual(names(u.backend), 'Home,Sales,Billing,Settings');
+    assert.strictEqual(sh.menu(u.manager)[3].pages.map((x) => x[1]).join(), 'Tax invoices,Warranty packs');
     const at = (t, x) => sh.place(t, x || u.founder);
+    { // the ribbon takes the page's heading and the section's colour; a printed sheet's own heading stays; phones get the bar
+      const f = (tab, body, x) => sh.frame({ user: Object.assign({ name: 'A <b>', csrf: 'c' }, x || u.founder), tab, title: 'T', body });
+      const e = f('/expense/claims', '<h1>Claims</h1><p>x</p>'), bar = (h) => h.slice(h.indexOf('class="bbar"'), h.indexOf('<details class="mnav"'));
+      assert.ok(e.includes('<body class="app" style="--p:#6b3fa0') && e.includes('<div class="name"><h1>Claims</h1><span>Expense · ') && e.split('<h1').length === 2 && !e.includes('A <b>'));
+      assert.ok(bar(e).includes('href="/expense/advances"') && !bar(e).includes('/sales') && bar(f('/', '<h1>Hi</h1>')).includes('href="/circle"') && bar(f('/', '<h1>Hi</h1>', u.accounts)).includes('href="/accounts"'));
+      assert.ok(f('/prices/offer', '<h1 class="keep">Firm</h1>').includes('<header class="top own">') && f('/prices/offer', '<h1 class="keep">Firm</h1>').includes('<main><h1 class="keep">'));
+    }
     assert.ok(at('/accounts/quotes/edit').at === '/accounts/quotes' && at('/accounts').at === '/accounts' && at('/users/edit').at === '/users' && at('/users?f=attention').at === '/users?f=attention' && at('/').at === '/' && at('/search').at === '');
     assert.ok(at('/circle/invoices').at === '/sales/invoices' && at('/circle/invoices').tabs.length === 3 && at('/accounts/invoices/view', u.accounts).at === '/accounts/invoices' && at('/sales/invoices/warranty').at === '/sales/invoices/warranty' && at('/sales/invoices/warranty/makers').at === '/settings');
     const found = await sr.find({ role: 'Accounts', name: 'T' }, 'RAMESH', async () => { throw new Error('not asked'); });

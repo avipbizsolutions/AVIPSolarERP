@@ -357,10 +357,14 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
     const hm = require('./home'), noInv = async () => ({ ok: true, list: { invoices: [{ number: 'X', date: Date.now(), total: 1000, cancelled: false }] } });
     const g2 = { auth: { isMaster: () => true, admin: async () => { throw new Error('no'); } }, sales: { admin: async (m) => ({ ok: true, people: [] }) }, expense: { admin: async () => ({ ok: true, people: [] }) } };
     const mgr = await hm.data({ id: 'E1', name: 'Self Test', expense: true, sales: true, admin: false, backend: false }, g2, noInv);
-    assert.ok(mgr.kpis.length === 5 && mgr.quotes === null && mgr.quick.length === 2, 'manager home');
+    assert.ok(mgr.kpis.length === 4 && mgr.quotes === null && mgr.quick.length === 2, 'manager home');
     const fnd = await hm.data({ id: 'E1', name: 'Self Test', expense: true, sales: true, admin: true, backend: false }, g2, noInv);
-    assert.ok(fnd.kpis.length === 6 && fnd.quotes && fnd.money.length === 4 && fnd.quick.length === 3, 'founder home');
-    assert.ok(v.homePage(Object.assign({ user: { name: 'Self Test' } }, fnd)).includes('To do today'));
+    assert.ok(fnd.kpis.length === 3 && fnd.quotes && fnd.money.length === 7 && fnd.quick.length === 3, 'founder home');
+    assert.ok(v.homePage(Object.assign({ user: { name: 'Self Test' } }, fnd)).includes("Today's work"));
+    for (const p of ['today', 'week']) { const d = await hm.data({ id: 'E1', name: 'Self Test', expense: true, sales: true, admin: true }, g2, noInv, p); assert.ok(d.per.key === p && d.per.from <= ex.today() && d.per.to >= ex.today() && v.homePage(Object.assign({ user: { name: 'S' } }, d)).includes('aria-current="true"'), 'home ' + p); }
+    { const ac = require('./accounts-circle'), was = ac.read; ac.read = async () => ({ customers: [], invoices: [{ date: ex.today(), total: 250000 }, { date: '2020-01-01', total: 1 }] });
+      try { assert.deepStrictEqual((await hm.data({ id: 'E1', name: 'S', expense: true, sales: true, admin: true }, g2, noInv, 'today')).kpis[3], ['₹2.5 L', 'B2B sales', '1 invoice']); } finally { ac.read = was; } }
+    assert.strictEqual((await hm.data({ name: 'S', role: 'Accounts', expense: true }, g2, noInv)).kpis.length, 3, 'accounts home');
     assert.ok((await sl.leads({ exec: '(not assigned)' })).every((r) => !r.executive));
   }
   { // B2B Price Offer: copy from the sheet's shape, edit, review, publish, discard; the app's feed keeps the sheet's exact shape
