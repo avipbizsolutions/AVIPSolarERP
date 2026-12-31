@@ -36,15 +36,33 @@ ${o.topDue.map((p) => `<tr><td><a href="/accounts/parties/view?id=${p.id}">${esc
 }
 
 // ------------------------------------------------------------ parties
+/** Is the party in the app's B2B list, and can it log in there? */
+function inApp(r) {
+  const l = r.logins || [];
+  const why = r.kind === 'Supplier' ? 'Not shown (supplier)' : !r.gstin ? 'Not shown (no GSTIN)' : r.app_hide ? 'Not shown (hidden)' : '';
+  const login = l.length ? (l.every((c) => c.blocked) ? '<b style="color:var(--bad)">Login blocked</b>' : 'Has a login') : '';
+  return (why ? `<span class="mut">${why}</span>` : 'Shown') + (login ? '<br><span class="mut" style="font-size:12px">' + login + '</span>' : '');
+}
+const contactOf = (r) => { const n = [...new Set((r.logins || []).map((c) => c.contact).filter((x) => x && x.toLowerCase() !== String(r.name).toLowerCase()))].join(', '); return n ? `<br><span class="mut" style="font-size:12px">${esc(n)}</span>` : ''; };
+/** The party's logins in the Bihar Solar Circle app; founders can block one or reset its PIN. */
+function loginBox(d) {
+  const p = d.st.party, l = d.logins || [], when = (x) => (x instanceof Date ? dmy(new Date(x.getTime() + 330 * 60000).toISOString().slice(0, 10)) : '');
+  if (!l.length) return '';
+  const b = (c, op, label) => `<form method="post" action="/circle/partner" style="display:inline">${hidden('csrf', d.user.csrf)}${hidden('mobile', c.mobile)}${hidden('party', p.id)}${hidden('op', op)}<button class="btn o">${label}</button></form>`;
+  const act = d.user && d.user.admin;
+  return `<h2>Login in the Bihar Solar Circle app</h2><div class="tw"><table><thead><tr><th>Mobile (login)</th><th>Contact</th><th>Registered</th><th>Last login</th><th>Status</th>${act ? '<th></th>' : ''}</tr></thead><tbody>
+${l.map((c) => `<tr><td>${esc(c.mobile)}</td><td>${esc(c.contact)}</td><td>${when(c.registered)}</td><td>${when(c.lastLogin) || '<span class="mut">Not yet</span>'}</td><td>${c.blocked ? '<b style="color:var(--bad)">Blocked</b>' : 'Active'}${c.resetPin ? '<br><span class="mut">PIN reset waiting</span>' : ''}</td>${act ? `<td style="white-space:nowrap">${c.blocked ? b(c, 'unblock', 'Unblock') : b(c, 'block', 'Block')} ${b(c, 'reset', 'Reset PIN')}</td>` : ''}</tr>`).join('')}
+</tbody></table></div>${act ? '<p class="sub" style="margin-top:8px">Block stops the login. Reset PIN makes the PIN 1234 at the next login, and they then set a new one.</p>' : ''}`;
+}
 function partiesPage(d) {
   const tot = d.rows.reduce((a, r) => a + Number(r.balance), 0);
-  return `<h1>Parties</h1><p class="sub">${d.rows.length} parties · net balance ${inr(tot)} (+ means they owe us). B2B customers of the Solar Circle app are listed here too, with their app invoices.</p>${notes(d)}
+  return `<h1>Parties</h1><p class="sub">${d.rows.length} parties · net balance ${inr(tot)} (+ means they owe us). One list for Billing and the app: the app's B2B section shows the parties that have a GSTIN.</p>${notes(d)}
 <form class="f" method="get" action="/accounts/parties"><label>Search<input name="q" value="${esc(d.q)}" placeholder="name, GSTIN, mobile, town"></label><label>Type${sel('kind', [['', 'All'], 'Customer', 'Franchisee', 'Supplier'], d.kind)}</label><button>Show</button>
 <a class="btn" href="/accounts/parties/new">New party</a><a class="btn o" href="/accounts/parties.csv">Download CSV</a></form>
-<div class="tw"><table><thead><tr><th>Name</th><th>Type</th><th>GSTIN</th><th>Mobile</th><th>Town / State</th><th class="n">Invoiced</th><th class="n">Received</th><th class="n">Paid out</th><th class="n">Balance</th><th></th></tr></thead><tbody>
-${d.rows.map((r) => `<tr><td><a href="/accounts/parties/view?id=${r.id}"><b>${esc(r.name)}</b></a></td><td>${esc(r.kind)}</td><td>${esc(r.gstin) || '<span class="mut">Unregistered</span>'}</td><td>${esc(r.mobile)}</td>
-<td>${esc([r.place, A.STATES[r.state]].filter(Boolean).join(', '))}</td><td class="n">${inr(r.billed)}${r.app ? `<br><span class="mut" style="font-size:12px">incl. ${r.app} from the app</span>` : ''}</td><td class="n">${inr(r.got)}</td><td class="n">${inr(r.paid)}</td><td class="n"><b style="color:${r.balance > 0 ? 'var(--ok)' : r.balance < 0 ? 'var(--bad)' : 'inherit'}">${inr(r.balance)}</b></td>
-<td style="white-space:nowrap"><a href="/accounts/parties/edit?id=${r.id}">Edit</a></td></tr>`).join('') || '<tr><td colspan="10" class="mut">No parties yet. They are also added when you make a quotation or invoice for a new name.</td></tr>'}
+<div class="tw"><table><thead><tr><th>Name</th><th>Type</th><th>GSTIN</th><th>Mobile</th><th>Town / State</th><th>In the app</th><th class="n">Invoiced</th><th class="n">Received</th><th class="n">Paid out</th><th class="n">Balance</th><th></th></tr></thead><tbody>
+${d.rows.map((r) => `<tr><td><a href="/accounts/parties/view?id=${r.id}"><b>${esc(r.name)}</b></a>${contactOf(r)}</td><td>${esc(r.kind)}</td><td>${esc(r.gstin) || '<span class="mut">Unregistered</span>'}</td><td>${esc(r.mobile)}</td>
+<td>${esc([r.place, A.STATES[r.state]].filter(Boolean).join(', '))}</td><td>${inApp(r)}</td><td class="n">${inr(r.billed)}${r.app ? `<br><span class="mut" style="font-size:12px">incl. ${r.app} from the app</span>` : ''}</td><td class="n">${inr(r.got)}</td><td class="n">${inr(r.paid)}</td><td class="n"><b style="color:${r.balance > 0 ? 'var(--ok)' : r.balance < 0 ? 'var(--bad)' : 'inherit'}">${inr(r.balance)}</b></td>
+<td style="white-space:nowrap"><a href="/accounts/parties/edit?id=${r.id}">Edit</a></td></tr>`).join('') || '<tr><td colspan="11" class="mut">No parties yet. They are also added when you make a quotation or invoice for a new name.</td></tr>'}
 </tbody></table></div>`;
 }
 function partiesCsv(rows) {
@@ -63,6 +81,7 @@ function partyFormPage(d) {
 <div class="acc-g"><label style="grid-column:1/-1">Address<input name="address" maxlength="300" value="${esc(p.address)}"></label><label>Town / city<input name="place" maxlength="80" value="${esc(p.place)}"></label>
 <label>PIN code<input name="pincode" inputmode="numeric" maxlength="6" value="${esc(p.pincode)}"></label><label>State (taken from the GSTIN when there is one)${sel('state', states, p.state || '10')}</label></div>
 <div class="acc-g"><label>Opening balance (₹; + they owe us, − we owe them)<input name="opening" value="${esc(p.opening || '')}" placeholder="0"></label><label style="grid-column:span 2">Notes<input name="notes" maxlength="300" value="${esc(p.notes)}"></label></div>
+<label style="display:flex;flex-direction:row;justify-content:flex-start;gap:8px;align-items:center;margin:4px 0 12px">${hidden('app_form', 1)}<input type="checkbox" name="app_show" value="1"${p.app_form ? (p.app_show ? ' checked' : '') : p.app_hide ? '' : ' checked'} style="width:auto"> Show in the app's B2B list (only a party with a GSTIN is shown)</label>
 <div class="acc-act"><button>Save party</button><a class="btn o" href="${p.id ? '/accounts/parties/view?id=' + p.id : '/accounts/parties'}">Back</a></div></form>`;
 }
 function statementPage(d) {
@@ -72,6 +91,7 @@ function statementPage(d) {
 <form class="f" method="get" action="/accounts/parties/view">${hidden('id', p.id)}<label>From<input type="date" name="from" value="${esc(d.from)}"></label><label>To<input type="date" name="to" value="${esc(d.to)}"></label><button>Show</button>
 <a class="btn o" href="/accounts/parties/statement.csv?${qs({ id: p.id, from: d.from, to: d.to })}">Download CSV</a></form>
 <div class="cards"><div class="card"><small>Opening${d.from ? ' on ' + dmy(d.from) : ''}</small><b>${inr(st.opening)}</b></div><div class="card"><small>Closing</small><b>${inr(st.closing)}</b><i>${st.closing > 0 ? 'they owe us' : st.closing < 0 ? 'we owe them' : 'settled'}</i></div></div>
+${loginBox(d)}
 <h2>Account</h2><div class="tw"><table><thead><tr><th>Date</th><th>Entry</th><th>Number</th><th>Details</th><th class="n">Debit</th><th class="n">Credit</th><th class="n">Balance</th></tr></thead><tbody>
 <tr><td></td><td>Opening balance</td><td></td><td></td><td></td><td></td><td class="n">${inr(st.opening)}</td></tr>
 ${st.rows.map((r) => `<tr><td>${dmy(r.date)}</td><td>${esc(r.kind)}</td><td><a href="${r.link}">${esc(r.no)}</a></td><td>${esc(r.note || '')}</td><td class="n">${r.dr ? inr(r.dr) : ''}</td><td class="n">${r.cr ? inr(r.cr) : ''}</td><td class="n">${inr(r.balance)}</td></tr>`).join('')}

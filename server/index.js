@@ -131,7 +131,7 @@ http.createServer(async (req, res) => {
     if (p === '/api/circle/office') {
       if (req.method !== 'POST') return send(res, 200, JSON.stringify({ ok: true }), 'application/json');
       let body; try { body = await raw(req, 14 * 1024 * 1024); } catch (_) { return send(res, 413, JSON.stringify({ ok: false, error: 'Too large to send.' }), 'application/json'); }
-      return send(res, 200, await gas.circle.post(body), 'application/json');
+      return send(res, 200, await require('./circle-parties').post(gas, body), 'application/json');
     }
     if (p === '/api/circle/settings.csv') {
       if (req.method !== 'GET') return send(res, 405, 'GET only', 'text/plain');
@@ -366,7 +366,7 @@ http.createServer(async (req, res) => {
       const note = clip(q.note, 400), error = clip(q.bad, 400), back = (to, ok, msg) => go(res, to + (to.includes('?') ? '&' : '?') + (ok ? 'note=' : 'bad=') + encodeURIComponent(msg));
       if (req.method === 'POST') {
         const f = Object.fromEntries(new URLSearchParams(await raw(req, 20000)));
-        const from = p === '/circle/move' ? '/circle' : p === '/circle/partner' ? '/circle/partners' : p === '/circle/invoice' ? '/circle/invoices' + (f.no ? '?no=' + encodeURIComponent(f.no) : '') : '/circle/settings';
+        const from = p === '/circle/move' ? '/circle' : p === '/circle/partner' ? '/accounts/parties' + (Number(f.party) ? '/view?id=' + Number(f.party) : '') : p === '/circle/invoice' ? '/circle/invoices' + (f.no ? '?no=' + encodeURIComponent(f.no) : '') : '/circle/settings';
         if (!(sameSite(req) && f.csrf && f.csrf === user.csrf)) return back(from, false, 'This page was open from an earlier login. Nothing was changed. Try again.');
         try {
           if (p === '/circle/move') { const r = co.start(gas, user.name); return back('/circle', r.ok, r.ok ? 'The move has started. This page shows when it is done (usually within two minutes).' : r.error); }
@@ -375,6 +375,7 @@ http.createServer(async (req, res) => {
             const set = f.op === 'block' ? { Status: 'Blocked' } : f.op === 'unblock' ? { Status: 'Active' } : f.op === 'reset' ? { 'Reset PIN': true } : null;
             if (!set) return back(from, false, 'Unknown change.');
             await co.edit(gas, 'Surya Saathi', 'Mobile', f.mobile, set);
+            require('./accounts-circle').forget();
             console.log(new Date().toISOString(), 'Solar Circle partner', f.op, 'by', user.name);
             return back(from, true, f.op === 'reset' ? 'PIN reset: at the next login the PIN is 1234 and the partner sets a new one.' : f.op === 'block' ? 'Blocked: the partner cannot log in until unblocked.' : 'Unblocked.');
           }
@@ -399,7 +400,7 @@ http.createServer(async (req, res) => {
       }
       try {
         if (p === '/circle') { const t = co.objects; const d = await co.read(gas, ['Surya Saathi', 'Quotations Log', 'Tax Invoices']); return cpage('Solar Circle', v.circleHomePage({ partners: t(d['Surya Saathi']), estimates: t(d['Quotations Log']), invoices: t(d['Tax Invoices']), mirror: await gas.circle.mirrorState(), note, error })); }
-        if (p === '/circle/partners') return cpage('Partners', v.circlePartnersPage({ user, rows: co.objects((await co.read(gas, ['Surya Saathi']))['Surya Saathi']), q: clip(q.q, 60), note, error }));
+        if (p === '/circle/partners') return go(res, '/accounts/parties' + (q.q ? '?q=' + encodeURIComponent(clip(q.q, 60)) : '')); // the partners are in the Parties list
         if (p === '/circle/estimates') return go(res, '/accounts/quotes?status=App' + (q.q ? '&q=' + encodeURIComponent(clip(q.q, 60)) : '')); // the estimates are in the Quotations list
         if (p === '/circle/invoices') { const rows = co.objects((await co.read(gas, ['Tax Invoices']))['Tax Invoices']); const one = q.no ? rows.find((r) => String(r['Invoice No']) === String(q.no)) : null; return cpage('Tax invoices', one ? v.circleInvoicePage({ user, inv: one, note, error }) : v.circleInvoicesPage({ rows, note, error })); }
         if (p === '/circle/settings') return cpage('App settings', v.circleSettingsPage({ user, rows: (await co.read(gas, ['App Settings']))['App Settings'], note, error }));

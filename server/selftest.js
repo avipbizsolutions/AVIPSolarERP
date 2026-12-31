@@ -632,7 +632,48 @@ const dvApps = [['sales', 'Sales'], ['expense', 'Expense'], ['installation', 'In
     assert.ok(csv.startsWith('"Key","Value"') && csv.includes('"saathi_log_url","https://erp.avipsolar.in/api/circle/office"') && csv.includes('"price_last_updated","Dec 4, 2026"'), csv);
     const [ob] = await db.pool.query(`SELECT COUNT(*) n FROM ${db.T('circle_outbox')}`); assert.ok(ob[0].n >= 5, 'every change waits to be copied into the sheet');
     const rd = await co.read(gasT, ['Surya Saathi', 'Quotations Log', 'Tax Invoices', 'App Settings']);
-    assert.ok(v.circlePartnersPage({ user, rows: co.objects(rd['Surya Saathi']), q: '' }).includes('Unblock') && !v.circlePartnersPage({ user, rows: co.objects(rd['Surya Saathi']), q: '' }).includes('PIN (scrambled)'));
+{ // one customer list: Parties and the app's B2B customers (only those with a GSTIN)
+      const CP = require('./circle-parties'), AC = require('./accounts-circle'), A = require('./accounts'), AV = require('./accounts-views');
+      const G = (n) => { const b = '10ABCDE' + n + 'F1Z', C = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'; let t = 0; for (let k = 0; k < 14; k++) { const x = C.indexOf(b[k]) * (k % 2 ? 2 : 1); t += Math.floor(x / 36) + (x % 36); } return b + C[(36 - (t % 36)) % 36]; };
+      const g1 = G('1001'), g2 = G('1002'), g3 = G('1003'), g4 = G('1004'); assert.ok(A.gstinOk(g1) && A.gstinOk(g4));
+      await db.setting('circle_master', 'server');
+      const gasP = { circle: { admin: (m) => kc.send(m), post: async (b) => (await kc.send({ type: 'post', body: b })).text } };
+      const load = async () => AC._set(AC.shape(co.objects((await co.read(gasP, ['Surya Saathi']))['Surya Saathi']), []));
+      const app = async (o) => { const x = JSON.parse(await CP.post(gasP, JSON.stringify(Object.assign({ key: CKEY, token: 't' }, o)))); await load(); return x; };
+      const names = async () => (await app({ kind: 'saathiList' })).saathis.map((s) => s.company).sort().join('|');
+      await db.pool.query(`DELETE FROM ${db.T('acc_parties')}`); await load(); await AC.sync();
+      assert.strictEqual((await A.parties()).length, 2, 'both dealers are parties'); assert.strictEqual(await names(), '', 'no GSTIN, not in the app list');
+      const fr = await A.saveParty({ kind: 'Franchisee', name: 'Web Franchisee', gstin: g1, state: '10', app_form: '1', app_show: '1' }, 'T'), su = await A.saveParty({ kind: 'Supplier', name: 'Panel Maker', gstin: g2, state: '10' }, 'T');
+      assert.strictEqual(await names(), 'Web Franchisee', 'a party with a GSTIN is in the app list, a supplier is not');
+      // a GSTIN typed on the web brings the dealer into the app list, and reaches the login
+      const old = (await A.parties()).find((p) => p.name === 'Old Traders'); let w = await CP.before(old.id); assert.strictEqual(w.logins.length, 1);
+      await A.saveParty(Object.assign({}, old, { gstin: g3, name: 'Old Traders Gaya' }), 'T'); assert.strictEqual(await CP.push(w, old.id, gasP), ''); await load();
+      let x = (await app({ kind: 'saathiList' })).saathis.find((s) => s.gst === g3); assert.ok(x && x.company === 'Old Traders Gaya' && x.mobile === '9811111111' && x.contact === 'Mohan' && x.status === 'Blocked', JSON.stringify(x));
+      const pg = AV.partiesPage({ rows: (await A.parties()).map((r) => Object.assign(r, { logins: r.id === old.id ? [{ contact: 'Mohan', mobile: '9811111111', blocked: true }] : [] })), q: '', kind: '' });
+      assert.ok(pg.includes('Login blocked') && pg.includes('Mohan') && pg.includes('Not shown (no GSTIN)') && pg.includes('Not shown (supplier)'));
+      const lg = (await AC.logins()).get(old.id), sp = (admin) => AV.statementPage({ user: { csrf: 'x', admin }, st: { party: old, rows: [], opening: 0, closing: 0 }, logins: lg, from: '', to: '' });
+      assert.ok(sp(true).includes('Unblock') && sp(true).includes('Reset PIN') && !sp(false).includes('Unblock') && sp(false).includes('9811111111'));
+      // a new mobile moves the login, and the old PIN goes
+      w = await CP.before(old.id); await A.saveParty(Object.assign({}, await A.party(old.id), { mobile: '9833333333' }), 'T'); assert.ok(/9833333333 and PIN 1234/.test(await CP.push(w, old.id, gasP))); await load();
+      assert.ok((await co.edit(gasP, 'Surya Saathi', 'Mobile', '9833333333', { Status: 'Active' })).wrote);
+      x = await app({ kind: 'login', mobile: '9833333333', pin: '1234' }); assert.ok(x.ok && x.mustSetPin, JSON.stringify(x)); assert.ok(!(await app({ kind: 'login', mobile: '9811111111', pin: '1234' })).ok);
+      w = await CP.before(old.id); await A.saveParty(Object.assign({}, await A.party(old.id), { mobile: '9822222222' }), 'T'); assert.ok(/not moved/.test(await CP.push(w, old.id, gasP))); await load();
+      await A.saveParty(Object.assign({}, await A.party(old.id), { mobile: '9833333333' }), 'T');
+      // from the app: a GSTIN is needed; a dealer who registered without one is completed; a new one is a party at once
+      assert.ok(/GSTIN/.test((await app({ kind: 'addSaathi', mobile: '9844444444', company: 'No Gst' })).error) && /not valid/.test((await app({ kind: 'addSaathi', mobile: '9844444444', company: 'Bad', gst: '10ABCDE1234F1Z0' })).error));
+      x = await app({ kind: 'addSaathi', mobile: '9822222222', company: 'New Solar Pvt', gst: g4, city: 'Patna' }); assert.ok(x.ok && x.saathi.gst === g4 && x.saathi.contact === 'Asha', JSON.stringify(x));
+      assert.ok((await A.parties()).filter((p) => p.gstin === g4).length === 1 && /^ALREADY/.test((await app({ kind: 'addSaathi', mobile: '9822222222', company: 'New Solar Pvt', gst: g4 })).error));
+      x = await app({ kind: 'editSaathi', mobile: '9822222222', newMobile: '9822222222', company: 'New Solar Patna', gst: g4, city: 'Danapur', address: 'Main Road' }); assert.ok(x.ok);
+      let p4 = (await A.parties()).find((p) => p.gstin === g4); assert.ok(p4.name === 'New Solar Patna' && p4.place === 'Danapur' && p4.address === 'Main Road', JSON.stringify(p4));
+      x = await app({ kind: 'editSaathi', mobile: '', newMobile: '9855555555', company: 'Web Franchisee', gst: g1, city: 'Araria' }); assert.ok(x.ok && x.saathi.mobile === '9855555555', JSON.stringify(x));
+      assert.ok((await A.party(fr)).mobile === '9855555555' && (await A.party(fr)).kind === 'Franchisee');
+      // removed in the app: out of the list, its account stays; the tick box brings it back
+      const bef = await names(); assert.strictEqual(bef, 'New Solar Patna|Old Traders Gaya|Web Franchisee');
+      assert.ok((await app({ kind: 'deleteSaathi', mobile: '9855555555', company: 'Web Franchisee' })).ok && (await app({ kind: 'deleteSaathi', mobile: '9822222222', company: 'x' })).ok);
+      assert.strictEqual(await names(), 'Old Traders Gaya'); assert.ok(await A.party(p4.id));
+      await A.saveParty(Object.assign({}, await A.party(fr), { app_form: '1', app_show: '1' }), 'T'); assert.strictEqual(await names(), 'Old Traders Gaya|Web Franchisee');
+      await db.setting('circle_master', ''); AC._set(null); void su;
+    }
     assert.ok(require('./accounts-circle').estimatesOf(co.objects(rd['Quotations Log'])).some((e) => e.number === 'Q-7' && e.total === 500 && e.name === 'New Solar') && v.circleInvoicesPage({ rows: co.objects(rd['Tax Invoices']) }).includes('Entered'));
     assert.ok(v.circleInvoicePage({ user, inv: co.objects(rd['Tax Invoices'])[0] }).includes('Signed QR Code') && v.circleSettingsPage({ user, rows: rd['App Settings'] }).includes('invoice_prefix'));
     assert.ok(v.circleHomePage({ partners: co.objects(rd['Surya Saathi']), estimates: co.objects(rd['Quotations Log']), invoices: co.objects(rd['Tax Invoices']), mirror: { waiting: 3 } }).includes('Tax invoices'));
