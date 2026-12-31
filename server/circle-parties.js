@@ -46,6 +46,11 @@ const KINDS = ['saathiList', 'addSaathi', 'editSaathi', 'deleteSaathi'];
 /** A phone's request to the Solar Circle office. Everything goes to the office script; the four about the customer list also use Parties. */
 async function post(gas, body) {
   let d = null; try { d = JSON.parse(body); } catch (_) {}
+  if (d && ['estimate', 'invoiceCreate', 'invoiceCancel', 'delete'].includes(d.kind) && (await co.moved())) { // quotations, and what becomes of them
+    const AQ = require('./app-quotes');
+    try { const why = d.kind === 'invoiceCreate' && d.estimateNo ? await AQ.blocked(d.estimateNo, d.mobile) : ''; if (why) return JSON.stringify({ ok: false, error: why }); } catch (e) { log('invoice check', e); }
+    const out = await gas.circle.post(body); AQ.soon(gas); return out;
+  }
   if (!d || !KINDS.includes(d.kind) || !(await co.moved())) return gas.circle.post(body);
   if (d.kind === 'addSaathi' || d.kind === 'editSaathi') {
     const g = up(d.gst);

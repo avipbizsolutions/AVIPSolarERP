@@ -112,6 +112,8 @@ const ADDED = [
     await pool.query(`UPDATE ${T('price_publish')} SET data = ? WHERE id = ?`, [JSON.stringify(d), p.id]);
   }],
   ['acc_parties', 'app_hide', 'TINYINT NOT NULL DEFAULT 0'], // 1 = not offered in the app's B2B list, though it has a GSTIN
+  ['acc_docs', 'app_key', 'VARCHAR(12) NULL, ADD UNIQUE KEY (app_key)'], // a quotation made in the app: which one, and what it looked like when last read
+  ['acc_docs', 'app_sig', 'VARCHAR(40) NULL'],
   ['app_devices', 'shell', "VARCHAR(20) NOT NULL DEFAULT ''"], // 'solar' when the report came from a section of the one AVIP Solar app
 ];
 async function migrate() {
