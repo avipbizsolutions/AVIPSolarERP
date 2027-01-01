@@ -255,6 +255,7 @@ http.createServer(async (req, res) => {
     if (p === '/login') return user ? go(res, '/') : send(res, 200, v.loginPage());
     if (!user) return go(res, '/login');
     user.install = await install.role(user); // '' = no Installation pages
+    user.circle = await require('./b2b').role(gas, user); // role and mobile in the app's B2B section ('' = no B2B pages)
     if (p === '/logout' && req.method === 'POST') {
       const f = await form(req);
       if (!sameSite(req) || f.csrf !== user.csrf) return send(res, 403, 'Not allowed', 'text/plain');
@@ -297,6 +298,8 @@ http.createServer(async (req, res) => {
     if (swork.MINE.includes(p)) return await swork.handle({ req, res, p, q, user, send, go, raw, sameSite, v, gas, push, sync, me: user.sales ? await salesUser() : {} });
     const ework = require('./expense-work-routes');
     if (ework.MINE.includes(p)) return await ework.handle({ req, res, p, q, user, send, go, raw, sameSite, v, gas, push });
+    const bwork = require('./b2b-routes');
+    if (bwork.MINE.includes(p)) return await bwork.handle({ req, res, p, q, user, send, go, raw, sameSite, v, gas });
     // Installation: the app's sites, asked from its office script (own forms and form-token checks)
     if (p === '/installation' || p.startsWith('/installation/')) return await require('./installation-routes').handle({ req, res, p, q, user, send, go, raw, sameSite, v, ask: bridge.ask });
     // Accounts: parties, quotations, tax invoices, payments, e-way bills, Tally export (its own forms and form-token checks)
@@ -413,7 +416,6 @@ http.createServer(async (req, res) => {
         if (p === '/circle') { const t = co.objects; const d = await co.read(gas, ['Surya Saathi', 'Quotations Log', 'Tax Invoices']); return cpage('B2B', v.circleHomePage({ partners: t(d['Surya Saathi']), estimates: t(d['Quotations Log']), invoices: t(d['Tax Invoices']), mirror: await gas.circle.mirrorState(), note, error })); }
         if (p === '/circle/partners') return go(res, '/accounts/parties' + (q.q ? '?q=' + encodeURIComponent(clip(q.q, 60)) : '')); // the partners are in the Parties list
         if (p === '/circle/estimates') return go(res, '/accounts/quotes' + (q.q ? '?q=' + encodeURIComponent(clip(q.q, 60)) : '')); // they are in the Quotations list
-        if (p === '/circle/invoices') { const rows = co.objects((await co.read(gas, ['Tax Invoices']))['Tax Invoices']); const one = q.no ? rows.find((r) => String(r['Invoice No']) === String(q.no)) : null; return cpage('Tax invoices', one ? v.circleInvoicePage({ user, inv: one, note, error }) : v.circleInvoicesPage({ rows, note, error })); }
         if (p === '/circle/settings') return cpage('App settings', v.circleSettingsPage({ user, rows: (await co.read(gas, ['App Settings']))['App Settings'], note, error }));
       } catch (e) { return cpage('B2B', `<div class="note bad">${String(e.message || e).replace(/[<>&]/g, '')}</div>`); }
       return send(res, 404, 'Not found', 'text/plain');

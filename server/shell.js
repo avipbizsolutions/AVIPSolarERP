@@ -20,8 +20,9 @@ const ICON = {
 const icon = (n, s) => `<svg width="${s || 20}" height="${s || 20}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`;
 
 const accounts = (u) => u.admin || u.role === 'Accounts' || u.backend;
+const b2b = (u) => require('./b2b').rights(u.admin ? 'Founder' : (u.circle && u.circle.role) || '');
 /** Tax invoices of the three kinds, one place in the menu. */
-const invoiceTabs = (u) => [[u.sales, '/sales/invoices', 'Projects'], [accounts(u), '/accounts/invoices', 'Accounts'], [u.admin, '/circle/invoices', 'B2B app']].filter((x) => x[0]).map((x) => x.slice(1));
+const invoiceTabs = (u) => [[u.sales, '/sales/invoices', 'Projects'], [accounts(u), '/accounts/invoices', 'Accounts'], [b2b(u).invoice, '/circle/invoices', 'B2B app']].filter((x) => x[0]).map((x) => x.slice(1));
 const settingTabs = (u) => [[u.admin, '/settings', 'Sales and Expense apps'], [u.admin, '/settings/documents', 'Sales documents'], [accounts(u), '/accounts/settings', 'Accounts'], [u.admin, '/circle/settings', 'B2B app'], [u.admin, '/sales/invoices/warranty/makers', 'Panel and inverter makers']].filter((x) => x[0]).map((x) => x.slice(1));
 
 /** What this person may open: groups of pages, [key, name, pages]; a group with a link of its own has no pages. */
@@ -33,7 +34,7 @@ function menu(u) {
     { key: 'sales', name: 'Sales', pages: ok([[u.sales && !u.backend, '/sales', 'Overview'], [u.sales, '/sales/leads', 'Leads'], [u.sales, '/sales/visits', 'Site visits'], [u.sales, '/sales/quote', 'Quotations'], [u.admin || ['Manager', 'Backend Team'].includes(u.salesRole), '/sales/receipts', 'Cash receipts'], [u.admin, '/sales/calls', 'Calls'], [u.admin, '/sales/map', 'Team map']]) },
     { key: 'expense', name: 'Expense', pages: ok([[u.expense, '/expense', 'Overview'], [u.expense, '/expense/claims', 'Claims'], [u.expense, '/expense/advances', 'Advances'], [u.expense, '/expense/statement', 'Statement'], [['Member', 'Approver', 'Accounts', 'Admin'].includes(u.role), '/expense/mine', 'My claims']]) },
     { key: 'install', name: 'Installation', pages: ok([[u.install, '/installation', 'Sites'], [['Sales', 'Manager'].includes(u.install), '/installation/new', 'New site']]) },
-    { key: 'b2b', name: 'B2B', pages: ok([[u.admin, '/circle', 'Overview'], [u.admin, '/prices/stock', 'Stock']]) },
+    { key: 'b2b', name: 'B2B', pages: ok([[u.admin, '/circle', 'Overview'], [b2b(u).stock, '/b2b/stock', 'Stock'], [b2b(u).installers, '/b2b/installers', 'Installers'], [b2b(u).transporters, '/b2b/transporters', 'Transporters']]) },
     { key: 'billing', office: 1, name: 'Billing', pages: ok([[accounts(u), '/accounts', 'Overview'], [accounts(u), '/accounts/quotes', 'Quotations'], [inv.length, inv.length ? inv[0][0] : '', 'Tax invoices'], [accounts(u), '/accounts/payments', 'Payments'],
       [accounts(u), '/accounts/ewaybills', 'E-way bills'], [u.sales, '/sales/invoices/warranty', 'Warranty packs'], [accounts(u), '/accounts/parties', 'Parties'], [accounts(u), '/accounts/tally', 'Tally export']]) },
     { key: 'prices', office: 1, name: 'Prices', pages: ok([[u.admin, '/prices', 'B2B price list'], [u.admin, '/prices/systems', 'Sales systems'], [u.admin, '/prices/photos', 'Product photos'],
@@ -51,6 +52,7 @@ function place(tab, u) {
   if (under('/sales/invoices/warranty')) return { at: '/sales/invoices/warranty' };
   const inv = invoiceTabs(u), one = inv.find(([h]) => under(h));
   if (one) return { at: inv[0][0], tabs: inv, name: 'Tax invoices', tab: one[0] };
+  if (under('/prices/stock')) return { at: '/b2b/stock' };
   if (t === '/accounts/ewaybill') return { at: '/accounts/ewaybills' };
   // the longest address that fits
   const all = menu(u).flatMap((g) => (g.pages ? g.pages.map((x) => x[0]) : [g.href]));
@@ -81,7 +83,7 @@ const items = (u, at) => {
 };
 
 // the bar at the bottom of a phone, like the app's: Home, then the sections (on Home) or the open section's own pages, then More
-const FACE = { '/installation': 'install', '/installation/new': 'plus', '/sales/leads': 'people', '/sales/visits': 'pin', '/sales/quote': 'page', '/sales/receipts': 'wallet', '/accounts/quotes': 'page', '/expense/claims': 'expense', '/expense/mine': 'page', '/expense/advances': 'wallet', '/prices/stock': 'prices', '/users': 'team' };
+const FACE = { '/installation': 'install', '/installation/new': 'plus', '/sales/leads': 'people', '/sales/visits': 'pin', '/sales/quote': 'page', '/sales/receipts': 'wallet', '/accounts/quotes': 'page', '/expense/claims': 'expense', '/expense/mine': 'page', '/expense/advances': 'wallet', '/b2b/stock': 'prices', '/b2b/installers': 'people', '/b2b/transporters': 'pin', '/users': 'team' };
 const BRIEF = { 'B2B price list': 'Price list', 'Sales systems': 'Systems', 'Product photos': 'Photos', 'Phones to check': 'Phones', 'Warranty packs': 'Warranty' };
 function bar(u, at) {
   const g = groupOf(u, at), inside = g.pages && g.pages.length > 1;

@@ -98,7 +98,7 @@ const web = (k, more) => Object.assign({ id: k, name: (people[k] || {}).name || 
     const id = 'AV-26-10008'; bad(await call(M, 'POST', '/installation/do', { what: 'remove', id }), /Only a founder/);
     assert.strictEqual((await call(F, 'POST', '/installation/do', { what: 'remove', id })).to, '/installation?f=all&m=deleted'); assert.ok(!(await call(M, 'GET', '/installation?f=all')).body.includes('Kiran Bala')); assert.strictEqual((await call(M, 'GET', '/installation/site?id=' + id)).code, 404);
     assert.ok((await call(F, 'GET', '/installation?f=deleted')).body.includes('Bring this site back')); on(await call(F, 'POST', '/installation/do', { what: 'restore', id }), id, 'restored');
-    const s = I.summary((await I.soon(M)).list, '2027-01-05'); assert.strictEqual(s.parts.map((x) => x[1]).join(), '2,3,0,0'); assert.ok(require('../installation-views').homeBlock(s).includes('5 sites in hand'));
+    const s = I.summary((await I.soon(M)).list, '2027-01-05'); assert.strictEqual(s.parts.map((x) => x[1]).join(), '2,3,0,' + (new Date(Date.now() + 19800000).toISOString().startsWith('2027-01') ? 2 : 0), 'the last one counts the sites closed in that month, and this test closes two today'); assert.ok(require('../installation-views').homeBlock(s).includes('5 sites in hand'));
   }
   { // the sheet is silent: the last copy stays, a form says so and keeps what was typed
     box.down = true; I.forget(); let r = await call(M, 'GET', '/installation?f=all'); assert.ok(r.code === 200 && r.body.includes('Usha Singh')); await new Promise((x) => setTimeout(x, 50));
