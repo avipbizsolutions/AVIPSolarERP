@@ -77,6 +77,13 @@ const TABLES = {
   // the login service (Team Directory): people, roles and PIN codes live here after its move; the sheet is kept as a copy
   // Bihar Solar Circle's office (partners, estimates log, tax invoices, app settings) once it runs here: its "sheet", and the copy back into the Google Sheet
   circle_rows: `sheet VARCHAR(80) NOT NULL, row_no INT NOT NULL, cells JSON NOT NULL, PRIMARY KEY (sheet, row_no)`,
+  // B2B outreach: the vendors, who has them, and every call, message and result
+  outreach_vendors: `id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(160) NOT NULL, contact VARCHAR(120) NOT NULL DEFAULT '', mobile VARCHAR(10) NOT NULL, email VARCHAR(120) NOT NULL DEFAULT '', district VARCHAR(60) NOT NULL DEFAULT '', installs INT NULL,
+    joined TINYINT NOT NULL DEFAULT 0, source VARCHAR(40) NOT NULL DEFAULT '', status VARCHAR(20) NOT NULL DEFAULT 'New', note VARCHAR(300) NOT NULL DEFAULT '', owner VARCHAR(10) NOT NULL DEFAULT '', owner_at BIGINT NOT NULL DEFAULT 0,
+    next_on VARCHAR(10) NOT NULL DEFAULT '', last_at BIGINT NOT NULL DEFAULT 0, call_at BIGINT NOT NULL DEFAULT 0, result_at BIGINT NOT NULL DEFAULT 0, added_at BIGINT NOT NULL, UNIQUE KEY (mobile), KEY (owner), KEY (district)`,
+  outreach_team: `mobile VARCHAR(10) PRIMARY KEY, name VARCHAR(120) NOT NULL, calls INT NOT NULL, wa INT NOT NULL, fresh INT NOT NULL, districts VARCHAR(600) NOT NULL DEFAULT '', active TINYINT NOT NULL DEFAULT 1, since VARCHAR(10) NOT NULL`,
+  outreach_log: `id INT AUTO_INCREMENT PRIMARY KEY, ref VARCHAR(70) NOT NULL, vendor_id INT NOT NULL, mobile VARCHAR(10) NOT NULL, by_name VARCHAR(120) NOT NULL DEFAULT '', at_ms BIGINT NOT NULL, kind VARCHAR(8) NOT NULL, dir VARCHAR(10) NOT NULL DEFAULT '', dur INT NOT NULL DEFAULT 0,
+    result VARCHAR(20) NOT NULL DEFAULT '', note VARCHAR(300) NOT NULL DEFAULT '', next_on VARCHAR(10) NOT NULL DEFAULT '', UNIQUE KEY (ref), KEY (mobile, at_ms), KEY (vendor_id, at_ms), KEY (at_ms)`,
   circle_directory: `id INT AUTO_INCREMENT PRIMARY KEY, kind VARCHAR(20) NOT NULL, name VARCHAR(120) NOT NULL, phone VARCHAR(10) NOT NULL, location VARCHAR(120) NOT NULL DEFAULT '', area VARCHAR(200) NOT NULL DEFAULT '', vehicle_type VARCHAR(60) NOT NULL DEFAULT '', vehicle_no VARCHAR(30) NOT NULL DEFAULT '', by_name VARCHAR(120) NOT NULL DEFAULT '', at_ms BIGINT NOT NULL DEFAULT 0, KEY (kind)`,
   circle_outbox: `seq BIGINT AUTO_INCREMENT PRIMARY KEY, ops JSON NOT NULL, sent TINYINT NOT NULL DEFAULT 0, at DATETIME NOT NULL, KEY (sent, seq)`,
   auth_rows: `sheet VARCHAR(80) NOT NULL, row_no INT NOT NULL, cells JSON NOT NULL, PRIMARY KEY (sheet, row_no)`,

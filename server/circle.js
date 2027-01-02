@@ -321,6 +321,7 @@ async function handle(body) {
     if (b.kind === 'stockSubmit') return await stockSubmit(u, d);
     if (b.kind === 'setPhoto') return await setPhoto(u, d);
     if (b.kind === 'dirSave') return await dirSave(u, d);
+    const reach = require('./outreach').KINDS[b.kind]; if (reach) return await reach(u, d);
     return { ok: false, error: 'unknown kind' };
   } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 300) }; }
 }
