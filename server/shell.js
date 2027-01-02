@@ -34,7 +34,7 @@ function menu(u) {
     { key: 'sales', name: 'Sales', pages: ok([[u.sales && !u.backend, '/sales', 'Overview'], [u.sales, '/sales/leads', 'Leads'], [u.sales, '/sales/visits', 'Site visits'], [u.sales, '/sales/quote', 'Quotations'], [u.admin || ['Manager', 'Backend Team'].includes(u.salesRole), '/sales/receipts', 'Cash receipts'], [u.admin, '/sales/calls', 'Calls'], [u.admin, '/sales/map', 'Team map']]) },
     { key: 'expense', name: 'Expense', pages: ok([[u.expense, '/expense', 'Overview'], [u.expense, '/expense/claims', 'Claims'], [u.expense, '/expense/advances', 'Advances'], [u.expense, '/expense/statement', 'Statement'], [['Member', 'Approver', 'Accounts', 'Admin'].includes(u.role), '/expense/mine', 'My claims']]) },
     { key: 'install', name: 'Installation', pages: ok([[u.install, '/installation', 'Sites'], [['Sales', 'Manager'].includes(u.install), '/installation/new', 'New site']]) },
-    { key: 'b2b', name: 'B2B', pages: ok([[u.admin, '/circle', 'Overview'], [b2b(u).stock, '/b2b/stock', 'Stock'], [b2b(u).installers, '/b2b/installers', 'Installers'], [b2b(u).transporters, '/b2b/transporters', 'Transporters']]) },
+    { key: 'b2b', name: 'B2B', pages: ok([[u.admin, '/circle', 'Overview'], [b2b(u).outreach, '/b2b/outreach', 'Outreach'], [b2b(u).stock, '/b2b/stock', 'Stock'], [b2b(u).installers, '/b2b/installers', 'Installers'], [b2b(u).transporters, '/b2b/transporters', 'Transporters']]) },
     { key: 'billing', office: 1, name: 'Billing', pages: ok([[accounts(u), '/accounts', 'Overview'], [accounts(u), '/accounts/quotes', 'Quotations'], [inv.length, inv.length ? inv[0][0] : '', 'Tax invoices'], [accounts(u), '/accounts/payments', 'Payments'],
       [accounts(u), '/accounts/ewaybills', 'E-way bills'], [u.sales, '/sales/invoices/warranty', 'Warranty packs'], [accounts(u), '/accounts/parties', 'Parties'], [accounts(u), '/accounts/tally', 'Tally export']]) },
     { key: 'prices', office: 1, name: 'Prices', pages: ok([[u.admin, '/prices', 'B2B price list'], [u.admin, '/prices/systems', 'Sales systems'], [u.admin, '/prices/photos', 'Product photos'],
@@ -52,6 +52,7 @@ function place(tab, u) {
   if (under('/sales/invoices/warranty')) return { at: '/sales/invoices/warranty' };
   const inv = invoiceTabs(u), one = inv.find(([h]) => under(h));
   if (one) return { at: inv[0][0], tabs: inv, name: 'Tax invoices', tab: one[0] };
+  if (under('/b2b/outreach')) return { at: '/b2b/outreach', tabs: [['/b2b/outreach', 'Report'], ['/b2b/outreach/vendors', 'Vendors'], ['/b2b/outreach/team', 'Team and targets']], name: 'Outreach', tab: t };
   if (under('/prices/stock')) return { at: '/b2b/stock' };
   if (t === '/accounts/ewaybill') return { at: '/accounts/ewaybills' };
   // the longest address that fits
@@ -83,7 +84,7 @@ const items = (u, at) => {
 };
 
 // the bar at the bottom of a phone, like the app's: Home, then the sections (on Home) or the open section's own pages, then More
-const FACE = { '/installation': 'install', '/installation/new': 'plus', '/sales/leads': 'people', '/sales/visits': 'pin', '/sales/quote': 'page', '/sales/receipts': 'wallet', '/accounts/quotes': 'page', '/expense/claims': 'expense', '/expense/mine': 'page', '/expense/advances': 'wallet', '/b2b/stock': 'prices', '/b2b/installers': 'people', '/b2b/transporters': 'pin', '/users': 'team' };
+const FACE = { '/installation': 'install', '/installation/new': 'plus', '/sales/leads': 'people', '/sales/visits': 'pin', '/sales/quote': 'page', '/sales/receipts': 'wallet', '/accounts/quotes': 'page', '/expense/claims': 'expense', '/expense/mine': 'page', '/expense/advances': 'wallet', '/b2b/stock': 'prices', '/b2b/outreach': 'phone', '/b2b/installers': 'people', '/b2b/transporters': 'pin', '/users': 'team' };
 const BRIEF = { 'B2B price list': 'Price list', 'Sales systems': 'Systems', 'Product photos': 'Photos', 'Phones to check': 'Phones', 'Warranty packs': 'Warranty' };
 function bar(u, at) {
   const g = groupOf(u, at), inside = g.pages && g.pages.length > 1;
@@ -116,7 +117,7 @@ const CSS = `body.app{display:flex;min-height:100vh}.side{width:236px;flex:none;
 /** The page: o.user, o.tab (its address), o.body. The page's own heading moves up into the ribbon; a heading with class "keep" stays where it is. */
 function frame(o) {
   const u = o.user, w = place(o.tab, u), g = groupOf(u, w.at), nav = items(u, w.at);
-  const tabs = w.tabs && w.tabs.length > 1 ? `<nav class="ptabs" aria-label="${w.name}">${w.tabs.map(([h, t]) => `<a href="${h}"${h === w.tab || (h !== '/settings' && w.tab.startsWith(h + '/')) ? ' class="on" aria-current="page"' : ''}>${t}</a>`).join('')}</nav>` : '';
+  const tabs = w.tabs && w.tabs.length > 1 ? `<nav class="ptabs" aria-label="${w.name}">${w.tabs.map(([h, t]) => `<a href="${h}"${h === w.tab || (h !== '/settings' && h !== '/b2b/outreach' && w.tab.startsWith(h + '/')) ? ' class="on" aria-current="page"' : ''}>${t}</a>`).join('')}</nav>` : '';
   let body = String(o.body), name = '';
   const h = body.match(/<h1(?![^>]*\bkeep\b)[^>]*>([\s\S]*?)<\/h1>/);
   if (h) { name = h[1]; body = body.slice(0, h.index) + body.slice(h.index + h[0].length); }

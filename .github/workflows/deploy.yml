@@ -127,6 +127,7 @@ jobs:
           node test/sales-work.test.js
           node test/expense-work.test.js
           node test/b2b.test.js
+          node test/outreach.test.js
           node test/installation.test.js || echo "::warning::The Installation pages failed their test against the office script."
           node rehearse.js || true
           node rehearse-sales.js || true

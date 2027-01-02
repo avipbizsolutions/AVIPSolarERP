@@ -17,7 +17,7 @@ async function role(gas, user) {
 const forget = () => { kept = { at: 0, list: null, busy: null }; };
 const is = (r, ...list) => list.includes(r);
 const rights = (r) => ({ founder: r === 'Founder', stock: !!r, count: is(r, 'Founder', 'Sales Manager', 'Accountant', 'Dispatch'), qty: is(r, 'Founder', 'Sales Manager', 'Accountant', 'Dispatch'), value: r === 'Founder',
-  installers: is(r, 'Founder', 'Sales Manager', 'Sales Executive', 'Accountant'), transporters: !!r, directory: is(r, 'Founder', 'Sales Manager', 'Accountant'), invoice: is(r, 'Founder', 'Sales Manager'), cancel: r === 'Founder' });
+  installers: is(r, 'Founder', 'Sales Manager', 'Sales Executive', 'Accountant'), transporters: !!r, directory: is(r, 'Founder', 'Sales Manager', 'Accountant'), invoice: is(r, 'Founder', 'Sales Manager'), cancel: r === 'Founder', outreach: r === 'Founder' });
 
 /** The price of one piece before GST: panels are priced per Wp. */
 const unitPrice = (it) => { const r = String(it.rate || '') === '' ? null : Number(it.rate), wp = Number(it.wp) || 0; return r === null || !isFinite(r) ? null : /wp/i.test(it.rate_basis || '') && wp > 0 ? Math.round(r * wp * 100) / 100 : r; };
