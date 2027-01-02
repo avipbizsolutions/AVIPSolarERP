@@ -184,17 +184,17 @@ ${kind === 'quote' ? `<label>Valid till<input type="date" name="valid_till" valu
 <label>Email<input name="p_email" type="email" maxlength="120" value="${esc(f.p_email)}"></label><label style="grid-column:span 2">Address<input name="p_address" maxlength="300" value="${esc(f.p_address)}"></label>
 <label>Town / city<input name="p_place" maxlength="80" value="${esc(f.p_place)}"></label><label>PIN code<input name="p_pincode" inputmode="numeric" maxlength="6" value="${esc(f.p_pincode)}"></label>
 <label>State / place of supply${sel('p_state', states, f.p_state || s.state)}</label><label>Party type${sel('p_kind', A.KINDS, pkind)}</label></div>
-<p class="sub" style="margin:-6px 0 0">A new name is saved as a new party. With a GSTIN the place of supply is the GSTIN's state; ${esc(A.STATES[s.state])} means CGST + SGST, any other state IGST. The party type is saved with the party; a Franchisee gets the franchisee rates.</p></div>
+<p class="sub" style="margin:-6px 0 0">A new name is saved as a new party. With a GSTIN the place of supply is the GSTIN's state; ${esc(A.STATES[s.state])} means CGST + SGST, any other state IGST. The party type is saved with the party; a Franchisee gets the franchisee rates.</p><p id="acc-ratenote" style="margin:8px 0 0;font-weight:600"></p></div>
 <h2>Items</h2><div class="tw"><table class="acc-lines"><thead><tr><th>Description</th><th>HSN/SAC</th><th>Qty</th><th>Unit</th><th>Rate (₹)</th><th>Disc %</th><th>GST</th><th class="n">Amount</th><th></th></tr></thead>
 <tbody id="acc-rows">${lines.map(row).join('')}</tbody></table></div>${hidden('n', lines.length)}
 <div class="acc-act"><button type="button" class="btn o" id="acc-add">+ Add item</button><span class="mut" style="font-size:13px">Pick a product from the B2B price list or type any item. Blank rows are left out.</span></div>
-<p class="sub" id="acc-ratenote" aria-live="polite" style="margin:0"></p>
+
 <div class="acc-tot" id="acc-tot"></div>
 <div class="acc-g"><label style="grid-column:1/-1">Notes printed on the ${K.one} (optional)<textarea name="notes" rows="2" maxlength="500">${esc(f.notes || '')}</textarea></label>
 <label style="grid-column:1/-1">Terms and conditions (one per line)<textarea name="terms" rows="4" maxlength="1500">${esc(f.terms === undefined ? (kind === 'quote' ? s.quoteTerms : s.invTerms) : f.terms)}</textarea></label></div>
 <div class="acc-act"><button name="go" value="check">Check ${K.one}</button><a class="btn o" href="${d.editing ? K.base + '/view?id=' + f.id : K.base}">Cancel</a></div>
 <datalist id="acc-parties">${data.parties.map((p) => `<option value="${esc(p.name)}">`).join('')}</datalist><datalist id="acc-products">${products.map((p) => `<option value="${esc(p.desc)}">`).join('')}</datalist>
-</form><script type="application/json" id="acc-data">${JSON.stringify(data).replace(/</g, '\\u003c')}</script><script src="/accounts/app.js?v=2"></script>`;
+</form><script type="application/json" id="acc-data">${JSON.stringify(data).replace(/</g, '\\u003c')}</script><script src="/accounts/app.js?v=3"></script>`;
 }
 
 /** Before saving: the document as it will be, with the total in words; "Looks right" saves it, "Change" goes back to the form. */
